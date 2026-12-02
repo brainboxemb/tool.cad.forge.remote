@@ -279,7 +279,11 @@ fn main() -> eframe::Result {
         native::worker_main();
         return Ok(());
     }
-    eframe::run_native("Forge CAD Remote", eframe::NativeOptions::default(), Box::new(|cc| {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([1040.0, 700.0]).with_min_inner_size([720.0, 460.0]),
+        ..Default::default()
+    };
+    eframe::run_native("Forge CAD Remote", options, Box::new(|cc| {
         let mut visuals = egui::Visuals::dark();
         visuals.selection.bg_fill = egui::Color32::from_rgb(44, 83, 115);
         cc.egui_ctx.set_visuals(visuals);

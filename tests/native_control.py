@@ -5,6 +5,7 @@ import struct
 import os
 import queue
 import secrets
+import shlex
 import socket
 import subprocess
 import sys
@@ -37,6 +38,15 @@ def main():
                    SOLIDCRAFT_SETTINGS_DIR=str(Path(workspace.name) / 'settings'))
         host = subprocess.Popen([str(desktop), '--control', str(cad_port)], env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if host is None:
+        # The real MCP client talks to the same deterministic stdio peer as the core tests.
+        # This is explicitly a stub scenario, not native geometry acceptance.
+        peer = Path(__file__).resolve().parent / "fixtures" / "mcp_peer.py"
+        fake_cli = Path(workspace.name) / "stub-cli"
+        fake_cli.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) +
+                            " -u " + shlex.quote(str(peer)) + " success\n", encoding="utf-8")
+        fake_cli.chmod(0o700)
+        env["FORGE_REMOTE_CLI"] = str(fake_cli)
     process = subprocess.Popen([sys.argv[1]], env=env, stdout=subprocess.PIPE,
                                text=True, bufsize=1)
     lines = queue.Queue()
@@ -76,7 +86,9 @@ def main():
             assert "error" not in response, response
             return response["result"]
 
-        assert rpc("app.info")["instance"] == process.pid
+        info = rpc("app.info")
+        assert info["instance"] == process.pid
+        assert info["native_runtime"] is (host is not None)
         rpc("app.info", credential="wrong", error=-32001)
         rpc("does.not.exist", error=-32601)
         commands = {entry["id"]: entry for entry in rpc("app.commands")}
@@ -133,6 +145,44 @@ def main():
 
         evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state,
                     "editor_screenshot": screenshot("native-editor.png")}
+        if host is None:
+            # Exercise real pointer and keyboard input against the rendered controls.
+            window = subprocess.check_output(
+                ["xdotool", "search", "--onlyvisible", "--name", "^Forge CAD Remote$"],
+                text=True).splitlines()[0]
+
+            def click(name):
+                rect = next(c["rect"] for c in rpc("ui.state")["controls"] if c["command"] == name)
+                x = int(rect["x"] + rect["width"] / 2)
+                y = int(rect["y"] + min(rect["height"] / 2, 15))
+                subprocess.run(["xdotool", "mousemove", "--window", window, str(x), str(y), "click", "1"],
+                               check=True)
+
+            subprocess.run(["xdotool", "windowfocus", window], check=True)
+            click("ui.set_theme")
+            wait_for(lambda: rpc("ui.state"), lambda v: v["dark"], 10)
+            click("editor.set_source")
+            subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+End"], check=True)
+            subprocess.run(["xdotool", "type", "--clearmodifiers", "# typed"], check=True)
+            typed = wait_for(lambda: rpc("editor.get_source"), lambda v: v["source"].endswith("# typed"), 10)
+            assert typed["dirty"], typed
+            # The UI-only binary must refuse Native execution rather than simulate a successful CAD build.
+            click("connection.connect")
+            wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
+            assert rpc("connection.status")["state"] == "disconnected"
+            rpc("execution.set_mode", {"mode": "plugin"})
+            rpc("connection.connect")
+            connected = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] == "connected", 15)
+            assert connected["document"]["document_id"] == "stub-document"
+            wait_for(lambda: rpc("ui.state"), lambda v: any(
+                c["command"] == "build.start" and c["enabled"] for c in v["controls"]), 10)
+            click("build.start")
+            built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] == "success", 15)
+            assert built["result"]["content"][0]["text"] == "stub result"
+            assert rpc("build.status")["job_id"] == 1
+            assert rpc("connection.status")["state"] == "disconnected"
+            evidence.update({"keyboard_source":typed, "stub_build":built,
+                             "stub_screenshot":screenshot("native-stub-build.png")})
         if host is not None:
             def cad(method, params=None):
                 with socket.create_connection(("127.0.0.1", cad_port), timeout=10) as sock:
@@ -184,6 +234,7 @@ def main():
             evidence.update({"native_build": built, "desktop_measure": measured, "invalid_build": failed,
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         print(json.dumps(evidence, indent=2))
     finally:
         process.terminate()

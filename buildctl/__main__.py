@@ -84,6 +84,7 @@ class Build:
         self._native_test(self._executable("examples/native_worker"))
 
     def ui_build(self):
+        self._cargo("ui-unit", "test", "--no-default-features", "--features", "desktop", "--bin", "forge-cad-remote")
         self._cargo("ui-build", "build", "--no-default-features", "--features", "desktop", "--bin", "forge-cad-remote")
 
     def ui_test(self):
@@ -108,8 +109,8 @@ class Build:
             raise ValueError("GUI gate is currently defined for Linux only")
         command = [sys.executable, "tests/native_control.py", exe, *args]
         if not os.environ.get("DISPLAY"):
-            command = ["xvfb-run", "-a", *command]
-        self._command(name, *command)
+            command = ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24", *command]
+        self._command(name, *command, env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
 
     def _cargo(self, name, action, *args, env=None):
         self._command(name, "cargo", action, "--locked", *args, env=env)
