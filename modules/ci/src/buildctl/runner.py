@@ -77,7 +77,12 @@ class Build:
         runtime_dependency.prepare_sources(ROOT, self.runtime_path, self._command)
 
     def runtime(self):
-        self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
+        # A combined desktop qualification uses the desktop feature graph once.
+        # Standalone runtime/native profiles remain free of GUI dependencies.
+        if "desktop-build" in self.actions:
+            self._cargo("runtime-unit", "test", "--lib")
+        else:
+            self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
 
     def worker_build(self):
         self._cargo("worker-build", "build", "--no-default-features", "--features", "native-runtime", "--example", "native_worker")

@@ -121,6 +121,16 @@ The diagnostics dock uses an exact-height egui panel with explicit visible point
 
 The menu uses the existing command dispatcher and egui viewport clipboard requests directed at the source editor. Theme selection shares one style function, including contrast-aware selection colors and consistent spacing. The primary Run button has an accent only while enabled; disabled execution remains visibly disabled.
 
+## Independent platform builds
+
+Actions → CI remains the normal configured qualification from build.yml. Actions → Build → Run workflow is independent: select a branch, platform (linux, windows, linux-windows, all), and compatible profile. Use preview for Windows or Linux+Windows, qualify for all. Every selected runner executes its own complete plan; no planning runner or Linux prerequisite. Unsupported combinations fail explicitly. The Build workflow cannot replace required CI checks.
+
+For an open PR, explicitly adding a label also triggers the independent Build workflow once: build:linux follows build.yml on Linux; build:windows and build:linux-windows select preview; build:all selects qualify. Remove and re-add the label to request another build. Ordinary PR events still use CI, and independent builds never cancel CI. For a full qualification retain matching revision evidence for every required gate. Publication can be independent of compilation where applicable; no Pages publication is implemented here.
+
+Combined full/platform profiles run the runtime library tests with the same default desktop feature graph as the desktop binary. This avoids rebuilding shared dependencies for a second feature graph; standalone runtime and native profiles retain native-runtime-only features. The core-only tests, stub tests, real CAD checks and desktop tests remain required. Compare per-action timings and actual test counts before accepting the optimization.
+
+Cache scope matters: GitHub pull_request caches are scoped to that PR merge ref, so a warm PR does not guarantee a warm subsequent PR. After the generic dispatch workflow is on the default branch, a trusted explicit preview build on main can warm its per-platform caches for subsequent PRs. Do not expose secrets, switch to pull_request_target with untrusted checkout, or loosen cache isolation to improve hit rate. Cache hit/miss and compile times are separate from runner queue time.
+
 ## SolidCraft-inspired palette
 
 `src/theme.rs` owns the Remote semantic colors, using the shipped SolidCraft v0.53.0 palette at `crates/theme/src/palettes.rs` (blob cf06ecac371da62928b0f16c4770c085840d1e1f). Preserve qualified spacing/layout; no new dependencies or upstream artwork. The light dim text uses the upstream form_dim token, and dark Run uses dark app-bar ink to maintain readable contrast. Unit tests check normal text, field, selected text, primary action and status contrast. Actual desktop acceptance captures native-editor.png and native-editor-dark.png with the same source and preserves clipboard, dock and geometry tests. Native OS title-bar appearance is not controlled by this palette.
