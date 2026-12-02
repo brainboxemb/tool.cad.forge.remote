@@ -23,12 +23,14 @@ See docs/changes/0001-native-editor.md. The new Native runtime and desktop integ
 
 Install build dependencies: `python -m pip install -r requirements-build.txt`.
 
-- `python -m buildctl --dry-run` — inspect the default plan.
-- `python -m buildctl --profile fast` — controller, core units and MCP stdio stub; no GUI, Python runtime or CAD downloads.
-- `python -m buildctl --profile ui` — Linux actual editor without embedded runtime.
-- `python -m buildctl --profile runtime` — embedded Python/Forge tests, no GUI or CAD host.
-- `python -m buildctl --profile native` — actual CLI geometry with standalone worker.
-- `python -m buildctl --profile full` — full Linux desktop acceptance.
-- `python -m buildctl --profile qualify` — local Linux full gate; CI then qualifies Windows/macOS with the same lock.
+- `python modules/ci/run.py --dry-run` — inspect the default plan.
+- `python modules/ci/run.py --profile fast` — controller, core units and MCP stdio stub; no GUI, Python runtime or CAD downloads.
+- `python modules/ci/run.py --profile ui` — Linux actual editor without embedded runtime.
+- `python modules/ci/run.py --profile runtime` — embedded Python/Forge tests, no GUI or CAD host.
+- `python modules/ci/run.py --profile native` — actual CLI geometry with standalone worker.
+- `python modules/ci/run.py --profile full` — full Linux desktop acceptance.
+- `python modules/ci/run.py --profile qualify` — local Linux full gate; CI then qualifies Windows/macOS with the same lock.
 
-Select a profile in CI by workflow dispatch or PR title prefix before the next grouped commit. Default is fast; only qualify schedules secondary OS jobs. See [plan](docs/plan.md), [handoff](docs/handoff.md), [process change](docs/changes/0002-build-process.md), and [AGENTS.md](AGENTS.md).
+Select the profile by editing root build.yml; workflow dispatch can explicitly override it. PR titles do not select builds. Default is fast; only qualify schedules secondary OS jobs. See [plan](docs/plan.md), [handoff](docs/handoff.md), [process change](docs/changes/0002-build-process.md), and [AGENTS.md](AGENTS.md).
+
+The checked-in root `ci.yml` defines durable build policy; `build.yml` only selects a profile. The GitHub workflow and local composite action are shared in structure with the other Forge Rust repository. The Python entry point is `modules/ci/run.py`.

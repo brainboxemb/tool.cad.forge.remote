@@ -1,7 +1,7 @@
 """Validate and resolve the action graph."""
 import re
 from pathlib import Path
-import yaml
+from .configuration import read_config
 
 ACTIONS = frozenset("validate dependencies unit stub prepare-forge runtime worker-build host native-test ui-build ui-test desktop-build desktop-native desktop-e2e".split())
 PLATFORMS = ("linux", "windows", "macos")
@@ -29,7 +29,7 @@ def resolve(actions, selected):
 
 
 def load_config(path):
-    config = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    config = read_config(Path(path))
     if not isinstance(config, dict) or config.get("schema") != 1:
         raise ValueError("Unsupported build schema")
     actions = config["actions"]
@@ -63,9 +63,8 @@ def load_config(path):
     return config
 
 
-def select(config, explicit=None, title=""):
-    prefix = re.match(r"^\[([a-z-]+)\]", title)
-    name = explicit or (prefix.group(1) if prefix and prefix.group(1) in config["profiles"] else config["default_profile"])
+def select(config, explicit=None):
+    name = explicit or config["default_profile"]
     if name not in config["profiles"]:
         raise ValueError(f"Unknown profile: {name}")
     return name

@@ -1,0 +1,62 @@
+schema: 1
+branches: {stable: main, development: dev}
+roots: {modules: modules, output: build}
+default_profile: fast
+toolchain:
+  rust: "1.99.1"
+  python: "3.12"
+  solidcraft: "0.53.0"
+  forge_inventory: runtime/forge-sources.json
+  host:
+    linux:
+      name: solidcraft-0.53.0-linux-x86_64.tar.gz
+      sha256: 796a5783e4b9875175e9ae690b2ea4605a04f9cfb260b5f3b0ec34aa82fc73d5
+    windows:
+      name: solidcraft-0.53.0-windows-x64-portable.zip
+      sha256: b99bf2cef63e0e470a744bfe297e3b4ef3279ea6df1148838f4739b295841d27
+    macos:
+      name: solidcraft-cli-0.53.0-macos-universal.zip
+      sha256: 8d3fa145a293f96ba8fd6a7220b97d41a1924cb4bea50bf5465f94409a67ab5d
+actions:
+  validate: {needs: []}
+  dependencies: {needs: [validate]}
+  unit: {needs: [dependencies]}
+  stub: {needs: [unit]}
+  prepare-forge: {needs: [validate]}
+  runtime: {needs: [stub, prepare-forge]}
+  worker-build: {needs: [runtime]}
+  host: {needs: [validate]}
+  native-test: {needs: [worker-build, host]}
+  ui-build: {needs: [stub]}
+  ui-test: {needs: [ui-build]}
+  desktop-build: {needs: [runtime]}
+  desktop-native: {needs: [desktop-build, host]}
+  desktop-e2e: {needs: [desktop-native]}
+profiles:
+  plan: {actions: [validate], platforms: [linux]}
+  fast: {actions: [stub], platforms: [linux]}
+  ui: {actions: [ui-test], platforms: [linux], gui: true}
+  runtime: {actions: [runtime], platforms: [linux]}
+  native: {actions: [native-test], platforms: [linux]}
+  full: {actions: [desktop-e2e], platforms: [linux], gui: true}
+  platform: {actions: [desktop-native], platforms: [linux]}
+  qualify: {actions: [desktop-e2e], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
+
+runner:
+  rust_actions: [dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  cache_inputs: [ci.yml, runtime/forge-sources.json]
+  input_caches:
+    - actions: [prepare-forge]
+      paths: [src/python]
+    - actions: [host]
+      paths: [".host/*.tar.gz", ".host/*.zip"]
+  linux_packages:
+    - actions: [runtime, ui-build, desktop-build]
+      packages: [libffi-dev]
+    - actions: [ui-build, desktop-build]
+      packages: [libxkbcommon-dev, libxkbcommon-x11-dev, libwayland-dev, libgtk-3-dev, libdbus-1-dev, xvfb, xauth, xdotool, mesa-vulkan-drivers]
+  evidence_paths: [build/, native-control.json, native-worker-evidence.json, native-headless-evidence.json, "native-*.png"]
+  artifact:
+    name: forge-cad-remote-dev
+    actions: [desktop-build]
+    paths: [target/debug/forge-cad-remote, target/debug/forge-cad-remote.exe]

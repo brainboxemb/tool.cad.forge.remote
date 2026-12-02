@@ -1,0 +1,35 @@
+"""CI policy and build selection are separate and runner setup follows actions."""
+from pathlib import Path
+import tempfile
+import unittest
+
+from buildctl.configuration import read_config
+from buildctl.ci_support import runner_plan, write_outputs
+
+
+class StructureTests(unittest.TestCase):
+    def test_build_only_selects_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "ci.yml").write_text("schema: 1\ndefault_profile: fast\nprofiles: {fast: {}, full: {}}\n")
+            path = root / "build.yml"
+            path.write_text("schema: 1\nprofile: full\n")
+            self.assertEqual(read_config(path)["default_profile"], "full")
+            path.write_text("schema: 1\nprofile: full\nactions: {}\n")
+            with self.assertRaises(ValueError):
+                read_config(path)
+
+    def test_runner_plan_selects_only_relevant_resources(self):
+        config = read_config(Path("build.yml"))
+        base = {"profile":"plan","actions":["validate"],"matrix":[],
+                "secondary_profile":"","cache_lane":"plan"}
+        plan = runner_plan(Path("."), config, base)
+        self.assertFalse(plan["rust_enabled"])
+        self.assertEqual(plan["cache_paths"], [])
+        self.assertEqual(plan["artifact_paths"], [])
+        self.assertIn("build/", plan["evidence_paths"])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "outputs"
+            write_outputs(output, plan)
+            self.assertIn("matrix=[]", output.read_text())
+            self.assertIn("rust_enabled=false", output.read_text())

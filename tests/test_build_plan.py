@@ -17,9 +17,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.config["profiles"]["fast"]["platforms"], ["linux"])
 
     def test_profile_selection(self):
-        self.assertEqual(select(self.config, title="[native] work"), "native")
-        self.assertEqual(select(self.config, "ui", "[qualify] work"), "ui")
-        self.assertEqual(select(self.config, title="ordinary PR"), "fast")
+        self.assertEqual(select(self.config, "native"), "native")
+        self.assertEqual(select(self.config, "ui"), "ui")
+        self.assertEqual(select(self.config), "fast")
         with self.assertRaises(ValueError):
             select(self.config, "unknown")
 

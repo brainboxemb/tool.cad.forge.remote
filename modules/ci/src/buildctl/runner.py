@@ -1,5 +1,4 @@
 """Run identical local/CI actions with per-action timing and logs."""
-import argparse
 import hashlib
 import json
 import os
@@ -11,9 +10,8 @@ import sys
 import threading
 import time
 
-from buildctl.plan import load_config, resolve, select
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[4]
 SYSTEM = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}
 
 
@@ -124,7 +122,7 @@ class Build:
     def _command(self, label, *args, env=None):
         command = [str(arg) for arg in args]
         env = dict(os.environ if env is None else env)
-        env["PYTHONPATH"] = str(ROOT) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        env["PYTHONPATH"] = str(ROOT / "modules/ci/src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         print("+", command, flush=True)
         log_path = self.logs / f"{label}.log"
         with log_path.open("w", encoding="utf-8") as log:
@@ -148,39 +146,3 @@ class Build:
             if status:
                 raise RuntimeError(f"{label} exited with {status}; see {log_path}")
 
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--profile")
-    parser.add_argument("--action", action="append")
-    parser.add_argument("--pr-title", default="")
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--github-output", type=Path)
-    args = parser.parse_args()
-    config = load_config(ROOT / "build.yml")
-    profile = select(config, args.profile, args.pr_title)
-    spec = config["profiles"][profile]
-    actions = resolve(config["actions"], args.action or spec["actions"])
-    plan = {"profile":profile, "actions":actions, "platforms":spec["platforms"],
-            "gui": any(a in actions for a in ("ui-test", "desktop-e2e")),
-            "desktop": any(a in actions for a in ("ui-build", "desktop-build")),
-            "runtime": "runtime" in actions}
-    plan["cache_lane"] = ("full" if plan["runtime"] else "ui") if plan["desktop"] else ("runtime" if plan["runtime"] else "core")
-    print(json.dumps(plan, indent=2), flush=True)
-    if args.github_output:
-        runners = {"windows":"windows-latest", "macos":"macos-latest"}
-        matrix = [runners[p] for p in spec["platforms"][1:]]
-        with args.github_output.open("a", encoding="utf-8") as output:
-            for key, value in {"profile":profile,"matrix":json.dumps(matrix),
-                               "secondary_profile":spec.get("secondary_profile", ""),
-                               "gui":str(plan["gui"]).lower(), "desktop":str(plan["desktop"]).lower(),
-                               "runtime":str(plan["runtime"]).lower(),
-                               "rust":config["toolchain"]["rust"], "cache_lane":plan["cache_lane"]}.items():
-                output.write(f"{key}={value}\n")
-    if args.dry_run:
-        return 0
-    return Build(config, profile, actions).run()
-
-
-if __name__ == "__main__":
-    sys.exit(main())
