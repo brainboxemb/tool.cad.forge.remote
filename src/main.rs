@@ -366,8 +366,20 @@ impl eframe::App for Editor {
         let ctx = root.ctx().clone();
         self.rendered_frames += 1;
         self.ui_controls.clear();
+        let mut close_about = false;
+        let controls = &mut self.ui_controls;
         egui::Window::new("About Forge CAD Remote").open(&mut self.about_open)
-            .default_width(510.0).vscroll(true).show(&ctx, build_identity::about);
+            .default_width(510.0).vscroll(true).show(&ctx, |ui| {
+                let copy = build_identity::about(ui);
+                let close = ui.button("Close");
+                for (id, response) in [("ui.about_copy", &copy), ("ui.about_close", &close)] {
+                    controls.push(json!({"command":id,"enabled":response.enabled(),
+                        "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                            "width":response.rect.width(),"height":response.rect.height()}}));
+                }
+                close_about = close.clicked();
+            });
+        if close_about { self.about_open = false; }
         let busy = self.execution.busy();
         if !busy && !self.close_prompt && !self.close_approved {
             for (key, modifiers, command) in [
@@ -416,14 +428,16 @@ impl eframe::App for Editor {
                     self.command_button(ui, Command::Connect, &ctx);
                     self.command_button(ui, Command::Build, &ctx);
                 });
-                ui.menu_button("Help", |ui| {
+                let help = ui.menu_button("Help", |ui| {
                     ui.strong("Forge CAD Remote");
                     let about = ui.button("About…");
                     self.ui_controls.push(json!({"command":"ui.about","enabled":true,
                         "rect":{"x":about.rect.min.x,"y":about.rect.min.y,"width":about.rect.width(),"height":about.rect.height()}}));
                     if about.clicked() { self.about_open = true; ui.close(); }
                     ui.label("See user_manual.md and developer_manual.md in the portable folder.");
-                });
+                }).response;
+                self.ui_controls.push(json!({"command":"ui.help_menu","enabled":help.enabled(),
+                    "rect":{"x":help.rect.min.x,"y":help.rect.min.y,"width":help.rect.width(),"height":help.rect.height()}}));
                 ui.separator();
                 let response = ui.push_id(Command::Theme.id(), |ui| ui.button(if self.dark { "Light" } else { "Dark" })).inner;
                 self.record_control(Command::Theme, &response);

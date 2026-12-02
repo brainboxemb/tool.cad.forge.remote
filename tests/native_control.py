@@ -184,6 +184,19 @@ def main():
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 return ""
         clipboard = wait_for(clipboard_text, lambda v: "Opened local source" in v, 10)
+        # Discover and copy the actual Help > About dialog, rather than only testing RPC metadata.
+        click_control("ui.help_menu")
+        wait_for(lambda:rpc("ui.state"), lambda v:any(c["command"] == "ui.about" for c in v["controls"]), 10)
+        click_control("ui.about")
+        wait_for(lambda:rpc("ui.state"), lambda v:v["about_open"] and
+                 any(c["command"] == "ui.about_copy" for c in v["controls"]), 10)
+        about_screenshot = screenshot("native-about.png")
+        click_control("ui.about_copy")
+        about_clipboard = wait_for(clipboard_text, lambda v:identity["remote_commit"] in v and
+                                   identity["archive_id"] in v, 10)
+        assert json.loads(about_clipboard) == identity
+        click_control("ui.about_close")
+        wait_for(lambda:rpc("ui.state"), lambda v:not v["about_open"], 10)
         # A separate X11 clipboard owner supplies text; paste using real keyboard input.
         saved = rpc("editor.get_source")
         first = rpc("editor.tabs")["active"]
@@ -227,6 +240,7 @@ def main():
         resized = wait_for(lambda:rpc("ui.state"),lambda v:v["dock_height"] > expanded["dock_height"]+30,10)
         evidence = {"result": "pass", "dock_initial":initial_height,"dock_resized":resized["dock_height"], "external_paste":pasted, "version":info["version"], "revision":info["revision"], "build_identity":identity, "commands": sorted(commands), "ui_state": state,
                     "clipboard": clipboard,
+                    "about_screenshot": about_screenshot, "about_clipboard_matches": True,
                     "editor_screenshot": screenshot("native-editor.png")}
         # Capture both real rendered palettes without changing the existing light-mode flow.
         rpc("ui.set_theme", {"dark": True})
