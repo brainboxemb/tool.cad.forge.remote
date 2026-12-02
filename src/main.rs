@@ -281,6 +281,7 @@ impl Editor {
 impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
+        self.capture.poll();
         self.poll_control(ctx);
     }
 
