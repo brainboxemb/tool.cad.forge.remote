@@ -3,13 +3,13 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    Info, Commands, Source, SetSource, Open, SaveAs, Connect, Connection, Build, BuildStatus, Theme,
+    Info, Commands, Source, SetSource, Open, SaveAs, Connect, Connection, Build, BuildStatus, Theme, Configure, UiState,
 }
 
 impl Command {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Info, Self::Commands, Self::Source, Self::SetSource, Self::Open, Self::SaveAs,
-        Self::Connect, Self::Connection, Self::Build, Self::BuildStatus, Self::Theme,
+        Self::Connect, Self::Connection, Self::Build, Self::BuildStatus, Self::Theme, Self::Configure, Self::UiState,
     ];
 
     pub fn id(self) -> &'static str {
@@ -25,6 +25,8 @@ impl Command {
             Self::Build => "build.start",
             Self::BuildStatus => "build.status",
             Self::Theme => "ui.set_theme",
+            Self::Configure => "connection.configure",
+            Self::UiState => "ui.state",
         }
     }
 
@@ -45,7 +47,7 @@ impl Command {
 
     // File dialogs and paths are local-only until a bounded workspace grant is implemented.
     pub fn remote(self) -> bool {
-        !matches!(self, Self::Open | Self::SaveAs)
+        !matches!(self, Self::Open | Self::SaveAs | Self::Configure)
     }
 
     pub fn schema(self) -> Value {
@@ -56,6 +58,7 @@ impl Command {
                 "replace_dirty":{"type":"boolean"}
             }), json!(["source","expected_revision","replace_dirty"])),
             Self::Theme => (json!({"dark":{"type":"boolean"}}), json!(["dark"])),
+            Self::Configure => (json!({"cli":{"type":"string"},"port":{"type":"integer","minimum":1,"maximum":65535}}), json!(["cli","port"])),
             _ => (json!({}), json!([])),
         };
         json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
@@ -72,7 +75,9 @@ impl Command {
             let rule = properties.get(key).ok_or("Unexpected parameter")?;
             let valid = match rule["type"].as_str() {
                 Some("string") => value.is_string(),
-                Some("integer") => value.as_u64().is_some(),
+                Some("integer") => value.as_u64().is_some_and(|n| {
+                    n >= rule["minimum"].as_u64().unwrap_or(0) && n <= rule["maximum"].as_u64().unwrap_or(u64::MAX)
+                }),
                 Some("boolean") => value.is_boolean(),
                 _ => false,
             };
