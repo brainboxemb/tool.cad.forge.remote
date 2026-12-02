@@ -25,7 +25,7 @@ De hash moet gelijk zijn aan `binary_sha256` in het manifest. Er is geen publiek
 & 'C:\pad\naar\solidcraft.exe' --control 27878
 ```
 
-3. Start de uitgepakte `forge-cad-remote.exe`. Selecteer **Native**, selecteer via **Browse…** het volledige pad naar `solidcraft-cli.exe` en bij Port `27878` (of de daadwerkelijk gebruikte poort).
+3. Start de uitgepakte `forge-cad-remote.exe` met een dubbelklik; er hoort geen apart opdrachtpromptvenster te verschijnen. Selecteer **Native**, selecteer via **Browse…** het volledige pad naar `solidcraft-cli.exe` en bij Port `27878` (of de daadwerkelijk gebruikte poort).
 4. Open `examples/box.py`. Klik **Connect**, wacht op een geslaagde verbinding en klik **Run**. De editor voert bij Open geen code uit.
 5. SolidCraft opent een nieuw tabblad met een box van 20 × 10 × 5 mm (1000 mm³). Het vooraf geopende ontwerp blijft ongewijzigd. Na een geslaagde Native Run blijft de verbinding beschikbaar wanneer het nieuwe tabblad is geverifieerd. Openen van een ander Python-bestand verbreekt de verbinding niet. Bij een gewijzigd SolidCraft-document of onzekere fout: Reconnect.
 
@@ -51,7 +51,7 @@ Sla gewijzigde Python-code op met Save As voordat je een volgend bestand opent. 
 - Connect mislukt: controleer Native-modus, CLI-pad, SolidCraft-versie, de actieve desktop en control-poort. De CLI leest standaard de SolidCraft-control-token uit het tokenbestand van die poort. Start Remote onder dezelfde Windows-gebruiker. Als je bewust `SOLIDCRAFT_CONTROL_TOKEN` gebruikt, moet diezelfde waarde in de omgeving van Remote beschikbaar zijn; deel deze nooit in een issue. Verbind opnieuw nadat je de oorzaak hebt hersteld.
 - Run niet actief: controleer de verbinding en of de editor niet leeg is. Na een geslaagde Native Run is opnieuw verbinden niet nodig als Connected zichtbaar blijft.
 - Run mislukt: selecteer de tekst of gebruik Copy output in Run output; kijk of het bestaande SolidCraft-ontwerp behouden is. Geen automatische retry.
-- Startprobleem: start vanuit PowerShell om eventuele terminalmeldingen te zien. Deel de melding in plaats van beveiligingsinstellingen uit te schakelen.
+- Startprobleem: zie developer_manual.md voor een start met omgeleide uitvoer. Deel de melding in plaats van beveiligingsinstellingen uit te schakelen.
 
 Vermeld bij een issue het manifest (zonder geheime gegevens), Windows-versie, model of minimale reproductie, stappen, Run output en eventueel een screenshot.
 

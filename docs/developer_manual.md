@@ -59,7 +59,7 @@ Local profile selection does not launch a CI matrix. CI reads root build.yml; wo
 
 ## Remote Control API (optional, local development)
 
-This is the Remote editor API, distinct from SolidCraft's desktop control/MCP connection. It is disabled without a random 64-hex-character FORGE_REMOTE_CONTROL_TOKEN. Bind is IPv4 loopback only; read FORGE_REMOTE_CONTROL_PORT from the launching terminal. Optional environment variables: FORGE_REMOTE_CLI, FORGE_REMOTE_CAD_PORT and FORGE_REMOTE_WORKSPACE (existing private directory). Configure executable paths locally only. Never expose the endpoint or share its token.
+This is the Remote editor API, distinct from SolidCraft's desktop control/MCP connection. It is disabled without a random 64-hex-character FORGE_REMOTE_CONTROL_TOKEN. Bind is IPv4 loopback only; read FORGE_REMOTE_CONTROL_PORT from redirected stdout (Windows GUI subsystem) or the launching terminal on Linux. Optional environment variables: FORGE_REMOTE_CLI, FORGE_REMOTE_CAD_PORT and FORGE_REMOTE_WORKSPACE (existing private directory). Configure executable paths locally only. Never expose the endpoint or share its token.
 
 Example launch in PowerShell from the portable directory:
 
@@ -71,7 +71,8 @@ $rng.Dispose()
 $env:FORGE_REMOTE_CONTROL_TOKEN = -join ($bytes | ForEach-Object { $_.ToString('x2') })
 $env:FORGE_REMOTE_CLI = 'C:\pad\naar\solidcraft-cli.exe'
 $env:FORGE_REMOTE_CAD_PORT = '27878'
-.\forge-cad-remote.exe
+Start-Process .\forge-cad-remote.exe -RedirectStandardOutput .\remote-stdout.log -RedirectStandardError .\remote-stderr.log
+# Inspect remote-stdout.log for FORGE_REMOTE_CONTROL_PORT.
 ```
 
 Use one UTF-8 JSON request line per TCP connection to 127.0.0.1 and the emitted Remote control port. Example client (Python standard library; use the actual port and token from your launch environment):
@@ -109,3 +110,5 @@ The visible button is Run; the stable control IDs build.start and build.status r
 The Linux desktop acceptance uses a host-generated token file in an isolated control directory, not an injected authentication token. A connection attempt before host startup must fail with the actual endpoint in a copyable diagnostic. Both native worker platform gates verify the bounded staging trace and independently query user parameters before the existing parameter recompute check. The GUI opens the same independently tested parameter_box.py fixture and compares its snapshot against a second direct desktop query.
 
 The portable archive includes the exact checkout CHANGELOG.md alongside both manuals and the qualified binary. The manifest commit identifies the preview; do not infer a production release from the Cargo package version.
+
+Windows uses the GUI subsystem for the desktop executable. Child CLI and worker launches use CREATE_NO_WINDOW without changing redirected stdin/stdout/stderr. Native Windows acceptance checks the PE subsystem and real worker JSON/geometry; manual acceptance checks actual window behavior. For developer control discovery use redirected stdout, not an assumed attached console.
