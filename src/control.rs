@@ -106,7 +106,7 @@ mod tests {
     fn refuses_unauthorized_unknown_and_local_methods_before_queue() {
         let (tx, rx) = mpsc::sync_channel(1);
         let ctx = egui::Context::default();
-        for (method, supplied, code) in [("build.start","wrong",-32001),("unknown","secret",-32601),("editor.open","secret",-32002)] {
+        for (method, supplied, code) in [("build.start","wrong",-32001),("unknown","secret",-32601),("connection.configure","secret",-32002)] {
             let reply = dispatch(&json!({"jsonrpc":"2.0","id":1,"method":method,"token":supplied}), "secret", &tx, &ctx);
             assert_eq!(reply["error"]["code"], code);
         }
