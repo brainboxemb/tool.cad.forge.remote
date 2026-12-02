@@ -1,3 +1,3 @@
-# Qualify combined console, source workspace and diagnostics layout.
+# Qualify independent build infrastructure without automatic secondary runners.
 schema: 1
-profile: preview
+profile: full

@@ -1,0 +1,40 @@
+name: Build
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Select independent runners
+        type: choice
+        required: true
+        default: windows
+        options: [linux, windows, linux-windows, all]
+      profile:
+        description: Build profile (blank follows build.yml)
+        type: string
+        default: ""
+  pull_request:
+    branches: [dev, main]
+    types: [labeled]
+permissions:
+  contents: read
+concurrency:
+  group: independent-build-${{ github.ref }}-${{ inputs.platform || github.event.label.name }}-${{ inputs.profile || 'configured' }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["build:linux","build:windows","build:linux-windows","build:all"]'), github.event.label.name)
+    name: independent build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(((inputs.platform || github.event.label.name) == 'linux' || (inputs.platform || github.event.label.name) == 'build:linux') && '["ubuntu-latest"]' || ((inputs.platform || github.event.label.name) == 'windows' || (inputs.platform || github.event.label.name) == 'build:windows') && '["windows-latest"]' || ((inputs.platform || github.event.label.name) == 'linux-windows' || (inputs.platform || github.event.label.name) == 'build:linux-windows') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build
+        with:
+          profile: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || (github.event.label.name == 'build:all' && 'qualify' || (github.event.label.name == 'build:windows' || github.event.label.name == 'build:linux-windows') && 'preview' || '') }}
+          target: ${{ matrix.os }}
