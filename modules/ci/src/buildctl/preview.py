@@ -5,6 +5,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import tomllib
 
 
 REQUIRED_NATIVE_CASES = frozenset({
@@ -36,7 +37,8 @@ def package(root: Path, binary: Path, config: dict) -> dict:
     (examples / "box.py").write_text("from forge import Box\nmodel = Box(20, 10, 5)\n", encoding="utf-8")
     (examples / "syntax_error.py").write_text("from forge import Box\nmodel = Box(\n", encoding="utf-8")
     (examples / "invalid_box.py").write_text("from forge import Box\nmodel = Box(0, 10, 5)\n", encoding="utf-8")
-    manifest = {"status": "experimental-native-preview", "platform": platform.system(),
+    version = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    manifest = {"status": "experimental-native-preview", "platform": platform.system(), "version": version,
                 "remote_commit": revision, "shared_runtime": config["shared_runtime"],
                 "solidcraft": config["toolchain"]["solidcraft"],
                 "binary": binary.name, "binary_sha256": digest,

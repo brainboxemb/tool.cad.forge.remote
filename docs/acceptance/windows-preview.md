@@ -46,6 +46,13 @@ Verify default port 27878, selectable Run output and Copy output, Communication 
 
 Test normal SolidCraft Preferences control enablement and token-file discovery, CLI selection through Browse, and a deliberately unavailable port. Never copy or include token contents in the report.
 
+## Source workspace acceptance (#5)
+
+- Open several .py files at once; each appears in its own tab. New creates an empty source tab. Edit two tabs independently and switch between them. Open another file while one is dirty; the unsaved text must survive.
+- Save a named file and Save As for an untitled file, including the keyboard shortcuts. Attempt closing a dirty tab and the window; unsaved source must not disappear. Save before closing.
+- Copy text from Notepad and paste into the active editor using Ctrl+V; copy selected editor text back to Notepad. Run only the active tab, without reconnecting solely because a source tab changed.
+- Confirm version in native title, manifest.json and --version agree; the title build revision must match the prefix of manifest remote_commit.
+
 ## Layout acceptance (#6)
 
 - One native application title; interior begins with File/Edit/View/Tools/Help, not a second application heading.

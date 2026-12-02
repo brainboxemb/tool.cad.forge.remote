@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use crate::communication;
 use std::sync::{Arc, Mutex};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -66,7 +66,7 @@ impl Session {
 
     fn start(cli: &str, args: &[String], required: &[&str]) -> Result<Self, String> {
         if cli.trim().is_empty() { return Err("Specify the SolidCraft CLI executable.".into()); }
-        let mut child = Command::new(cli)
+        let mut child = crate::process::quiet_command(cli)
             .args(args)
             .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
             .stdin(Stdio::piped())
