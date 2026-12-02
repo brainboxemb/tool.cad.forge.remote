@@ -117,6 +117,10 @@ The native title displays the package version and checkout revision without chan
 
 Windows uses the GUI subsystem for the desktop executable. Child CLI and worker launches use CREATE_NO_WINDOW without changing redirected stdin/stdout/stderr. Native Windows acceptance checks the PE subsystem and real worker JSON/geometry; manual acceptance checks actual window behavior. For developer control discovery use redirected stdout, not an assumed attached console.
 
+The diagnostics dock uses an exact-height egui panel with explicit visible pointer grip, bounded preferred expanded height, collapse/expand toggle and available-space-filling scroll content. The UI acceptance checks actual collapse, restore and pointer resizing. Native title bar remains OS-managed; no duplicate app heading.
+
+The menu uses the existing command dispatcher and egui viewport clipboard requests directed at the source editor. Theme selection shares one style function, including contrast-aware selection colors and consistent spacing. The primary Run button has an accent only while enabled; disabled execution remains visibly disabled.
+
 ## Independent platform builds
 
 Actions → CI remains the normal configured qualification from build.yml. Actions → Build → Run workflow is independent: select a branch, platform (linux, windows, linux-windows, all), and compatible profile. Use preview for Windows or Linux+Windows, qualify for all. Every selected runner executes its own complete plan; no planning runner or Linux prerequisite. Unsupported combinations fail explicitly. The Build workflow cannot replace required CI checks.

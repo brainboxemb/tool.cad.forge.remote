@@ -14,6 +14,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Remove duplicate application heading, add functional menus, consistent light/dark styling and primary Run action, connection/version status strip and bounded expandable diagnostics dock (#6).
 - Rename visible Build action to Run; retain existing control API IDs.
 - Display connection state and Reconnect; retain a verified native connection across successful runs and opening another Python model.
 
