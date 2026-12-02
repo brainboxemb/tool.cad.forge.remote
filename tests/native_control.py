@@ -25,7 +25,8 @@ def main():
     env['FORGE_REMOTE_WORKSPACE'] = str(source_workspace)
     cad_port = None
     cad_token = None
-    if '--solidcraft' in sys.argv:
+    native_host = '--solidcraft' in sys.argv
+    if native_host:
         root = Path(sys.argv[sys.argv.index('--solidcraft') + 1])
         cli, desktop = (next(root.rglob(name)).resolve() for name in ('solidcraft-cli', 'solidcraft'))
         with socket.socket() as sock:
@@ -38,9 +39,7 @@ def main():
                    XDG_CONFIG_HOME=str(Path(workspace.name) / "config"),
                    XDG_DATA_HOME=str(Path(workspace.name) / "data"),
                    XDG_CACHE_HOME=str(Path(workspace.name) / "cache"))
-        host = subprocess.Popen([str(desktop), '--control', str(cad_port)], env=env,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if host is None:
+    if not native_host:
         # The real MCP client talks to the same deterministic stdio peer as the core tests.
         # This is explicitly a stub scenario, not native geometry acceptance.
         peer = Path(__file__).resolve().parent / "fixtures" / "mcp_peer.py"
@@ -90,7 +89,7 @@ def main():
 
         info = rpc("app.info")
         assert info["instance"] == process.pid
-        assert info["native_runtime"] is (host is not None)
+        assert info["native_runtime"] is native_host
         rpc("app.info", credential="wrong", error=-32001)
         rpc("does.not.exist", error=-32601)
         commands = {entry["id"]: entry for entry in rpc("app.commands")}
@@ -132,7 +131,16 @@ def main():
                 time.sleep(.2)
             raise TimeoutError("Expected state not reached")
 
+        def focus_editor():
+            # Xvfb has no window manager; ensure our actual window is visible and raised.
+            window = subprocess.check_output(
+                ["xdotool", "search", "--onlyvisible", "--pid", str(process.pid),
+                 "--name", "^Forge CAD Remote$"], text=True).splitlines()[0]
+            subprocess.run(["xdotool", "windowraise", window, "windowfocus", window], check=True)
+            return window
+
         def screenshot(filename):
+            focus_editor()
             ticket = rpc("ui.screenshot")
             result = wait_for(lambda: rpc("ui.screenshot_status", {"capture_id":ticket["capture_id"]}),
                               lambda v: v["state"] != "running", 25)
@@ -147,11 +155,9 @@ def main():
 
         evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state,
                     "editor_screenshot": screenshot("native-editor.png")}
-        if host is None:
+        if not native_host:
             # Exercise real pointer and keyboard input against the rendered controls.
-            window = subprocess.check_output(
-                ["xdotool", "search", "--onlyvisible", "--name", "^Forge CAD Remote$"],
-                text=True).splitlines()[0]
+            window = focus_editor()
 
             def click(name):
                 rect = next(c["rect"] for c in rpc("ui.state")["controls"] if c["command"] == name)
@@ -185,7 +191,12 @@ def main():
             assert rpc("connection.status")["state"] == "disconnected"
             evidence.update({"keyboard_source":typed, "stub_build":built,
                              "stub_screenshot":screenshot("native-stub-build.png")})
-        if host is not None:
+        if native_host:
+            # Start the second GPU application only after proving editor rendering.
+            # Keep its actual startup diagnostics in the CI evidence.
+            with Path("build/logs/solidcraft-desktop.log").open("w", encoding="utf-8") as host_log:
+                host = subprocess.Popen([str(desktop), "--control", str(cad_port)], env=env,
+                                        stdout=host_log, stderr=subprocess.STDOUT)
             def cad(method, params=None):
                 with socket.create_connection(("127.0.0.1", cad_port), timeout=10) as sock:
                     sock.sendall(json.dumps({"id": 1, "method": method, "params": params or {},

@@ -9,3 +9,9 @@
 
 - Follow the Forge/CAD library pattern: root ci.yml is durable configuration (branches, roots, actions, profiles, runner prerequisites, cache and evidence). Root build.yml only selects the desired profile. Do not select by PR title. Workflow dispatch may explicitly override selection. Default build.yml is fast; Linux first and qualify other platforms only at meaningful checkpoints.
 - Keep .github/workflows/ci.yml and .github/actions/build/action.yml identical between Runtime and Remote. Generic workflow schedules Linux then optional secondary runners; action resolves/setup/cache/run/publish only. Project-specific implementation belongs under modules/ci/src/buildctl, not inline shell. Run python modules/ci/run.py --dry-run or --profile fast. Keep public functions first, private helpers below.
+
+## Autonomous continuation
+
+- Work through as many approved steps as possible in each work session. Do not stop merely to report progress or ask for approval already given. Inspect CI results, diagnose failures, implement and test fixes, update documentation and proceed to the next gate whenever evidence permits.
+- While an external gate is running, work on independent approved preparation without cancelling that gate. Use the smallest risk-appropriate build profile; never bypass a required acceptance gate. Stop only for a genuine user decision, missing access/evidence that cannot be resolved, an actual manual acceptance milestone, or execution limits. Clearly state outstanding blockers and the next concrete action; never imply unattended continuation.
+- Keep docs/user_manual.md and docs/developer_manual.md current with executable behavior; include both in portable previews. Notify the maintainer when a qualified Windows artifact is available for manual acceptance. No installer is needed for the initial developer preview.

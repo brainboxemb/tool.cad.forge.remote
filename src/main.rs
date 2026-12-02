@@ -203,6 +203,10 @@ impl eframe::App for Editor {
         self.poll();
         self.capture.poll();
         self.poll_control(ctx);
+        // WGPU readback completes asynchronously; keep presenting while a real capture is pending.
+        if self.capture.busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
     }
 
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
