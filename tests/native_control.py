@@ -8,11 +8,30 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
+from pathlib import Path
 
 
 def main():
     token = secrets.token_hex(32)
     env = dict(os.environ, FORGE_REMOTE_CONTROL_TOKEN=token)
+    host = None
+    workspace = tempfile.TemporaryDirectory(prefix='remote-ci-')
+    cad_port = None
+    cad_token = None
+    if '--solidcraft' in sys.argv:
+        root = Path(sys.argv[sys.argv.index('--solidcraft') + 1])
+        cli, desktop = (next(root.rglob(name)).resolve() for name in ('solidcraft-cli', 'solidcraft'))
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            cad_port = sock.getsockname()[1]
+        cad_token = secrets.token_hex(32)
+        env.update(FORGE_REMOTE_CLI=str(cli), FORGE_REMOTE_CAD_PORT=str(cad_port),
+                   SOLIDCRAFT_CONTROL_TOKEN=cad_token,
+                   SOLIDCRAFT_CONTROL_DIR=str(Path(workspace.name) / 'control'),
+                   SOLIDCRAFT_SETTINGS_DIR=str(Path(workspace.name) / 'settings'))
+        host = subprocess.Popen([str(desktop), '--control', str(cad_port)], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     process = subprocess.Popen([sys.argv[1]], env=env, stdout=subprocess.PIPE,
                                text=True, bufsize=1)
     lines = queue.Queue()
@@ -76,8 +95,67 @@ def main():
             assert controls[name]["rect"]["height"] > 0, controls
         assert not controls["build.start"]["enabled"], controls
         assert rpc("build.status")["state"] == "idle"
-        print(json.dumps({"result": "pass", "commands": sorted(commands),
-                          "ui_state": state}, indent=2))
+        evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state}
+        if host is not None:
+            def cad(method, params=None):
+                with socket.create_connection(("127.0.0.1", cad_port), timeout=10) as sock:
+                    sock.sendall(json.dumps({"id": 1, "method": method, "params": params or {},
+                                              "token": cad_token}).encode() + b"\n")
+                    with sock.makefile("rb") as stream:
+                        reply = json.loads(stream.readline(16 * 1024 * 1024))
+                assert reply.get("ok"), reply
+                return reply["result"]
+
+            def wait_for(action, predicate, seconds=120):
+                deadline = time.monotonic() + seconds
+                while time.monotonic() < deadline:
+                    value = action()
+                    if predicate(value):
+                        return value
+                    time.sleep(.2)
+                raise TimeoutError("Expected state not reached")
+
+            deadline = time.monotonic() + 60
+            while True:
+                if host.poll() is not None:
+                    raise RuntimeError("SolidCraft desktop exited before control startup")
+                try:
+                    initial = cad("document.revision")
+                    break
+                except (OSError, ValueError):
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(.2)
+            assert rpc("connection.status")["mode"] == "native"
+            model = "from forge import Box\nmodel = Box(20,10,5)\n"
+            rpc("editor.set_source", {"source": model, "expected_revision": 1, "replace_dirty": True})
+            rpc("connection.connect")
+            connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
+            assert connection["state"] == "connected", connection
+            assert connection["document"]["document_id"] == initial["document_id"]
+            job = rpc("build.start")
+            built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
+            assert built["job_id"] == job["job_id"] and built["state"] == "success", built
+            assert built["result"]["mode"] == "native", built
+            assert abs(built["result"]["build"]["volumes_mm3"][0] - 1000) < .001, built
+            after = cad("document.revision")
+            assert after["document_id"] != initial["document_id"], after
+            measured = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            # Native result is a separate observation of the running desktop, not the worker reply.
+            assert measured["body_count"] == 1, measured
+            assert abs(measured["bodies"][0]["volume_mm3"] - 1000) < .001, measured
+            rpc("connection.connect")
+            connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
+            assert connection["state"] == "connected", connection
+            rpc("editor.set_source", {"source": "from forge import Box\nmodel = Box(0,10,5)\n",
+                                      "expected_revision": 2, "replace_dirty": True})
+            rpc("build.start")
+            failed = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
+            assert failed["state"] == "unknown_or_failed", failed
+            assert cad("document.revision") == after, "Invalid source changed the desktop design"
+            evidence.update({"native_build": built, "desktop_measure": measured, "invalid_build": failed})
+            Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        print(json.dumps(evidence, indent=2))
     finally:
         process.terminate()
         try:
@@ -85,6 +163,14 @@ def main():
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+        if host is not None:
+            host.terminate()
+            try:
+                host.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                host.kill()
+                host.wait()
+        workspace.cleanup()
 
 
 if __name__ == "__main__":
