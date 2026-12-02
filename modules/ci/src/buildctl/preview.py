@@ -10,7 +10,7 @@ import tomllib
 
 REQUIRED_NATIVE_CASES = frozenset({
     "box", "parametric_box", "sketch_plate", "component",
-    "invalid_dimension", "syntax_error",
+    "invalid_dimension", "syntax_error", "slot_straight", "slot_arc_center", "slot_arc_three_point",
 })
 
 
@@ -23,6 +23,10 @@ def package(root: Path, binary: Path, config: dict) -> dict:
     if set(cases) != REQUIRED_NATIVE_CASES or any(case.get("result") != "passed" for case in cases.values()):
         raise ValueError("Incomplete native geometry acceptance")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    identity = json.loads((root / "build/build-identity.json").read_text(encoding="utf-8"))
+    embedded = json.loads(subprocess.check_output([str(binary.resolve()), "--version-json"], text=True, encoding="utf-8", timeout=15))
+    if identity != embedded or identity["remote_commit"] != revision or identity["runtime"]["revision"] != config["shared_runtime"]["revision"]:
+        raise ValueError("Preview identity differs from exact tested binary or pinned checkout")
     output = root / "build/preview"
     if output.exists():
         shutil.rmtree(output)
@@ -40,10 +44,12 @@ def package(root: Path, binary: Path, config: dict) -> dict:
     version = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     manifest = {"status": "experimental-native-preview", "platform": platform.system(), "version": version,
                 "remote_commit": revision, "shared_runtime": config["shared_runtime"],
+                "build_identity": identity,
                 "solidcraft": config["toolchain"]["solidcraft"],
                 "binary": binary.name, "binary_sha256": digest,
                 "native_cases": sorted(cases),
                 "gui_qualification": "linux-only; Windows UI is manual preview acceptance"}
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     shutil.copy2(root / "native-headless-evidence.json", output / "native-headless-evidence.json")
+    (output / "BUILD_ID.txt").write_text(identity["archive_id"] + "\n", encoding="utf-8")
     return manifest

@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from . import preview, runtime_dependency
+from . import identity, preview, runtime_dependency
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -57,6 +57,9 @@ class Build:
     def prepare_runtime(self):
         self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
         self.report["shared_runtime_revision"] = self.config["shared_runtime"]["revision"]
+        self.identity = identity.create(ROOT, self.runtime_path, self.config)
+        self.report["build_identity"] = self.identity
+        (self.output / "build-identity.json").write_text(json.dumps(self.identity, indent=2), encoding="utf-8")
 
     def dependencies(self):
         lock = ROOT / "Cargo.lock"
@@ -128,7 +131,8 @@ class Build:
 
     def _cargo(self, name, action, *args, env=None):
         env = dict(os.environ if env is None else env)
-        env["FORGE_REMOTE_BUILD_REVISION"] = subprocess.check_output(["git","rev-parse","--short=12","HEAD"], cwd=ROOT, text=True).strip()
+        env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
+        env["FORGE_REMOTE_BUILD_IDENTITY"] = json.dumps(self.identity, separators=(",", ":"), ensure_ascii=True)
         self._command(name, "cargo", action, "--locked", *args, env=env)
 
     def _executable(self, name):

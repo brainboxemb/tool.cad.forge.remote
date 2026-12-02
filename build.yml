@@ -1,3 +1,3 @@
-# Qualify isolated cache setup; normal fast gate.
+# CI cache integration: routine gate; independent Windows preview requested.
 schema: 1
 profile: fast
