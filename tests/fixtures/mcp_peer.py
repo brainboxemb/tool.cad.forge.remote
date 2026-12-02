@@ -3,6 +3,9 @@ import json
 import sys
 
 scenario = sys.argv[1]
+if scenario == "stderr-exit":
+    print("Fixture connection refused; token=" + "a" * 64, file=sys.stderr, flush=True)
+    sys.exit(1)
 for line in sys.stdin:
     message = json.loads(line)
     method = message["method"]

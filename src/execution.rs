@@ -20,6 +20,8 @@ pub trait Backend {
     fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<Value, String>;
 }
 
+pub const DEFAULT_CAD_PORT: u16 = 27878;
+
 pub struct NativeBackend;
 
 impl Backend for NativeBackend {
@@ -72,7 +74,7 @@ pub struct Execution {
 
 impl Default for Execution {
     fn default() -> Self {
-        Self { mode: Mode::Native, cli: "solidcraft-cli".into(), port: 7878, token: None,
+        Self { mode: Mode::Native, cli: "solidcraft-cli".into(), port: DEFAULT_CAD_PORT, token: None,
                pending: None, job_id: 0, status: "idle", result: None }
     }
 }
@@ -100,6 +102,7 @@ impl Execution {
     pub fn connection_status(&self) -> Value {
         json!({
             "mode": self.mode.name(),
+            "port": self.port,
             "state": if self.busy() {"busy"} else if self.connected() {"connected"} else {"disconnected"},
             "document":self.token.as_ref().map(|t| json!({"document_id":t.document_id,"revision":t.revision}))
         })
@@ -143,7 +146,13 @@ impl Execution {
                 match result {
                     Ok(result) => {
                         self.status = "success";
-                        let message = format!("Build reply (verify in CAD; reconnect before next build):\n{result:#}");
+                        self.token = if self.mode == Mode::Native {
+                            mcp::Token::from_native_revision(&result["connection"]).ok()
+                        } else { None };
+                        let followup = if self.token.is_some() {
+                            "Connected; ready for next Run."
+                        } else { "Reconnect before next Run." };
+                        let message = format!("Run reply (verify in CAD). {followup}\n{result:#}");
                         self.result = Some(result);
                         Ok(message)
                     }
@@ -198,6 +207,13 @@ mod tests {
     }
 
     #[test]
+    fn default_control_port_and_run_label() {
+        assert_eq!(Execution::default().port(), 27878);
+        assert_eq!(crate::commands::Command::Build.label(), "Run");
+        assert_eq!(crate::commands::Command::Build.id(), "build.start");
+    }
+
+    #[test]
     fn both_modes_use_same_guarded_lifecycle() {
         for mode in [Mode::Native, Mode::Plugin] {
             let mut state = Execution::default();
@@ -222,6 +238,23 @@ mod tests {
             assert!(!state.connected());
             assert!(state.begin_build("Box(1,2,3)").is_err());
         }
+    }
+
+    #[test]
+    fn verified_native_publication_keeps_connection() {
+        let mut state = Execution::default();
+        let stub = Stub { mode: Mode::Native, fail: false };
+        state.configure("fake-cli".into(), 1234).unwrap();
+        let work = state.begin_connect().unwrap();
+        state.complete(work.run(&stub)).unwrap();
+        state.begin_build("Box(1,2,3)").unwrap();
+        state.complete(Reply::Built(Ok(json!({
+            "connection": {"document_id":"new-tab","revision":8}
+        })))).unwrap();
+        assert!(state.connected());
+        assert_eq!(state.connection_status()["document"]["document_id"], "new-tab");
+        let work = state.begin_build("Box(1,2,3)").unwrap();
+        assert!(matches!(work, Work::Build { token, .. } if token.document_id == "new-tab" && token.revision == "8"));
     }
 
     #[test]

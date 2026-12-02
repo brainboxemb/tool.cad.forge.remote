@@ -39,3 +39,7 @@ Each row: pass, fail or not run. Report failed steps with Build output, model so
 ## Scope
 
 Windows CI establishes native geometry, including the exact binary used in this package, but not Windows window behavior. Live update of an existing SolidCraft tab, production installer, automatic updates, plugin mode and richer editing features are deferred. Record usability wishes separately from defects in the accepted preview behavior.
+
+## Follow-up usability checks
+
+Verify default port 27878, selectable Run output and Copy output, Communication and Copy communication (no credentials), visible Connected state after opening a different source and successful Native Run, and a user parameter snapshot after a parameterized model. Verify failure output after attempting an unavailable port; reconnect only when necessary. Confirm no automatic execution on source open.

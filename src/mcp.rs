@@ -1,5 +1,7 @@
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use crate::communication;
+use std::sync::{Arc, Mutex};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
@@ -16,11 +18,21 @@ pub struct Token {
     pub revision: String,
 }
 
+impl Token {
+    pub fn from_native_revision(value: &Value) -> Result<Self, String> {
+        let document_id = value["document_id"].as_str().filter(|s| !s.is_empty()).ok_or("Missing desktop document ID")?;
+        let revision = value["revision"].as_u64().ok_or("Missing numeric desktop revision")?;
+        Ok(Self { document_id:document_id.into(), revision:revision.to_string() })
+    }
+}
+
 pub(crate) struct Session {
     child: Child,
     input: ChildStdin,
     output: Receiver<Result<String, String>>,
     next_id: u64,
+    stderr: Arc<Mutex<Vec<u8>>>,
+    stderr_done: Receiver<()>,
 }
 
 impl Drop for Session {
@@ -41,11 +53,13 @@ impl Session {
         if let Some(path) = workspace {
             args.extend(["--allow-path".into(), path.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()]);
         }
+        communication::record(&format!("Desktop MCP 127.0.0.1:{port}"));
         Self::start(cli, &args, required)
     }
 
     #[cfg(feature = "native-runtime")]
     pub(crate) fn headless(cli: &str, workspace: &Path) -> Result<Self, String> {
+        communication::record("Staging MCP (isolated headless)");
         Self::start(cli, &["mcp".into(), "--headless".into(), "--structured".into(), "--all-tools".into(), "--allow-path".into(),
             workspace.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()], &["execute", "save"])
     }
@@ -57,11 +71,27 @@ impl Session {
             .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("Cannot start SolidCraft CLI: {e}"))?;
         let input = child.stdin.take().ok_or("Missing CLI stdin")?;
         let stdout = child.stdout.take().ok_or("Missing CLI stdout")?;
+        let mut stderr_pipe = child.stderr.take().ok_or("Missing CLI stderr")?;
+        let stderr = Arc::new(Mutex::new(Vec::new()));
+        let stderr_writer = Arc::clone(&stderr);
+        let (done, stderr_done) = mpsc::sync_channel(1);
+        thread::spawn(move || {
+            // Drain the pipe continuously but retain only a bounded prefix.
+            let mut chunk = [0u8; 1024];
+            while let Ok(count) = stderr_pipe.read(&mut chunk) {
+                if count == 0 { break; }
+                if let Ok(mut bytes) = stderr_writer.lock() {
+                    let room = 4096usize.saturating_sub(bytes.len());
+                    bytes.extend_from_slice(&chunk[..count.min(room)]);
+                }
+            }
+            let _ = done.send(());
+        });
         let (tx, output) = mpsc::sync_channel(16);
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
@@ -70,7 +100,7 @@ impl Session {
                 }
             }
         });
-        let mut session = Self { child, input, output, next_id: 1 };
+        let mut session = Self { child, input, output, next_id: 1, stderr, stderr_done };
         let init = session.request("initialize", json!({
             "protocolVersion":"2025-06-18", "capabilities":{},
             "clientInfo":{"name":"Forge CAD Remote","version":"0.1.0"}
@@ -89,6 +119,28 @@ impl Session {
     }
 
     fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let name = params["name"].as_str().unwrap_or("");
+        let command = params["arguments"]["command"].as_str().unwrap_or("");
+        let operation = format!("{method} {name} {command}");
+        communication::record(&format!("→ {}", operation.trim()));
+        let start = Instant::now();
+        let result = self.request_inner(method, params);
+        let failed = result.as_ref().map_or(true, |v| v["isError"] == true);
+        communication::record(&format!("← {} — {} ({} ms)", operation.trim(),
+            if failed { "error" } else { "ok" }, start.elapsed().as_millis()));
+        result.map_err(|error| {
+            // When the child terminated, give the stderr drain a brief chance to finish.
+            let _ = self.stderr_done.recv_timeout(Duration::from_millis(100));
+            let detail = self.stderr.lock().map(|bytes| communication::redact_stderr(&String::from_utf8_lossy(&bytes))).unwrap_or_default();
+            if detail.trim().is_empty() {
+                format!("{}: {error}", operation.trim())
+            } else {
+                format!("{}: {error}\nSolidCraft CLI stderr:\n{}", operation.trim(), detail.trim())
+            }
+        })
+    }
+
+    fn request_inner(&mut self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.next_id;
         self.next_id += 1;
         self.send(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))?;
@@ -124,9 +176,7 @@ impl Session {
     #[cfg(any(feature = "native-runtime", test))]
     pub(crate) fn native_token(&mut self) -> Result<Token, String> {
         let value = self.native_call("document.revision", json!({}))?;
-        let document_id = value["document_id"].as_str().filter(|s| !s.is_empty()).ok_or("Missing desktop document ID")?;
-        let revision = value["revision"].as_u64().ok_or("Missing numeric desktop revision")?;
-        Ok(Token { document_id:document_id.into(), revision:revision.to_string() })
+        Token::from_native_revision(&value)
     }
 
     fn status(&mut self) -> Result<Token, String> {
@@ -223,6 +273,9 @@ mod tests {
         assert!(open("missing-tool").is_err());
         assert!(open("bad-protocol").is_err());
         assert!(open("wrong-id").is_err());
+        let error = match open("stderr-exit") { Ok(_) => panic!("Expected failed connection"), Err(error) => error };
+        assert!(error.contains("Fixture connection refused"), "{error}");
+        assert!(!error.contains(&"a".repeat(64)), "{error}");
         let mut rejected = open("reject-build").unwrap();
         let expected = rejected.status().unwrap();
         assert!(rejected.build("from forge import Box", &expected).is_err());

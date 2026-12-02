@@ -94,6 +94,8 @@ def main():
         rpc("does.not.exist", error=-32601)
         commands = {entry["id"]: entry for entry in rpc("app.commands")}
         assert commands["build.start"]["enabled"] is False
+        assert commands["build.start"]["label"] == "Run"
+        assert rpc("connection.status")["port"] == (cad_port if native_host else 27878)
         assert commands["editor.set_source"]["remote"] is True
         assert commands["connection.configure"]["remote"] is False
         assert commands["editor.open"]["remote"] is True
@@ -153,7 +155,18 @@ def main():
             Path(filename).write_bytes(data)
             return {"width":image["width"],"height":image["height"],"file":filename}
 
+        # Click the actual Copy output button; read the system clipboard independently.
+        window = focus_editor()
+        def click_control(name):
+            rect = next(c["rect"] for c in rpc("ui.state")["controls"] if c["command"] == name)
+            subprocess.run(["xdotool", "mousemove", "--window", window,
+                            str(int(rect["x"] + rect["width"] / 2)),
+                            str(int(rect["y"] + rect["height"] / 2)), "click", "1"], check=True)
+        click_control("ui.copy_output")
+        clipboard = subprocess.check_output(["xclip", "-selection", "clipboard", "-o"], text=True, timeout=10)
+        assert "Opened local source" in clipboard, clipboard
         evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state,
+                    "clipboard": clipboard,
                     "editor_screenshot": screenshot("native-editor.png")}
         if not native_host:
             # Exercise real pointer and keyboard input against the rendered controls.
@@ -236,6 +249,10 @@ def main():
             built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert built["job_id"] == job["job_id"] and built["state"] == "success", built
             assert built["result"]["mode"] == "native", built
+            assert rpc("connection.status")["state"] == "connected", built
+            assert "solid.box" in rpc("ui.state")["communication"]
+            assert "parameters.list" in rpc("ui.state")["communication"]
+            assert cad_token not in rpc("ui.state")["communication"]
             assert abs(built["result"]["build"]["volumes_mm3"][0] - 1000) < .001, built
             after = cad("document.revision")
             assert after["document_id"] != initial["document_id"], after
@@ -251,17 +268,30 @@ def main():
             assert preserved["body_count"] == 1 and abs(preserved["bodies"][0]["volume_mm3"] - 504) < .001
             cad("engine.execute", {"command":"document.activate","params":{"document_id":after["document_id"]}})
             after = cad("document.revision")
-            rpc("connection.connect")
-            connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
-            assert connection["state"] == "connected", connection
+            # No manual reconnect or automatic execution on opening another Python model.
+            (source_workspace / "parameter.py").write_text(
+                "from forge import Box\nwidth_mm=30\nmodel=Box(width_mm,10,5)\n", encoding="utf-8")
+            rpc("editor.save_as", {"path":"first-run.py"})
+            revision = rpc("editor.open", {"path":"parameter.py"})["revision"]
+            assert rpc("connection.status")["state"] == "connected"
+            assert rpc("build.status")["job_id"] == 1
+            rpc("build.start")
+            second = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
+            assert second["state"] == "success", second
+            assert second["job_id"] == 2
+            assert rpc("connection.status")["state"] == "connected"
+            rows = rpc("ui.state")["parameters"]
+            assert any(row["name"] == "width_mm" and row["display_value"] == 30 for row in rows), rows
+            after = cad("document.revision")
             rpc("editor.set_source", {"source": "from forge import Box\nmodel = Box(0,10,5)\n",
-                                      "expected_revision": 3, "replace_dirty": True})
+                                      "expected_revision": revision, "replace_dirty": True})
+            assert rpc("ui.state")["parameters"] is None
             rpc("build.start")
             failed = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert failed["state"] == "unknown_or_failed", failed
             assert cad("document.revision") == after, "Invalid source changed the desktop design"
             evidence.update({"native_build": built, "desktop_measure": measured, "original_measure": preserved,
-                             "open_tabs": tabs, "invalid_build": failed,
+                             "open_tabs": tabs, "second_run": second, "parameter_snapshot": rows, "invalid_build": failed,
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")

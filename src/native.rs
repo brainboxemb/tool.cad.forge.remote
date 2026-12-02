@@ -1,6 +1,7 @@
 //! Native execution: frozen Forge + embedded RustPython in a bounded child of this app.
 //! Geometry is staged in a separate SolidCraft session and only a finished file is opened.
 use crate::mcp::{self, Session, Token};
+use crate::communication;
 use forge_runtime::{Host, HostError, Request};
 use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc};
@@ -41,7 +42,28 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Val
     let path = output.to_str().ok_or("Non-UTF-8 generated design path")?;
     let opened = desktop.tool("open", json!({"path":path,"new_tab":true}))
         .map_err(|e| format!("Build staged at {path}, but desktop open failed or outcome is unknown: {e}"))?;
-    Ok(json!({"mode":"native","design_path":path,"build":result,"desktop_open":opened}))
+    // Publication already succeeded. An observation failure must not turn it into
+    // a failed/retried build. Only retain a connection to a newly observed tab.
+    let mut reply = json!({"mode":"native","design_path":path,"build":result,"desktop_open":opened});
+    match desktop.native_token() {
+        Ok(current) if current.document_id != expected.document_id => {
+            let parameters = desktop.native_call("parameters.list", json!({"filter":"user"}));
+            match desktop.native_token() {
+                Ok(confirmed) if confirmed.document_id == current.document_id && confirmed.revision == current.revision => {
+                    reply["connection"] = json!({"document_id": confirmed.document_id,
+                        "revision": confirmed.revision.parse::<u64>().expect("native revision is numeric")});
+                    match parameters {
+                        Ok(value) if value["parameters"].is_array() => reply["parameters"] = value["parameters"].clone(),
+                        Ok(_) => reply["parameter_warning"] = json!("Unexpected parameter response"),
+                        Err(error) => reply["parameter_warning"] = json!(error),
+                    }
+                }
+                _ => reply["connection_warning"] = json!("Desktop changed after publication; reconnect before next Run."),
+            }
+        }
+        _ => reply["connection_warning"] = json!("Published design, but could not verify new active tab; reconnect."),
+    }
+    Ok(reply)
 }
 
 /// Resolve the existing directory itself, never a not-yet-created output file.
@@ -118,6 +140,9 @@ fn run_child(cli: &str, source: &str, workspace: &Path) -> Result<Value, String>
         return Err(format!("Native worker exited with {status}. Nothing published."));
     }
     let result: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid worker reply: {e}"))?;
+    if let Some(lines) = result["communication"].as_array() {
+        for line in lines.iter().filter_map(Value::as_str) { communication::record(line); }
+    }
     if result["ok"] != true {
         return Err(json!({"error":result["error"],"log":result["log"]}).to_string());
     }
@@ -125,10 +150,18 @@ fn run_child(cli: &str, source: &str, workspace: &Path) -> Result<Value, String>
 }
 
 pub fn worker_main() {
-    let result = on_vm_stack(worker);
+    let result = on_vm_stack(|| {
+        communication::begin();
+        let result = worker();
+        let trace = communication::finish();
+        Ok(match result {
+            Ok(value) if value["ok"] == true => json!({"ok":true,"result":value,"communication":trace}),
+            Ok(value) => json!({"ok":false,"error":value["diagnostic"],"log":value["log"],"communication":trace}),
+            Err(error) => json!({"ok":false,"error":error,"communication":trace}),
+        })
+    });
     let response = match result {
-        Ok(value) if value["ok"] == true => json!({"ok":true,"result":value}),
-        Ok(value) => json!({"ok":false,"error":value["diagnostic"],"log":value["log"]}),
+        Ok(value) => value,
         Err(error) => json!({"ok":false,"error":error}),
     };
     println!("{response}");
