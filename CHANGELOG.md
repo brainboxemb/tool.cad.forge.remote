@@ -9,6 +9,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Read-only user parameter snapshot from the generated SolidCraft design (name, expression, value, unit).
 - Copy output action and selectable output text.
 - Local Browse action for the SolidCraft CLI executable.
+- Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
 - Rename visible Build action to Run; retain existing control API IDs.

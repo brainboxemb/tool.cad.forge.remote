@@ -2,7 +2,7 @@
 
 ## 1. Wat is deze preview?
 
-Dit is een portable ontwikkelversie voor de eerste handmatige acceptatie. Geen installer, geen systeemwijzigingen door een installer en geen aparte Python- of Forge-plugin-installatie nodig. De ZIP bevat de editor, ingebouwde Forge-runtime, voorbeelden en kwalificatiebewijs. SolidCraft 0.53.0 en de bijbehorende CLI zijn afzonderlijke vereisten. De Windows GUI moet nog handmatig worden geaccepteerd; een groen headless rapport is geen Windows GUI-test.
+Dit is een portable ontwikkelversie voor de eerste handmatige acceptatie. Geen installer, geen systeemwijzigingen door een installer en geen aparte Python- of Forge-plugin-installatie nodig. De ZIP bevat de editor, ingebouwde Forge-runtime, voorbeelden, CHANGELOG.md en kwalificatiebewijs. SolidCraft 0.53.0 en de bijbehorende CLI zijn afzonderlijke vereisten. De Windows GUI moet nog handmatig worden geaccepteerd; een groen headless rapport is geen Windows GUI-test.
 
 Gebruik uitsluitend vertrouwde lokale Python-modellen: de Native runtime is geen sandbox. Werk bij de eerste test met een nieuw, niet-kritisch SolidCraft-document en bewaar belangrijk werk eerst.
 
