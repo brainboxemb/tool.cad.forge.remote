@@ -71,6 +71,10 @@ Diagnostics is een echt onderpaneel met Run output, Communication en Parameters.
 
 De menubalk bevat File, Edit, View, Tools en Help. Edit gebruikt het echte systeemclipboard voor de broneditor. De Run-knop is de primaire actie; de verbindings- en versiestatus staan in een aparte statusbalk.
 
+## Afsluiten
+
+Het kruisje of File → Exit sluit een schoon document direct. Bij gewijzigde tabbladen verschijnt een dialoog: Save all and close, Discard and close of Cancel. Bij een lopende CAD-bewerking blijft het venster open totdat deze klaar is; je kunt de afsluitvraag annuleren. Een geannuleerde of mislukte opslag laat de nog niet opgeslagen tabbladen open.
+
 ## Versie opzoeken
 
 Open Help → About voor de exacte ontwikkelversie, bouwdatum, Forge DEV-stap, Forge- en runtime-revisies, doelversie van SolidCraft en platform. Kopieer de gegevens via Copy build information. Dezelfde identiteit staat in manifest.json en BUILD_ID.txt van de preview; --version en --version-json geven tekst respectievelijk JSON bij omgeleide uitvoer. De daadwerkelijk verbonden SolidCraft-versie wordt nog niet door de huidige verbinding gerapporteerd; de doelversie is geen gemeten hostversie.

@@ -1,6 +1,9 @@
 """Deterministic MCP stdio peer. Never launches or emulates a CAD engine."""
 import json
+import os
+from pathlib import Path
 import sys
+import time
 
 scenario = sys.argv[1]
 if scenario == "stderr-exit":
@@ -37,6 +40,14 @@ for line in sys.stdin:
             assert args["arguments"]["document_id"] == "stub-document"
             assert args["arguments"]["revision"] == "stub-revision"
             assert args["arguments"]["source"]
+            # Test-only handshake; no timing race with the native close event.
+            release = os.environ.get("FORGE_TEST_CLOSE_RELEASE")
+            if release:
+                deadline = time.monotonic() + 20
+                while not Path(release).is_file():
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Close acceptance did not release the stub")
+                    time.sleep(.025)
             result = {"isError": scenario == "reject-build", "content": [{"type": "text", "text": "stub result"}]}
         else:
             raise AssertionError(args)

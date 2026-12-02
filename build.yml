@@ -1,3 +1,3 @@
-# CI cache integration: routine gate; independent Windows preview requested.
+# Final combined qualification: Linux full and independent Windows preview.
 schema: 1
-profile: fast
+profile: full
