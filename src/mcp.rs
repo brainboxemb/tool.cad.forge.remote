@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,7 +16,7 @@ pub struct Token {
     pub revision: String,
 }
 
-struct Session {
+pub(crate) struct Session {
     child: Child,
     input: ChildStdin,
     output: Receiver<Result<String, String>>,
@@ -31,11 +32,28 @@ impl Drop for Session {
 
 impl Session {
     fn open(cli: &str, port: u16) -> Result<Self, String> {
-        if port == 0 || cli.trim().is_empty() {
-            return Err("Specify a CLI executable and nonzero port.".into());
+        Self::desktop(cli, port, None, &[STATUS, BUILD])
+    }
+
+    pub(crate) fn desktop(cli: &str, port: u16, workspace: Option<&Path>, required: &[&str]) -> Result<Self, String> {
+        if port == 0 { return Err("Specify a nonzero desktop port.".into()); }
+        let mut args = vec!["mcp".to_owned(), "--connect".into(), format!("127.0.0.1:{port}"), "--structured".into()];
+        if let Some(path) = workspace {
+            args.extend(["--allow-path".into(), path.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()]);
         }
+        Self::start(cli, &args, required)
+    }
+
+    pub(crate) fn headless(cli: &str, workspace: &Path) -> Result<Self, String> {
+        Self::start(cli, &["mcp".into(), "--headless".into(), "--structured".into(), "--allow-path".into(),
+            workspace.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()], &["execute", "save"])
+    }
+
+    fn start(cli: &str, args: &[String], required: &[&str]) -> Result<Self, String> {
+        if cli.trim().is_empty() { return Err("Specify the SolidCraft CLI executable.".into()); }
         let mut child = Command::new(cli)
-            .args(["mcp", "--connect", &format!("127.0.0.1:{port}")])
+            .args(args)
+            .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -61,7 +79,7 @@ impl Session {
         }
         session.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
         let tools = session.request("tools/list", json!({}))?;
-        require_tools(&tools)?;
+        require_named_tools(&tools, required)?;
         Ok(session)
     }
 
@@ -89,6 +107,22 @@ impl Session {
             }
             return response.get("result").cloned().ok_or_else(|| "Missing MCP result.".into());
         }
+    }
+
+    pub(crate) fn tool(&mut self, name: &str, arguments: Value) -> Result<Value, String> {
+        let reply = self.request("tools/call", json!({"name":name,"arguments":arguments}))?;
+        payload(&reply)
+    }
+
+    pub(crate) fn native_call(&mut self, command: &str, params: Value) -> Result<Value, String> {
+        self.tool("execute", json!({"command":command,"params":params}))
+    }
+
+    pub(crate) fn native_token(&mut self) -> Result<Token, String> {
+        let value = self.native_call("document.revision", json!({}))?;
+        let document_id = value["document_id"].as_str().filter(|s| !s.is_empty()).ok_or("Missing desktop document ID")?;
+        let revision = value["revision"].as_u64().ok_or("Missing numeric desktop revision")?;
+        Ok(Token { document_id:document_id.into(), revision:revision.to_string() })
     }
 
     fn status(&mut self) -> Result<Token, String> {
@@ -121,30 +155,35 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Val
     Session::open(cli, port)?.build(source, expected)
 }
 
+#[cfg(test)]
 fn require_tools(result: &Value) -> Result<(), String> {
+    require_named_tools(result, &[STATUS, BUILD])
+}
+
+fn require_named_tools(result: &Value, required: &[&str]) -> Result<(), String> {
     let tools = result["tools"].as_array().ok_or("Invalid tools/list result")?;
-    for name in [STATUS, BUILD] {
+    for &name in required {
         if !tools.iter().any(|tool| tool["name"] == name) {
-            return Err(format!("Missing {name}; install matching Forge preview plugin."));
+            return Err(format!("Missing required MCP tool {name}; check host and execution mode."));
         }
     }
     Ok(())
 }
 
-fn token(result: &Value) -> Result<Token, String> {
-    if result["isError"] == true {
-        return Err(result.to_string());
+fn payload(result: &Value) -> Result<Value, String> {
+    if result["isError"] == true { return Err(result.to_string()); }
+    if let Some(value) = result.get("structuredContent") {
+        return Ok(value.get("result").unwrap_or(value).clone());
     }
-    let payload = if let Some(value) = result.get("structuredContent") {
-        value.clone()
-    } else {
-        let content = result["content"].as_array().ok_or("Missing status content")?;
-        if content.len() != 1 || content[0]["type"] != "text" {
-            return Err("Unsupported status payload.".into());
-        }
-        serde_json::from_str(content[0]["text"].as_str().ok_or("Missing status text")?)
-            .map_err(|e| format!("Invalid status JSON: {e}"))?
-    };
+    let content = result["content"].as_array().ok_or("Missing MCP content")?;
+    let first = content.first().ok_or("Empty MCP content")?;
+    if first["type"] != "text" { return Err("Unsupported MCP payload".into()); }
+    let text = first["text"].as_str().ok_or("Missing MCP text")?;
+    Ok(serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned())))
+}
+
+fn token(result: &Value) -> Result<Token, String> {
+    let payload = payload(result)?;
     let get = |key| payload[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned)
         .ok_or_else(|| format!("Missing {key} in plugin status."));
     Ok(Token { document_id: get("document_id")?, revision: get("revision")? })
