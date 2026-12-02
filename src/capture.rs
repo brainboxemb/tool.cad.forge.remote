@@ -3,11 +3,12 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use eframe::egui;
 use serde_json::{Value, json};
 use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct Capture {
     id: u64,
-    pending: Option<Receiver<Result<Value, String>>>,
+    pending: Option<(Receiver<Result<Value, String>>, Instant)>,
     result: Option<Result<Value, String>>,
 }
 
@@ -15,11 +16,12 @@ impl Capture {
     pub fn busy(&self) -> bool { self.pending.is_some() }
 
     pub fn start(&mut self, ctx: &egui::Context) -> Result<Value, String> {
+        self.poll();
         if self.busy() { return Err("Screenshot already pending".into()); }
         self.id += 1;
         self.result = None;
         let (tx, rx) = mpsc::sync_channel(1);
-        self.pending = Some(rx);
+        self.pending = Some((rx, Instant::now() + Duration::from_secs(15)));
         let repaint = ctx.clone();
         ctx.request_screenshot(move |image| {
             let result = encode(&image);
@@ -31,20 +33,28 @@ impl Capture {
 
     pub fn status(&mut self, id: u64) -> Result<Value, String> {
         if self.id != id || id == 0 { return Err("Unknown screenshot capture".into()); }
-        if let Some(rx) = &self.pending {
+        self.poll();
+        match &self.result {
+            Some(Ok(image)) => Ok(json!({"capture_id":id,"state":"success","image":image})),
+            Some(Err(error)) => Ok(json!({"capture_id":id,"state":"failed","error":error})),
+            None => Ok(json!({"capture_id":id,"state":"running"})),
+        }
+    }
+
+    pub fn poll(&mut self) {
+        if let Some((rx, deadline)) = &self.pending {
             match rx.try_recv() {
                 Ok(result) => { self.pending = None; self.result = Some(result); }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
                     self.result = Some(Err("Renderer did not return pixels".into()));
                 }
+                Err(mpsc::TryRecvError::Empty) if Instant::now() >= *deadline => {
+                    self.pending = None;
+                    self.result = Some(Err("Screenshot timed out without a presented frame".into()));
+                }
                 Err(mpsc::TryRecvError::Empty) => (),
             }
-        }
-        match &self.result {
-            Some(Ok(image)) => Ok(json!({"capture_id":id,"state":"success","image":image})),
-            Some(Err(error)) => Ok(json!({"capture_id":id,"state":"failed","error":error})),
-            None => Ok(json!({"capture_id":id,"state":"running"})),
         }
     }
 }
