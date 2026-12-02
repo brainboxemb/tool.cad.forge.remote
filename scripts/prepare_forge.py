@@ -13,7 +13,7 @@ DEST = ROOT / "src/python"
 def fetch(row):
     path = DEST / row["target"]
     if not path.resolve().is_relative_to(DEST.resolve()):
-        raise ValueError("Invalid source path")
+        raise ValueError(f"Invalid source path: {path.resolve()} not in {DEST.resolve()}")
     url = f"https://raw.githubusercontent.com/{PIN['repo']}/{PIN['commit']}/{row['path']}"
     data = path.read_bytes() if path.exists() else b""
     def valid(value):
@@ -30,6 +30,7 @@ def fetch(row):
 
 
 def main():
+    DEST.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(fetch, PIN["files"]))
     expected = {row["target"] for row in PIN["files"]}
