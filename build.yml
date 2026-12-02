@@ -1,3 +1,3 @@
-# Actual connected SolidCraft version: full native and desktop qualification.
+# Parameter draft foundation, no CAD/GUI dependencies.
 schema: 1
-profile: full
+profile: fast
