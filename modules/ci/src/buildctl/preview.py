@@ -10,7 +10,7 @@ import tomllib
 
 REQUIRED_NATIVE_CASES = frozenset({
     "box", "parametric_box", "sketch_plate", "component",
-    "invalid_dimension", "syntax_error",
+    "invalid_dimension", "syntax_error", "slot_straight", "slot_arc_center", "slot_arc_three_point",
 })
 
 

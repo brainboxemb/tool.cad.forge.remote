@@ -77,6 +77,12 @@ def main():
                          [24000 - 160 * math.pi]),
         "component": ((fixtures / "component_context.py").read_text(encoding="utf-8"),
                       [1000, 500 * math.pi, 24000]),
+        "slot_straight": ((fixtures / "center_point_slot.py").read_text(encoding="utf-8"),
+                          [80 * 80 * 5 - (20 * 8 + math.pi * 4**2) * 5]),
+        "slot_arc_center": ((fixtures / "arc_center_slot.py").read_text(encoding="utf-8"),
+                            [80 * 80 * 5 - (20 * math.radians(120) * 6 + math.pi * 3**2) * 5]),
+        "slot_arc_three_point": ((fixtures / "arc_three_point_slot.py").read_text(encoding="utf-8"),
+                                 [80 * 80 * 5 - (20 * math.pi * 6 + math.pi * 3**2) * 5]),
     }
     negative = {
         "invalid_dimension": ("from forge import Box\nmodel = Box(0,10,5)\n", "INVALID_DIMENSION"),
