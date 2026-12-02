@@ -1,3 +1,3 @@
-# Qualify combined Windows console and source workspace changes.
+# Lightweight verification of runner-local toolchain isolation.
 schema: 1
-profile: preview
+profile: fast

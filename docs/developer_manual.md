@@ -116,3 +116,7 @@ Workspace (src/workspace.rs) owns independent source tabs and a monotonic active
 The native title displays the package version and checkout revision without changing the stable eframe application ID. --version reports the same identity without opening a window. The package manifest includes the Cargo version. The authenticated local controller may access open editor tabs; the optional workspace grant restricts direct filesystem operations, not the already-open source workspace.
 
 Windows uses the GUI subsystem for the desktop executable. Child CLI and worker launches use CREATE_NO_WINDOW without changing redirected stdin/stdout/stderr. Native Windows acceptance checks the PE subsystem and real worker JSON/geometry; manual acceptance checks actual window behavior. For developer control discovery use redirected stdout, not an assumed attached console.
+
+## Rust cache identity
+
+The CI action creates a deterministic, isolated RUSTUP_HOME under the disposable runner temporary directory, installs the configured Rust compiler, and checks that no unrelated installed toolchain can influence the Rust cache key. Local builds and developer toolchains are unaffected. The cache still uses the normal compiler/host, lock and environment hashes. PR-ref scope remains separate; benchmark reuse on the same ref and after trusted default-branch cache warming. No dependency or consumer pin is changed.
