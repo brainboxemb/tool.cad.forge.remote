@@ -1,5 +1,4 @@
 """Fetch the immutable shared runtime checkout and validate consumer dependency pins."""
-import base64
 import hashlib
 from pathlib import Path
 import re
@@ -76,26 +75,6 @@ def check_lock(root: Path, runtime: Path) -> str:
     if any(p["name"] == "rustpython" for p in packages):
         raise ValueError("Obsolete application-local RustPython integration")
     return hashlib.sha256(lock.read_bytes()).hexdigest()
-
-
-def refresh_lock(root: Path, runtime: Path, command) -> None:
-    """Explicit development-only maintenance; normal builds never update the lock."""
-    # The replaced interpreter has an incompatible zlib pin; the old lock must not
-    # constrain this explicitly authorized dependency refresh. Normal builds stay locked.
-    lock = root / "Cargo.lock"
-    lock.unlink(missing_ok=True)
-    command("resolve-consumer-lock", "cargo", "generate-lockfile")
-    policy = yaml.safe_load((runtime / "ci.yml").read_text(encoding="utf-8"))
-    lock = root / "Cargo.lock"
-    for name, pin in policy["lock"]["pins"].items():
-        packages = tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
-        versions = {p["version"] for p in packages if p["name"] == name}
-        for version in sorted(versions - {pin}):
-            command("align-" + name, "cargo", "update", "-p", f"{name}@{version}", "--precise", pin)
-    check_lock(root, runtime)
-    encoded = base64.b64encode(lock.read_bytes()).decode("ascii")
-    for start in range(0, len(encoded), 1500):
-        print("LOCK_CHUNK:" + encoded[start:start + 1500], flush=True)
 
 
 def _git(directory: Path, *args: str) -> str:

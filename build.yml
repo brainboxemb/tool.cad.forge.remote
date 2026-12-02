@@ -1,3 +1,3 @@
-# Explicit shared runtime dependency refresh; only run after library pin is qualified.
+# Qualify real Native CAD generation on Linux using the shared runtime.
 schema: 1
-profile: dependency-refresh
+profile: native
