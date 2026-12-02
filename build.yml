@@ -1,3 +1,3 @@
-# Combined Step0050 / close / identity acceptance. UI-only gate exercises deterministic stub busy lifecycle.
+# Final combined qualification: Linux full + separately requested Windows preview.
 schema: 1
-profile: ui
+profile: full
