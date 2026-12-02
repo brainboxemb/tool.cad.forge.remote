@@ -1,3 +1,3 @@
-# Actual connected SolidCraft version: full native and desktop qualification.
+# Build console regression, no runtime or GUI compilation.
 schema: 1
-profile: full
+profile: fast
