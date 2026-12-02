@@ -28,6 +28,7 @@ pub struct Row {
 pub struct Draft {
     binding: Binding,
     rows: Vec<Row>,
+    snapshot: Value,
     pending: BTreeMap<String, f64>,
 }
 
@@ -38,7 +39,9 @@ impl Draft {
             return Err("Missing verified source/design identity".into());
         }
         let items = snapshot.as_array().ok_or("Expected parameter rows")?;
-        if items.len() > MAX_ROWS { return Err("Too many parameter rows".into()); }
+        if items.len() > MAX_ROWS || serde_json::to_vec(snapshot).map_err(|e|e.to_string())?.len() > 256 * 1024 {
+            return Err("Parameter snapshot exceeds preview limits".into());
+        }
         let mut names = BTreeSet::new();
         let mut rows = Vec::with_capacity(items.len());
         for item in items {
@@ -59,12 +62,13 @@ impl Draft {
                 unit != "text" && value.is_some_and(|v| literal_matches(&expression, &unit, v));
             rows.push(Row { name, expression, unit, value, editable });
         }
-        Ok(Self { binding, rows, pending: BTreeMap::new() })
+        Ok(Self { binding, rows, snapshot: snapshot.clone(), pending: BTreeMap::new() })
     }
 
     pub fn rows(&self) -> &[Row] { &self.rows }
     pub fn binding(&self) -> &Binding { &self.binding }
     pub fn dirty(&self) -> bool { !self.pending.is_empty() }
+    pub fn pending(&self) -> &BTreeMap<String, f64> { &self.pending }
     pub fn current_value(&self, name: &str) -> Option<f64> {
         self.pending.get(name).copied().or_else(|| {
             self.rows.iter().find(|r| r.name == name).and_then(|r| r.value)
@@ -92,6 +96,16 @@ impl Draft {
         self.require_binding(current)?;
         if self.pending.is_empty() { return Err("No pending parameter edits".into()); }
         Ok(json!({"changes":self.pending}))
+    }
+
+    pub fn worker_request(&self, current: &Binding) -> Result<Value, String> {
+        let changes = self.changes(current)?;
+        Ok(json!({
+            "operation":"parameter_edit",
+            "binding":{"source_tab":current.source_tab,"source_revision":current.source_revision,
+                "document_id":current.document_id,"document_revision":current.document_revision},
+            "parameters":self.snapshot,"changes":changes["changes"]
+        }))
     }
 
     /// Compare the actual reopened design with the exact snapshot shown to the user.
