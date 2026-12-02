@@ -225,6 +225,13 @@ def main():
         evidence = {"result": "pass", "dock_initial":initial_height,"dock_resized":resized["dock_height"], "external_paste":pasted, "version":info["version"], "revision":info["revision"], "build_identity":identity, "commands": sorted(commands), "ui_state": state,
                     "clipboard": clipboard,
                     "editor_screenshot": screenshot("native-editor.png")}
+        # Capture both real rendered palettes without changing the existing light-mode flow.
+        rpc("ui.set_theme", {"dark": True})
+        wait_for(lambda: rpc("ui.state"), lambda v: v["dark"], 10)
+        evidence["dark_editor_screenshot"] = screenshot("native-editor-dark.png")
+        rpc("ui.set_theme", {"dark": False})
+        wait_for(lambda: rpc("ui.state"), lambda v: not v["dark"], 10)
+        assert Path("native-editor.png").read_bytes() != Path("native-editor-dark.png").read_bytes()
         if not native_host:
             # Exercise real pointer and keyboard input against the rendered controls.
             window = focus_editor()
