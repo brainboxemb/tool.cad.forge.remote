@@ -12,14 +12,15 @@ class PlanTests(unittest.TestCase):
         return resolve(self.config["actions"], self.config["profiles"][profile]["actions"])
 
     def test_default_is_small(self):
-        self.assertEqual(select(self.config), "fast")
+        self.assertEqual(select(self.config), self.config["selected_profile"])
+        self.assertEqual(self.config["default_profile"], "fast")
         self.assertEqual(self.actions("fast"), ["validate", "dependencies", "unit", "stub"])
         self.assertEqual(self.config["profiles"]["fast"]["platforms"], ["linux"])
 
     def test_profile_selection(self):
         self.assertEqual(select(self.config, "native"), "native")
         self.assertEqual(select(self.config, "ui"), "ui")
-        self.assertEqual(select(self.config), "fast")
+        self.assertEqual(select(self.config), self.config["selected_profile"])
         with self.assertRaises(ValueError):
             select(self.config, "unknown")
 

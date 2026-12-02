@@ -64,7 +64,7 @@ def load_config(path):
 
 
 def select(config, explicit=None):
-    name = explicit or config["default_profile"]
+    name = explicit or config["selected_profile"]
     if name not in config["profiles"]:
         raise ValueError(f"Unknown profile: {name}")
     return name

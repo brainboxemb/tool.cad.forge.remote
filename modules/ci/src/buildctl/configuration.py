@@ -15,4 +15,4 @@ def read_config(path: Path) -> dict:
     profile = selection.get("profile", config["default_profile"])
     if profile not in config["profiles"]:
         raise ValueError(f"Unknown selected profile: {profile}")
-    return {**config, "default_profile": profile}
+    return {**config, "selected_profile": profile}

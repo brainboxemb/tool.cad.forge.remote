@@ -14,7 +14,8 @@ class StructureTests(unittest.TestCase):
             (root / "ci.yml").write_text("schema: 1\ndefault_profile: fast\nprofiles: {fast: {}, full: {}}\n")
             path = root / "build.yml"
             path.write_text("schema: 1\nprofile: full\n")
-            self.assertEqual(read_config(path)["default_profile"], "full")
+            self.assertEqual(read_config(path)["selected_profile"], "full")
+            self.assertEqual(read_config(path)["default_profile"], "fast")
             path.write_text("schema: 1\nprofile: full\nactions: {}\n")
             with self.assertRaises(ValueError):
                 read_config(path)
