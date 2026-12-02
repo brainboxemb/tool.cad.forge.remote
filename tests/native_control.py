@@ -205,7 +205,20 @@ def main():
         assert rpc("editor.get_source")["source"] == saved["source"]
         rpc("editor.close_tab", {"id":second})
         assert rpc("build.status")["state"] == "idle"
-        evidence = {"result": "pass", "external_paste":pasted, "version":info["version"], "revision":info["revision"], "commands": sorted(commands), "ui_state": state,
+        # Exercise the explicit collapse control and the real panel resize edge.
+        initial_height = rpc("ui.state")["dock_height"]
+        click_control("ui.dock_toggle")
+        wait_for(lambda:rpc("ui.state"),lambda v:not v["dock_expanded"] and v["dock_height"] < 65,10)
+        click_control("ui.dock_toggle")
+        expanded = wait_for(lambda:rpc("ui.state"),lambda v:v["dock_expanded"] and v["dock_height"] >= 145,10)
+        window = focus_editor()
+        grip = next(c["rect"] for c in expanded["controls"] if c["command"] == "ui.dock_grip")
+        x, y = int(grip["x"]+grip["width"]/2), int(grip["y"]+grip["height"]/2)
+        subprocess.run(["xdotool","mousemove","--window",window,str(x),str(y),"mousedown","1",
+                        "sleep","0.2","mousemove","--window",window,str(x),str(y-80),
+                        "sleep","0.2","mouseup","1"],check=True)
+        resized = wait_for(lambda:rpc("ui.state"),lambda v:v["dock_height"] > expanded["dock_height"]+30,10)
+        evidence = {"result": "pass", "dock_initial":initial_height,"dock_resized":resized["dock_height"], "external_paste":pasted, "version":info["version"], "revision":info["revision"], "commands": sorted(commands), "ui_state": state,
                     "clipboard": clipboard,
                     "editor_screenshot": screenshot("native-editor.png")}
         if not native_host:

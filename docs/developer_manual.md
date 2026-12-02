@@ -116,3 +116,7 @@ Workspace (src/workspace.rs) owns independent source tabs and a monotonic active
 The native title displays the package version and checkout revision without changing the stable eframe application ID. --version reports the same identity without opening a window. The package manifest includes the Cargo version. The authenticated local controller may access open editor tabs; the optional workspace grant restricts direct filesystem operations, not the already-open source workspace.
 
 Windows uses the GUI subsystem for the desktop executable. Child CLI and worker launches use CREATE_NO_WINDOW without changing redirected stdin/stdout/stderr. Native Windows acceptance checks the PE subsystem and real worker JSON/geometry; manual acceptance checks actual window behavior. For developer control discovery use redirected stdout, not an assumed attached console.
+
+The diagnostics dock uses an exact-height egui panel with explicit visible pointer grip, bounded preferred expanded height, collapse/expand toggle and available-space-filling scroll content. The UI acceptance checks actual collapse, restore and pointer resizing. Native title bar remains OS-managed; no duplicate app heading.
+
+The menu uses the existing command dispatcher and egui viewport clipboard requests directed at the source editor. Theme selection shares one style function, including contrast-aware selection colors and consistent spacing. The primary Run button has an accent only while enabled; disabled execution remains visibly disabled.

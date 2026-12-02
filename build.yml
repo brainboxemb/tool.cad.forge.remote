@@ -1,3 +1,3 @@
-# Qualify combined Windows console and source workspace changes.
+# Qualify combined console, source workspace and diagnostics layout.
 schema: 1
 profile: preview

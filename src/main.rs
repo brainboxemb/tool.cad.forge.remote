@@ -22,7 +22,11 @@ struct Editor {
     trace: String,
     parameters: Option<Value>,
     output_tab: OutputTab,
+    dock_expanded: bool,
+    dock_height: f32,
+    dock_preferred_height: f32,
     dark: bool,
+    source_widget_id: Option<egui::Id>,
 
     control: Option<Receiver<control::Request>>,
     ui_controls: Vec<Value>,
@@ -44,7 +48,11 @@ impl Default for Editor {
             trace: String::new(),
             parameters: None,
             output_tab: OutputTab::Output,
+            dock_expanded: true,
+            dock_height: 210.0,
+            dock_preferred_height: 210.0,
             dark: true,
+            source_widget_id: None,
 
             control: None,
             ui_controls: Vec::new(),
@@ -162,14 +170,13 @@ impl Editor {
             }
             Command::UiState => Ok(json!({"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"parameters":self.parameters,
+                "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
             Command::Theme => {
                 self.dark = params["dark"].as_bool().ok_or("Missing theme")?;
-                let mut visuals = if self.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-                visuals.selection.bg_fill = egui::Color32::from_rgb(44, 83, 115);
-                ctx.set_visuals(visuals);
+                apply_theme(ctx,self.dark);
                 Ok(json!({"dark":self.dark}))
             }
         }
@@ -188,7 +195,13 @@ impl Editor {
 
     fn command_button(&mut self, ui: &mut egui::Ui, command: Command, ctx: &egui::Context) {
         let label = if command == Command::Connect && self.execution.connected() { "Reconnect" } else { command.label() };
-        let response = ui.push_id(command.id(), |ui| ui.add_enabled(self.enabled(command), egui::Button::new(label))).inner;
+        let enabled = self.enabled(command);
+        let mut button = egui::Button::new(label);
+        if command == Command::Build && enabled {
+            button = egui::Button::new(egui::RichText::new(label).strong().color(egui::Color32::WHITE))
+                .fill(egui::Color32::from_rgb(35,104,151));
+        }
+        let response = ui.push_id(command.id(), |ui| ui.add_enabled(enabled, button)).inner;
         self.record_control(command, &response);
         if response.clicked() { self.local_file_action(command, ctx); }
     }
@@ -295,8 +308,44 @@ impl eframe::App for Editor {
             }
         }
         egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("Forge CAD Remote");
+            egui::MenuBar::new().ui(ui, |ui| {
+                ui.menu_button("File", |ui| {
+                    self.command_button(ui, Command::New, &ctx);
+                    self.command_button(ui, Command::Open, &ctx);
+                    self.command_button(ui, Command::Save, &ctx);
+                    self.command_button(ui, Command::SaveAs, &ctx);
+                });
+                ui.menu_button("Edit", |ui| {
+                    for (label, action) in [
+                        ("Cut", egui::ViewportCommand::RequestCut),
+                        ("Copy", egui::ViewportCommand::RequestCopy),
+                        ("Paste", egui::ViewportCommand::RequestPaste),
+                    ] {
+                        if ui.add_enabled(!busy && self.source_widget_id.is_some(),egui::Button::new(label)).clicked() {
+                            ui.close();
+                            if let Some(id) = self.source_widget_id {
+                                ctx.memory_mut(|memory| memory.request_focus(id));
+                                ctx.send_viewport_cmd(action);
+                            }
+                        }
+                    }
+                });
+                ui.menu_button("View", |ui| {
+                    if ui.button(if self.dock_expanded {"Collapse diagnostics"} else {"Expand diagnostics"}).clicked() {
+                        self.dock_expanded = !self.dock_expanded;
+                        ui.close();
+                    }
+                });
+                ui.menu_button("Tools", |ui| {
+                    self.command_button(ui, Command::Connect, &ctx);
+                    self.command_button(ui, Command::Build, &ctx);
+                });
+                ui.menu_button("Help", |ui| {
+                    ui.strong("Forge CAD Remote");
+                    ui.label(format!("Version {} · Native preview", env!("CARGO_PKG_VERSION")));
+                    ui.label("See user_manual.md and developer_manual.md in the portable folder.");
+                });
+                ui.separator();
                 let response = ui.push_id(Command::Theme.id(), |ui| ui.button(if self.dark { "Light" } else { "Dark" })).inner;
                 self.record_control(Command::Theme, &response);
                 if response.clicked() {
@@ -304,7 +353,7 @@ impl eframe::App for Editor {
                 }
             });
             ui.separator();
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("SolidCraft CLI");
                 let mut cli = self.execution.cli().to_owned();
                 let mut port = self.execution.port();
@@ -355,8 +404,47 @@ impl eframe::App for Editor {
                 self.command_button(ui, Command::Build, &ctx);
             });
         });
-        egui::Panel::bottom("output").resizable(true).default_size(130.0).show(root, |ui| {
+        // A persistent status strip is separate from the resizable diagnostics dock.
+        egui::Panel::bottom("status").resizable(false).show(root, |ui| {
             ui.horizontal(|ui| {
+                let (color,label) = if busy {
+                    (ui.visuals().warn_fg_color, "Working")
+                } else if self.execution.connected() {
+                    (egui::Color32::from_rgb(63,153,100), "Connected")
+                } else { (ui.visuals().weak_text_color(), "Disconnected") };
+                ui.colored_label(color, "●");
+                ui.label(label);
+                ui.separator();
+                ui.label(format!("127.0.0.1:{}", self.execution.port()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("v{} · Preview", env!("CARGO_PKG_VERSION")));
+                });
+            });
+        });
+        let showing = self.dock_expanded;
+        let mut toggle = false;
+        let maximum = (root.available_height() - 150.0).max(155.0);
+        let height = if showing {self.dock_preferred_height.clamp(155.0,maximum)} else {54.0};
+        let panel = egui::Panel::bottom("diagnostics").resizable(false).exact_size(height).show(root, |ui| {
+            let (grip, drag) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 12.0), egui::Sense::click_and_drag());
+            let drag = drag.on_hover_cursor(egui::CursorIcon::ResizeVertical).on_hover_text("Drag to resize diagnostics; double-click to collapse or expand");
+            if drag.double_clicked() { toggle = true; }
+            if drag.dragged() {
+                let delta = drag.drag_delta().y;
+                if showing {
+                    self.dock_preferred_height = (height-delta).clamp(155.0,maximum);
+                } else if delta < -3.0 { toggle = true; }
+                ctx.request_repaint();
+            }
+            let center = grip.center();
+            for offset in [-2.0, 2.0] {
+                ui.painter().line_segment([center+egui::vec2(-20.0,offset),center+egui::vec2(20.0,offset)],
+                    egui::Stroke::new(1.0,ui.visuals().weak_text_color()));
+            }
+            self.ui_controls.push(json!({"command":"ui.dock_grip","enabled":true,
+                "rect":{"x":grip.min.x,"y":grip.min.y,"width":grip.width(),"height":grip.height()}}));
+            ui.horizontal(|ui| {
+                ui.strong("Diagnostics");
                 for (tab, label, id) in [
                     (OutputTab::Output, "Run output", "ui.output_tab"),
                     (OutputTab::Communication, "Communication", "ui.communication_tab"),
@@ -367,7 +455,7 @@ impl eframe::App for Editor {
                         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                             "width":response.rect.width(),"height":response.rect.height()}}));
                 }
-                if self.output_tab != OutputTab::Parameters {
+                if showing && self.output_tab != OutputTab::Parameters {
                     let (label, id, text) = if self.output_tab == OutputTab::Output {
                         ("Copy output", "ui.copy_output", &self.output)
                     } else { ("Copy communication", "ui.copy_communication", &self.trace) };
@@ -377,8 +465,16 @@ impl eframe::App for Editor {
                             "width":response.rect.width(),"height":response.rect.height()}}));
                     if response.clicked() { ctx.copy_text(text.clone()); }
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let response = ui.button(if showing {"Collapse"} else {"Expand"});
+                    self.ui_controls.push(json!({"command":"ui.dock_toggle","enabled":true,
+                        "rect":{"x":response.rect.min.x,"y":response.rect.min.y,"width":response.rect.width(),"height":response.rect.height()}}));
+                    toggle |= response.clicked();
+                });
             });
-            egui::ScrollArea::both().show(ui, |ui| {
+            if showing {
+            ui.separator();
+            egui::ScrollArea::both().auto_shrink([false,false]).show(ui, |ui| {
                 match self.output_tab {
                     OutputTab::Output => { ui.add(egui::Label::new(&self.output).selectable(true)); }
                     OutputTab::Communication => {
@@ -406,7 +502,11 @@ impl eframe::App for Editor {
                     }
                 }
             });
+            ui.take_available_space();
+            }
         });
+        self.dock_height = panel.response.rect.height();
+        self.dock_expanded = if toggle {!showing} else {showing};
         egui::CentralPanel::default().show(root, |ui| {
             let tabs = self.document.tab_list();
             let active = self.document.active_id();
@@ -439,6 +539,7 @@ impl eframe::App for Editor {
                 let response = ui.push_id((Command::SetSource.id(), self.document.active_id()), |ui| ui.add_enabled(self.enabled(Command::SetSource), egui::TextEdit::multiline(&mut draft)
                     .font(egui::TextStyle::Monospace).code_editor()
                     .desired_width(f32::INFINITY).desired_rows(25))).inner;
+                self.source_widget_id = Some(response.id);
                 self.record_control(Command::SetSource, &response);
                 if response.changed() {
                     self.ui_command(Command::SetSource, json!({"source":draft,"expected_revision":self.document.revision(),"replace_dirty":true}), &ctx);
@@ -446,6 +547,20 @@ impl eframe::App for Editor {
             });
         });
     }
+}
+
+fn apply_theme(ctx: &egui::Context, dark: bool) {
+    let mut dark_visuals = egui::Visuals::dark();
+    dark_visuals.selection.bg_fill = egui::Color32::from_rgb(44,83,115);
+    let mut light_visuals = egui::Visuals::light();
+    light_visuals.selection.bg_fill = egui::Color32::from_rgb(166,208,239);
+    ctx.set_visuals_of(egui::Theme::Dark,dark_visuals);
+    ctx.set_visuals_of(egui::Theme::Light,light_visuals);
+    ctx.set_theme(if dark {egui::Theme::Dark} else {egui::Theme::Light});
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = egui::vec2(8.0,5.0);
+        style.spacing.button_padding = egui::vec2(9.0,4.0);
+    });
 }
 
 fn main() -> eframe::Result {
@@ -462,9 +577,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native("Forge CAD Remote", options, Box::new(|cc| {
-        let mut visuals = egui::Visuals::dark();
-        visuals.selection.bg_fill = egui::Color32::from_rgb(44, 83, 115);
-        cc.egui_ctx.set_visuals(visuals);
+        apply_theme(&cc.egui_ctx,true);
         let mut editor = Editor::default();
         let cli = std::env::var("FORGE_REMOTE_CLI").unwrap_or_else(|_| editor.execution.cli().to_owned());
         let port = std::env::var("FORGE_REMOTE_CAD_PORT").ok().and_then(|p| p.parse::<u16>().ok()).filter(|p| *p != 0).unwrap_or(editor.execution.port());
