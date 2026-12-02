@@ -1,5 +1,7 @@
 """Smoke test of the actual native editor's shared command dispatcher."""
+import base64
 import json
+import struct
 import os
 import queue
 import secrets
@@ -17,6 +19,9 @@ def main():
     env = dict(os.environ, FORGE_REMOTE_CONTROL_TOKEN=token)
     host = None
     workspace = tempfile.TemporaryDirectory(prefix='remote-ci-')
+    source_workspace = Path(workspace.name) / 'source'
+    source_workspace.mkdir()
+    env['FORGE_REMOTE_WORKSPACE'] = str(source_workspace)
     cad_port = None
     cad_token = None
     if '--solidcraft' in sys.argv:
@@ -63,7 +68,7 @@ def main():
             with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
                 sock.sendall(json.dumps(request).encode() + b"\n")
                 with sock.makefile("rb") as stream:
-                    response = json.loads(stream.readline(1024 * 1024))
+                    response = json.loads(stream.readline(9 * 1024 * 1024))
             assert response["id"] == request_id, response
             if error is not None:
                 assert response["error"]["code"] == error, response
@@ -78,6 +83,8 @@ def main():
         assert commands["build.start"]["enabled"] is False
         assert commands["editor.set_source"]["remote"] is True
         assert commands["connection.configure"]["remote"] is False
+        assert commands["editor.open"]["remote"] is True
+        assert commands["editor.save_as"]["remote"] is True
         rpc("connection.configure", error=-32002)
         rpc("build.start", error=-32000)
         source = "from forge import Box\n# café\n\ndef build():\n    return Box(20, 10, 5)\n"
@@ -86,6 +93,13 @@ def main():
         assert rpc("editor.get_source") == {"source": source, "revision": 1, "dirty": True}
         rpc("editor.set_source", {"source": "", "expected_revision": 0,
                                   "replace_dirty": True}, error=-32000)
+        rpc("editor.open", {"path":"existing.py"}, error=-32000)  # dirty guard
+        rpc("editor.save_as", {"path":"../escape.py"}, error=-32000)
+        assert rpc("editor.save_as", {"path":"model.py"})["dirty"] is False
+        assert (source_workspace / "model.py").read_bytes() == source.encode()
+        rpc("editor.save_as", {"path":"model.py"}, error=-32000)
+        rpc("editor.open", {"path":"model.py"})
+        assert rpc("editor.get_source") == {"source":source,"revision":2,"dirty":False}
         rpc("ui.set_theme", {"dark": False})
         # The controls must have been observed in a real window frame, not synthesized.
         state = rpc("ui.state")
@@ -95,7 +109,30 @@ def main():
             assert controls[name]["rect"]["height"] > 0, controls
         assert not controls["build.start"]["enabled"], controls
         assert rpc("build.status")["state"] == "idle"
-        evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state}
+        def wait_for(action, predicate, seconds=120):
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                value = action()
+                if predicate(value):
+                    return value
+                time.sleep(.2)
+            raise TimeoutError("Expected state not reached")
+
+        def screenshot(filename):
+            ticket = rpc("ui.screenshot")
+            result = wait_for(lambda: rpc("ui.screenshot_status", {"capture_id":ticket["capture_id"]}),
+                              lambda v: v["state"] != "running", 25)
+            assert result["state"] == "success", result
+            image = result["image"]
+            data = base64.b64decode(image["base64"], validate=True)
+            assert data[:8] == b"\x89PNG\r\n\x1a\n"
+            assert struct.unpack(">II", data[16:24]) == (image["width"], image["height"])
+            assert image["width"] > 100 and image["height"] > 100
+            Path(filename).write_bytes(data)
+            return {"width":image["width"],"height":image["height"],"file":filename}
+
+        evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state,
+                    "editor_screenshot": screenshot("native-editor.png")}
         if host is not None:
             def cad(method, params=None):
                 with socket.create_connection(("127.0.0.1", cad_port), timeout=10) as sock:
@@ -105,15 +142,6 @@ def main():
                         reply = json.loads(stream.readline(16 * 1024 * 1024))
                 assert reply.get("ok"), reply
                 return reply["result"]
-
-            def wait_for(action, predicate, seconds=120):
-                deadline = time.monotonic() + seconds
-                while time.monotonic() < deadline:
-                    value = action()
-                    if predicate(value):
-                        return value
-                    time.sleep(.2)
-                raise TimeoutError("Expected state not reached")
 
             deadline = time.monotonic() + 60
             while True:
@@ -128,7 +156,7 @@ def main():
                     time.sleep(.2)
             assert rpc("connection.status")["mode"] == "native"
             model = "from forge import Box\nmodel = Box(20,10,5)\n"
-            rpc("editor.set_source", {"source": model, "expected_revision": 1, "replace_dirty": True})
+            rpc("editor.set_source", {"source": model, "expected_revision": 2, "replace_dirty": True})
             rpc("connection.connect")
             connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
             assert connection["state"] == "connected", connection
@@ -148,12 +176,13 @@ def main():
             connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
             assert connection["state"] == "connected", connection
             rpc("editor.set_source", {"source": "from forge import Box\nmodel = Box(0,10,5)\n",
-                                      "expected_revision": 2, "replace_dirty": True})
+                                      "expected_revision": 3, "replace_dirty": True})
             rpc("build.start")
             failed = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert failed["state"] == "unknown_or_failed", failed
             assert cad("document.revision") == after, "Invalid source changed the desktop design"
-            evidence.update({"native_build": built, "desktop_measure": measured, "invalid_build": failed})
+            evidence.update({"native_build": built, "desktop_measure": measured, "invalid_build": failed,
+                             "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         print(json.dumps(evidence, indent=2))
     finally:
