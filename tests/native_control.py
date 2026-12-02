@@ -50,6 +50,8 @@ def main():
                             " -u " + shlex.quote(str(peer)) + " success\n", encoding="utf-8")
         fake_cli.chmod(0o700)
         env["FORGE_REMOTE_CLI"] = str(fake_cli)
+        release = Path(workspace.name) / "close-release"
+        env["FORGE_TEST_CLOSE_RELEASE"] = str(release)
     process = subprocess.Popen([sys.argv[1]], env=env, stdout=subprocess.PIPE,
                                text=True, bufsize=1)
     lines = queue.Queue()
@@ -263,6 +265,21 @@ def main():
             wait_for(lambda: rpc("ui.state"), lambda v: any(
                 c["command"] == "build.start" and c["enabled"] for c in v["controls"]), 10)
             click("build.start")
+            try:
+                wait_for(lambda:rpc("build.status"), lambda v:v["state"] == "running", 10)
+                request_close(focus_editor())
+                prompt = wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"] and
+                                  any(c["command"] == "ui.close_cancel" for c in v["controls"]), 10)
+                assert not any(c["command"] in ("ui.close_save","ui.close_discard")
+                               for c in prompt["controls"]), prompt
+                assert process.poll() is None
+                assert rpc("build.status")["state"] == "running"
+                rpc("editor.new", error=-32000)
+                click_control("ui.close_cancel")
+                wait_for(lambda:rpc("ui.state"), lambda v:not v["close_prompt"], 10)
+            finally:
+                release.touch()
+            evidence["busy_close"] = {"worker_remained_running":True,"close_cancelled":True}
             built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] == "success", 15)
             assert built["result"]["content"][0]["text"] == "stub result"
             assert rpc("build.status")["job_id"] == 1
@@ -391,6 +408,27 @@ def main():
             rpc("editor.set_source", {"source":current["source"] + "\\n# unsaved close probe",
                                       "expected_revision":current["revision"],"replace_dirty":True})
         original = rpc("editor.get_source")
+        if not native_host:
+            # Force an actual local save failure without permissions assumptions:
+            # an existing source file is temporarily replaced by a directory.
+            target = source_workspace / "model.py"
+            backup = source_workspace / "model.py.backup"
+            target.rename(backup)
+            target.mkdir()
+            try:
+                request_close(focus_editor())
+                wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"] and
+                         any(c["command"] == "ui.close_save" for c in v["controls"]), 10)
+                click_control("ui.close_save")
+                wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"] and bool(v["close_error"]), 10)
+                assert process.poll() is None
+                assert rpc("editor.get_source") == original
+                click_control("ui.close_cancel")
+                wait_for(lambda:rpc("ui.state"), lambda v:not v["close_prompt"], 10)
+            finally:
+                target.rmdir()
+                backup.rename(target)
+            evidence["failed_save_close"] = {"unsaved_source_preserved":True,"process_remained_open":True}
         request_close(focus_editor())
         wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"], 10)
         click_control("ui.close_cancel")

@@ -180,7 +180,7 @@ impl Editor {
             }
             Command::UiState => Ok(json!({"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"parameters":self.parameters,
-                "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,
+                "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
@@ -418,7 +418,10 @@ impl eframe::App for Editor {
                 });
                 ui.menu_button("Help", |ui| {
                     ui.strong("Forge CAD Remote");
-                    if ui.button("About…").clicked() { self.about_open = true; ui.close(); }
+                    let about = ui.button("About…");
+                    self.ui_controls.push(json!({"command":"ui.about","enabled":true,
+                        "rect":{"x":about.rect.min.x,"y":about.rect.min.y,"width":about.rect.width(),"height":about.rect.height()}}));
+                    if about.clicked() { self.about_open = true; ui.close(); }
                     ui.label("See user_manual.md and developer_manual.md in the portable folder.");
                 });
                 ui.separator();
