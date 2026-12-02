@@ -1,6 +1,6 @@
 # Agent instructions
 
-- Develop on Linux first, in approved batches of related changes. main and dev are permanent lanes; step branches target dev by squash. Qualify before release.
+- Develop on Linux first, in approved batches of related changes. main and dev are permanent lanes; short-lived work branches target dev by squash. Qualify before release.
 - Read docs/plan.md, docs/handoff.md and the applicable change. Keep evidence current; do not claim unrun tests passed.
 - Gate order: build-plan tests -> headless Rust units -> deterministic MCP stub -> isolated UI or embedded runtime -> actual CLI geometry -> full desktop e2e. Stubs never prove geometry. No platform matrix before a successful Linux full gate. Native binaries must be built separately per OS using the same Cargo.lock and Forge inventory.
 - Ordinary fast tests must not compile egui or RustPython, download Forge sources or SolidCraft, or open a GUI. No production stub paths that silently succeed. UI and RPC commands share real logic.
@@ -19,6 +19,14 @@
 ## Milestone integration and PR size
 
 - Use bounded PRs around independently verifiable milestones, not one PR spanning the entire roadmap or a new PR for every small correction. Group related fixes needed to pass the same gate.
-- When an approved milestone is qualified, record exact evidence and squash merge its step branch into dev. Promote stable dev milestones to main via separate merge-commit PRs at meaningful checkpoints. Start subsequent milestones on a fresh branch from dev. A stable branch may contain a clearly scoped experimental preview; it does not imply a production release or unsupported functionality.
+- When an approved milestone is qualified, record exact evidence and squash merge its work branch into dev. Promote stable dev milestones to main via separate merge-commit PRs at meaningful checkpoints. Start subsequent milestones on a fresh branch from dev. A stable branch may contain a clearly scoped experimental preview; it does not imply a production release or unsupported functionality.
 - Do not hold a qualified foundation in draft solely because a different repository or later feature is unfinished. Automated platform acceptance and manual Windows usability are separate milestones. Preserve the exact qualified preview binary and evidence for the manual test; keep manual acceptance explicitly outstanding until performed.
 - Do not change a running gate's head or an immutable runtime pin just to tidy history. Record an independent follow-up on a separate branch if appropriate; integrate it after the active gate. Continue with the next approved milestone rather than stopping merely after a merge.
+
+## Issue-driven development and changelog
+
+- Use normal GitHub issues as the work queue. Record maintainer feedback, defects and features in an issue before implementation; group related feedback in one issue where it forms a coherent change. Include acceptance criteria and relevant reproduction/evidence.
+- Create a short-lived branch from dev named `issue/<issue-number>-<short-description>`. Other established prefixes (`fix/`, `feature/`, `docs/`, `chore/`) may be used for clearly scoped work, with the issue number when applicable. Do not introduce `step/NNNN-*` branches or numbered workflow steps for routine work. Existing numbered change documents are historical references, not branch names or competing work queues.
+- Open one linked PR per coherent issue, using the issue number in its title/body and a GitHub reference. Preserve review/CI history; do not make a PR for each small correction. Close an issue after its actual acceptance criteria are met, not merely when code is written. Keep pending manual acceptance explicit.
+- Keep root CHANGELOG.md current in the same PR as each user-visible change. Use an Unreleased section with Added, Changed, Fixed, Removed as applicable. Record actual behavior changes, not CI polling or every internal commit. Historical previews are not tagged releases. At explicit release preparation, move accepted entries to a dated version section; never invent a version, tag or release.
+- Keep AGENTS.md, user/developer manuals and changelog aligned. Use plan/handoff for roadmap and technical evidence, not as a replacement for issues or changelog. Keep the existing dev/main integration and autonomous continuation rules.
