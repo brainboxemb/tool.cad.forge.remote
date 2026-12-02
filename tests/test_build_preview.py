@@ -10,7 +10,7 @@ from buildctl.preview import package
 
 
 NATIVE_CASES = ("box", "parametric_box", "sketch_plate", "component",
-                "invalid_dimension", "syntax_error", "slot_straight", "slot_arc_center", "slot_arc_three_point")
+                "invalid_dimension", "syntax_error", "slot_straight", "slot_arc_center", "slot_arc_three_point", "consumer_plate", "hole_face", "face_through")
 
 
 class PreviewTests(unittest.TestCase):

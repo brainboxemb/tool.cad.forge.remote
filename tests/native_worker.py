@@ -70,6 +70,7 @@ def main():
     remote = Path(sys.argv[1]).resolve()
     cli = executable(Path(sys.argv[2]), "solidcraft-cli")
     fixtures = Path(__file__).parent / "fixtures" / "models"
+    plate_area = 100 * 60 - (4 - math.pi) * 2**2 - 4 * math.pi * 4**2
     cases = {
         "box": ("from forge import Box\nprint('hello from model')\nmodel = Box(20,10,5)\n", [1000]),
         "parametric_box": ((fixtures / "parameter_box.py").read_text(encoding="utf-8"), [30780]),
@@ -83,6 +84,9 @@ def main():
                             [80 * 80 * 5 - (20 * math.radians(120) * 6 + math.pi * 3**2) * 5]),
         "slot_arc_three_point": ((fixtures / "arc_three_point_slot.py").read_text(encoding="utf-8"),
                                  [80 * 80 * 5 - (20 * math.pi * 6 + math.pi * 3**2) * 5]),
+        "consumer_plate": ((fixtures / "consumer_plate.py").read_text(encoding="utf-8"), [plate_area * 10]),
+        "hole_face": ((fixtures / "hole_face.py").read_text(encoding="utf-8"), [24000 - math.pi * 3**2 * 10]),
+        "face_through": ((fixtures / "face_through.py").read_text(encoding="utf-8"), [24000 - math.pi * 4**2 * 10]),
     }
     negative = {
         "invalid_dimension": ("from forge import Box\nmodel = Box(0,10,5)\n", "INVALID_DIMENSION"),
@@ -130,6 +134,13 @@ def main():
                         commands += [("parameters.list", {"filter":"user"}),
                                      ("parameters.change", {"name":"width_mm","expression":80}),
                                      ("inspect.measure", {})]
+                    if name == "consumer_plate":
+                        commands += [("parameters.list", {"filter":"user"}),
+                                     ("model.faces", {}),
+                                     ("parameters.change", {"changes":{"thickness_mm":12,
+                                         "hole_spacing_x_mm":60,"hole_spacing_y_mm":40}}),
+                                     ("inspect.measure", {}), ("model.faces", {}),
+                                     ("parameters.list", {"filter":"user"})]
                     results = native_commands(cli, design, commands)
                     entry["independent_measure"] = results[0]
                     check_measure(results[0], volumes)
@@ -141,6 +152,24 @@ def main():
                         entry["after_change_measure"] = results[3]
                         assert not results[2]["errors"] and results[2]["recomputed"] >= 1, results[2]
                         check_measure(results[3], [74 * 77 * 10])
+                    if name == "consumer_plate":
+                        entry["parameter_snapshot"] = results[1]
+                        entry["parameter_change"] = results[3]
+                        assert not results[3]["errors"], results[3]
+                        check_measure(results[4], [plate_area * 12])
+                        def centers(faces):
+                            return {tuple(round(v,6) for v in f["cylinder"]["origin"][:2])
+                                    for f in faces["faces"] if f.get("cylinder") and
+                                    math.isclose(f["cylinder"]["radius"],4,abs_tol=1e-6)}
+                        assert centers(results[2]) == {(x,y) for x in (-35,35) for y in (-15,15)}
+                        assert centers(results[5]) == {(x,y) for x in (-30,30) for y in (-20,20)}
+                        table = {row["name"]:row["display_value"] for row in results[6]["parameters"]}
+                        assert table == {"length_mm":100,"width_mm":60,"thickness_mm":12,
+                                         "fillet_mm":2,"hole_diameter_mm":8,
+                                         "hole_spacing_x_mm":60,"hole_spacing_y_mm":40}, table
+                        entry["after_change_measure"] = results[4]
+                        entry["edited_parameter_snapshot"] = results[6]
+                        entry["edited_hole_centers"] = sorted(centers(results[5]))
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)
