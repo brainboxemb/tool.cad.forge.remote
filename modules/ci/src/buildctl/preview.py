@@ -22,9 +22,12 @@ def package(root: Path, binary: Path, config: dict) -> dict:
     output.mkdir(parents=True)
     shutil.copy2(binary, output / binary.name)
     shutil.copy2(root / "docs/preview/README.md", output / "README.md")
+    for manual in ("user_manual.md", "developer_manual.md"):
+        shutil.copy2(root / "docs" / manual, output / manual)
     examples = output / "examples"
     shutil.copytree(root / "tests/fixtures/models", examples, ignore=shutil.ignore_patterns("README.md", "__pycache__", "*.pyc"))
     (examples / "box.py").write_text("from forge import Box\nmodel = Box(20, 10, 5)\n", encoding="utf-8")
+    (examples / "syntax_error.py").write_text("from forge import Box\nmodel = Box(\n", encoding="utf-8")
     (examples / "invalid_box.py").write_text("from forge import Box\nmodel = Box(0, 10, 5)\n", encoding="utf-8")
     manifest = {"status": "experimental-native-preview", "platform": platform.system(),
                 "remote_commit": revision, "shared_runtime": config["shared_runtime"],

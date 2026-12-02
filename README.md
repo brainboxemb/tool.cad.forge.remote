@@ -2,6 +2,11 @@
 
 Native Rust companion editor for Forge CAD. First supported CAD host: SolidCraft 0.53.
 
+## Manuals
+
+- [User manual](docs/user_manual.md) — portable preview, startup and manual acceptance.
+- [Developer manual](docs/developer_manual.md) — build, architecture, CI and control API.
+
 ## Step 0001 — experimental
 
 Edit Python source, open/save local .py files, connect to a specific running SolidCraft desktop session and submit explicit builds. Two execution modes share one command catalogue, UI and control API:

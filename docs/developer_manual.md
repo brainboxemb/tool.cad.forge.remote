@@ -1,0 +1,103 @@
+# Developer manual — Forge CAD Remote
+
+## Scope and architecture
+
+Experimental Native desktop companion. Rust/egui owns UI, document state, execution lifecycle and control transport. The pinned shared `forge-runtime` owns RustPython, frozen Forge, compilation and structured diagnostics. Native execution uses the same executable as a child worker; it stages geometry in an isolated SolidCraft CLI process, then opens the successful .sc file in the selected desktop. No duplicate Python runtime, no fallback to headless for the desktop connection, no automatic retries. Native scripts are trusted code, not sandboxed. Plugin mode is deferred.
+
+| Location | Responsibility |
+| --- | --- |
+| src/main.rs, commands.rs | UI and common semantic command catalogue |
+| src/document.rs, document_io.rs | Source revision, dirty state and file guards |
+| src/control.rs | Opt-in authenticated local JSON-RPC |
+| src/execution.rs, mcp.rs, native.rs | Lifecycle, host transport and worker adapter |
+| ci.yml | Durable build policy and exact runtime/host pins |
+| build.yml | Active profile selection |
+| modules/ci/src/buildctl | Project-specific Python build modules |
+| tests/native_worker.py, native_control.py | Independent native geometry and desktop acceptance |
+| docs/plan.md, docs/handoff.md | Current stage and verified evidence |
+
+## Source checkout and build
+
+Use Git, Python 3.12 with pip, Rust 1.99.1 (rust-toolchain.toml), a native compiler/linker (MSVC C++ build tools and Windows SDK on Windows), and matching SolidCraft 0.53.0 for real host tests. Linux desktop builds also require the packages listed in ci.yml. Use a short local checkout path on Windows. Do not silently regenerate Cargo.lock.
+
+```sh
+git clone https://github.com/brainboxemb/tool.cad.forge.remote.git
+cd tool.cad.forge.remote
+git switch step/0001-native-editor
+python -m pip install -r requirements-build.txt
+python modules/ci/run.py --dry-run
+python modules/ci/run.py --profile fast
+python modules/ci/run.py --profile runtime
+cargo build --locked --bin forge-cad-remote
+```
+
+The runtime profile prepares the immutable shared checkout at .deps/forge-runtime and its frozen sources before Cargo runs. Launch target/debug/forge-cad-remote.exe on Windows or target/debug/forge-cad-remote on Linux; alternatively use cargo run --locked. See user_manual.md for host startup. A portable binary consumer needs neither Rust nor Python.
+
+## CI gates and artifacts
+
+| Profile | Purpose |
+| --- | --- |
+| plan | Python controller/configuration tests |
+| fast | Locked core and explicit MCP stub tests; no GUI or interpreter compilation |
+| ui | Linux editor-only test using X11 and a stub |
+| runtime | Embedded runtime and adapter tests |
+| native | Standalone worker plus independently reopened CAD geometry |
+| full | Exact desktop executable, real geometry, Linux GUI acceptance and packaging |
+| platform | Native executable and geometry plus packaging on one platform |
+| preview | Linux full first, then Windows platform in CI |
+| qualify | Linux full first, then Windows and macOS in CI |
+
+```sh
+python modules/ci/run.py --profile native
+# Linux only:
+python modules/ci/run.py --profile full
+# Windows local (no Linux GUI scenario):
+python modules/ci/run.py --profile platform
+```
+
+Local profile selection does not launch a CI matrix. CI reads root build.yml; workflow dispatch may override it. Keep the generic GitHub workflow and action aligned with the runtime repository. Inspect build/report.json, build/logs/, native-headless-evidence.json, native-control.json and actual screenshots when available. build/preview/ contains the exact tested debug executable and its manifest. The Windows GUI still requires manual acceptance. Never infer CAD success from a stub or a GUI pass from headless geometry.
+
+## Remote Control API (optional, local development)
+
+This is the Remote editor API, distinct from SolidCraft's desktop control/MCP connection. It is disabled without a random 64-hex-character FORGE_REMOTE_CONTROL_TOKEN. Bind is IPv4 loopback only; read FORGE_REMOTE_CONTROL_PORT from the launching terminal. Optional environment variables: FORGE_REMOTE_CLI, FORGE_REMOTE_CAD_PORT and FORGE_REMOTE_WORKSPACE (existing private directory). Configure executable paths locally only. Never expose the endpoint or share its token.
+
+Example launch in PowerShell from the portable directory:
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$rng.Dispose()
+$env:FORGE_REMOTE_CONTROL_TOKEN = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+$env:FORGE_REMOTE_CLI = 'C:\pad\naar\solidcraft-cli.exe'
+$env:FORGE_REMOTE_CAD_PORT = '7878'
+.\forge-cad-remote.exe
+```
+
+Use one UTF-8 JSON request line per TCP connection to 127.0.0.1 and the emitted Remote control port. Example client (Python standard library; use the actual port and token from your launch environment):
+
+```python
+import json
+import os
+import socket
+
+def rpc(port, method, params=None):
+    request = {
+        "jsonrpc": "2.0", "id": 1, "method": method,
+        "params": params or {},
+        "token": os.environ["FORGE_REMOTE_CONTROL_TOKEN"],
+    }
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+        conn.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        with conn.makefile("rb") as stream:
+            response = json.loads(stream.readline())
+    if "error" in response:
+        raise RuntimeError(response["error"])
+    return response["result"]
+```
+
+Start with app.info and app.commands; the latter returns current availability and input schemas. editor.get_source returns source, revision and dirty state. editor.set_source requires source, expected_revision and replace_dirty. execution.set_mode takes mode ("native" or "plugin"). connection.connect and build.start accept empty params; poll connection.status and build.status for asynchronous outcomes. Build must be explicit, connected and have nonempty source. Reconnect for each build. ui.state exposes control state, ui.set_theme takes dark, ui.screenshot and ui.screenshot_status support capture where implemented. A timed-out mutation has unknown outcome; inspect state before any further action. File commands need the workspace grant, simple .py filenames, no symlinks or traversal, no remote overwrite, max source 64 KiB.
+
+## Development practice
+
+Keep main/dev permanent, use short-lived step branches into dev, document changes and retain test evidence before acceptance. Keep public API before private helpers, and project-specific build logic outside the generic workflow. Use exact runtime revision and committed Cargo.lock. Windows/macOS GUI parity, installer, live tab update and plugin/WASM are separate later work. Report failures with exact commit, profile, logs and reproduction. The manuals describe the current intended preview workflow; CI evidence and manual acceptance remain authoritative.

@@ -34,6 +34,8 @@ class PreviewTests(unittest.TestCase):
                 "result":"passed","binary_sha256":digest,"cases":{"box":{"result":"passed"}}}))
             (root / "docs/preview").mkdir(parents=True)
             (root / "docs/preview/README.md").write_text("Instructions")
+            for manual in ("user_manual.md", "developer_manual.md"):
+                (root / "docs" / manual).write_text(manual, encoding="utf-8")
             (root / "tests/fixtures/models").mkdir(parents=True)
             (root / "tests/fixtures/models/parameter_box.py").write_text("# Example")
             with patch("buildctl.preview.subprocess.check_output", return_value="a"*40):
@@ -45,3 +47,6 @@ class PreviewTests(unittest.TestCase):
             self.assertTrue((output / "examples/box.py").is_file())
             self.assertTrue((output / "examples/invalid_box.py").is_file())
             self.assertTrue((output / "manifest.json").is_file())
+            self.assertTrue((output / "examples/syntax_error.py").is_file())
+            for manual in ("user_manual.md", "developer_manual.md"):
+                self.assertEqual((output / manual).read_text(encoding="utf-8"), manual)
