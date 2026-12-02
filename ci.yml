@@ -62,7 +62,7 @@ runner:
       packages: [libffi-dev]
     - actions: [ui-build, desktop-build]
       packages: [libxkbcommon-dev, libxkbcommon-x11-dev, libwayland-dev, libgtk-3-dev, libdbus-1-dev, xvfb, xauth, xdotool, mesa-vulkan-drivers]
-  evidence_paths: [build/, native-control.json, native-worker-evidence.json, native-headless-evidence.json, "native-*.png"]
+  evidence_paths: [build/, "!build/preview/**", native-control.json, native-worker-evidence.json, native-headless-evidence.json, "native-*.png"]
   artifact:
     name: forge-cad-remote-preview
     actions: [package-preview]

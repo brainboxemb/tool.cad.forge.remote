@@ -80,7 +80,11 @@ def check_lock(root: Path, runtime: Path) -> str:
 
 def refresh_lock(root: Path, runtime: Path, command) -> None:
     """Explicit development-only maintenance; normal builds never update the lock."""
-    command("resolve-consumer-lock", "cargo", "check", "--no-default-features", "--lib")
+    # The replaced interpreter has an incompatible zlib pin; the old lock must not
+    # constrain this explicitly authorized dependency refresh. Normal builds stay locked.
+    lock = root / "Cargo.lock"
+    lock.unlink(missing_ok=True)
+    command("resolve-consumer-lock", "cargo", "generate-lockfile")
     policy = yaml.safe_load((runtime / "ci.yml").read_text(encoding="utf-8"))
     lock = root / "Cargo.lock"
     for name, pin in policy["lock"]["pins"].items():
