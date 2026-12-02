@@ -26,3 +26,5 @@ pub mod native {
         println!("{{\"ok\":false,\"error\":\"Native runtime is not included\"}}");
     }
 }
+
+pub mod workspace;

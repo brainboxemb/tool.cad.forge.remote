@@ -1,0 +1,128 @@
+//! Independent source tabs with a workspace-wide active revision.
+use crate::document::Document;
+use serde_json::{Value,json};
+use std::path::{Path,PathBuf};
+
+pub struct Workspace {
+    tabs: Vec<(u64,Document)>,
+    active: usize,
+    next_id: u64,
+    revision: u64,
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self { tabs: vec![(1,Document::default())], active:0,next_id:2,revision:0 }
+    }
+}
+
+impl Workspace {
+    pub fn source(&self) -> &str { self.current().source() }
+    pub fn path(&self) -> Option<&Path> { self.current().path() }
+    pub fn revision(&self) -> u64 { self.revision }
+    pub fn dirty(&self) -> bool { self.current().dirty() }
+    pub fn can_build(&self) -> bool { self.current().can_build() }
+    pub fn any_dirty(&self) -> bool { self.tabs.iter().any(|(_,d)| d.dirty()) }
+    pub fn active_id(&self) -> u64 { self.tabs[self.active].0 }
+    pub fn snapshot(&self) -> Value {
+        json!({"source":self.source(),"revision":self.revision,"dirty":self.dirty()})
+    }
+    pub fn tab_list(&self) -> Value {
+        json!({"active":self.active_id(),"tabs":self.tabs.iter().map(|(id,d)| json!({
+            "id":id,"name":d.path().and_then(Path::file_name).map(|s|s.to_string_lossy().into_owned()).unwrap_or_else(||format!("Untitled-{id}.py")),
+            "dirty":d.dirty()
+        })).collect::<Vec<_>>()})
+    }
+    pub fn set_source(&mut self, source:&str, expected:u64, replace_dirty:bool) -> Result<(),String> {
+        if expected != self.revision { return Err("Stale active source revision".into()); }
+        let old = self.current().revision();
+        self.current_mut().set_source(source,old,replace_dirty)?;
+        if self.current().revision()!=old { self.revision+=1; }
+        Ok(())
+    }
+    pub fn new_tab(&mut self) -> Result<(),String> { self.insert(Document::default()) }
+    pub fn open(&mut self,path:PathBuf) -> Result<(),String> {
+        let path=path.canonicalize().map_err(|e|format!("Open failed: {e}"))?;
+        if let Some(index)=self.tabs.iter().position(|(_,d)|d.path()==Some(path.as_path())) {
+            return self.select(self.tabs[index].0);
+        }
+        let mut doc=Document::default();
+        doc.open(path)?;
+        if self.tabs.len()==1 && self.path().is_none() && self.source().is_empty() && !self.dirty() {
+            self.tabs[0].1=doc;
+            self.revision+=1;
+            return Ok(());
+        }
+        self.insert(doc)
+    }
+    pub fn select(&mut self,id:u64) -> Result<(),String> {
+        let index=self.tabs.iter().position(|(key,_)|*key==id).ok_or("Unknown tab")?;
+        if index!=self.active { self.active=index; self.revision+=1; }
+        Ok(())
+    }
+    pub fn close(&mut self,id:u64) -> Result<(),String> {
+        let index=self.tabs.iter().position(|(key,_)|*key==id).ok_or("Unknown tab")?;
+        if self.tabs[index].1.dirty() { return Err("Unsaved tab; save before closing".into()); }
+        let previous=self.active_id();
+        self.tabs.remove(index);
+        if self.tabs.is_empty() { self.active=0; return self.new_tab(); }
+        self.active=self.tabs.iter().position(|(key,_)|*key==previous).unwrap_or(index.min(self.tabs.len()-1));
+        self.revision+=1;
+        Ok(())
+    }
+    pub fn save_as(&mut self,path:PathBuf,overwrite:bool) -> Result<(),String> {
+        let parent=path.parent().ok_or("Missing destination directory")?;
+        let name=path.file_name().ok_or("Missing file name")?;
+        let destination=parent.canonicalize().map_err(|e|e.to_string())?.join(name);
+        let identity=destination.canonicalize().unwrap_or_else(|_|destination.clone());
+        if self.tabs.iter().enumerate().any(|(i,(_,d))|i!=self.active && d.path()==Some(identity.as_path())) {
+            return Err("Destination is already open in another tab".into());
+        }
+        self.current_mut().save_as(destination,overwrite)
+    }
+    fn current(&self)->&Document { &self.tabs[self.active].1 }
+    fn current_mut(&mut self)->&mut Document { &mut self.tabs[self.active].1 }
+    fn insert(&mut self,doc:Document)->Result<(),String> {
+        if self.tabs.len()>=32 { return Err("Maximum of 32 source tabs".into()); }
+        self.tabs.push((self.next_id,doc)); self.next_id+=1; self.active=self.tabs.len()-1; self.revision+=1;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn dirty_tabs_and_stale_edits() {
+        let mut w=Workspace::default();
+        w.set_source("first",0,false).unwrap();
+        let old=w.revision();
+        w.new_tab().unwrap();
+        assert!(w.set_source("stale",old,true).is_err());
+        w.set_source("second",w.revision(),false).unwrap();
+        assert!(w.close(1).is_err());
+        w.select(1).unwrap();
+        assert_eq!(w.source(),"first");
+        assert!(w.any_dirty());
+        assert!(w.set_source("stale",old,true).is_err());
+    }
+    #[test]
+    fn independent_files_and_duplicate_open() {
+        let root=tempfile::tempdir().unwrap();
+        let a=root.path().join("a.py");
+        let b=root.path().join("b.py");
+        std::fs::write(&a,"a").unwrap();
+        std::fs::write(&b,"b").unwrap();
+        let mut w=Workspace::default();
+        w.open(a.clone()).unwrap();
+        w.set_source("modified",w.revision(),false).unwrap();
+        w.open(b.clone()).unwrap();
+        assert_eq!(w.source(),"b");
+        assert!(w.save_as(a.clone(),true).is_err());
+        w.open(a).unwrap();
+        assert_eq!(w.source(),"modified");
+        assert_eq!(w.tab_list()["tabs"].as_array().unwrap().len(),2);
+        w.close(2).unwrap();
+        assert_eq!(w.source(),"modified");
+    }
+}

@@ -90,6 +90,10 @@ def main():
 
         info = rpc("app.info")
         assert info["instance"] == process.pid
+        version_text = subprocess.check_output([sys.argv[1],"--version"],text=True,timeout=10).strip()
+        assert version_text == f'Forge CAD Remote {info["version"]} · {info["revision"]}'
+        expected_revision = subprocess.check_output(["git","rev-parse","--short=12","HEAD"],text=True).strip()
+        assert info["revision"] == expected_revision, info
         assert info["native_runtime"] is native_host
         rpc("app.info", credential="wrong", error=-32001)
         rpc("does.not.exist", error=-32601)
@@ -109,13 +113,13 @@ def main():
         assert rpc("editor.get_source") == {"source": source, "revision": 1, "dirty": True}
         rpc("editor.set_source", {"source": "", "expected_revision": 0,
                                   "replace_dirty": True}, error=-32000)
-        rpc("editor.open", {"path":"existing.py"}, error=-32000)  # dirty guard
+        rpc("editor.open", {"path":"existing.py"}, error=-32000)  # missing file; dirty tab preserved
         rpc("editor.save_as", {"path":"../escape.py"}, error=-32000)
         assert rpc("editor.save_as", {"path":"model.py"})["dirty"] is False
         assert (source_workspace / "model.py").read_bytes() == source.encode()
         rpc("editor.save_as", {"path":"model.py"}, error=-32000)
         rpc("editor.open", {"path":"model.py"})
-        assert rpc("editor.get_source") == {"source":source,"revision":2,"dirty":False}
+        assert rpc("editor.get_source") == {"source":source,"revision":1,"dirty":False}
         rpc("ui.set_theme", {"dark": False})
         # The controls must have been observed in a real window frame, not synthesized.
         state = rpc("ui.state")
@@ -138,7 +142,7 @@ def main():
             # Xvfb has no window manager; ensure our actual window is visible and raised.
             window = subprocess.check_output(
                 ["xdotool", "search", "--onlyvisible", "--pid", str(process.pid),
-                 "--name", "^Forge CAD Remote$"], text=True).splitlines()[0]
+                 "--name", "^Forge CAD Remote "], text=True).splitlines()[0]
             subprocess.run(["xdotool", "windowraise", window, "windowfocus", window], check=True)
             return window
 
@@ -173,7 +177,35 @@ def main():
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 return ""
         clipboard = wait_for(clipboard_text, lambda v: "Opened local source" in v, 10)
-        evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state,
+        # A separate X11 clipboard owner supplies text; paste using real keyboard input.
+        saved = rpc("editor.get_source")
+        first = rpc("editor.tabs")["active"]
+        click_control("editor.new")
+        tabs = wait_for(lambda:rpc("editor.tabs"),lambda v:len(v["tabs"]) == 2,10)
+        second = tabs["active"]
+        assert second != first
+        rpc("editor.set_source", {"source":"stale","expected_revision":saved["revision"],"replace_dirty":True}, error=-32000)
+        click_control("editor.set_source")
+        pasted = "# external clipboard paste"
+        subprocess.run(["xclip","-selection","clipboard","-i"], input=pasted, text=True, check=True)
+        subprocess.run(["xdotool","key","--clearmodifiers","ctrl+v"],check=True)
+        actual = wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"] == pasted,10)
+        assert actual["dirty"]
+        # Opening a third file must leave the unsaved second tab intact.
+        (source_workspace / "third.py").write_text("# third file",encoding="utf-8")
+        rpc("editor.open",{"path":"third.py"})
+        third = rpc("editor.tabs")["active"]
+        assert third not in (first,second)
+        rpc("editor.select_tab",{"id":second})
+        assert rpc("editor.get_source")["source"] == pasted
+        rpc("editor.close_tab",{"id":third})
+        rpc("editor.close_tab", {"id":second},error=-32000)
+        rpc("editor.save_as", {"path":"pasted.py"})
+        rpc("editor.select_tab", {"id":first})
+        assert rpc("editor.get_source")["source"] == saved["source"]
+        rpc("editor.close_tab", {"id":second})
+        assert rpc("build.status")["state"] == "idle"
+        evidence = {"result": "pass", "external_paste":pasted, "version":info["version"], "revision":info["revision"], "commands": sorted(commands), "ui_state": state,
                     "clipboard": clipboard,
                     "editor_screenshot": screenshot("native-editor.png")}
         if not native_host:
@@ -259,7 +291,7 @@ def main():
             assert abs(original["bodies"][0]["volume_mm3"] - 504) < .001
             assert rpc("connection.status")["mode"] == "native"
             model = "from forge import Box\nmodel = Box(20,10,5)\n"
-            rpc("editor.set_source", {"source": model, "expected_revision": 2, "replace_dirty": True})
+            rpc("editor.set_source", {"source": model, "expected_revision": rpc("editor.get_source")["revision"], "replace_dirty": True})
             rpc("connection.connect")
             connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
             assert connection["state"] == "connected", connection
