@@ -16,6 +16,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 
 ### Fixed
 - Default SolidCraft control port is 27878.
+- Enable eframe's real OS clipboard backend (previously simulated in-app only), so copying to and pasting from other applications can work.
 - Show the actual endpoint and configured executable on relevant connection failures; capture bounded, redacted CLI stderr instead of discarding it.
 - Clear stale parameter snapshots when the source or connection configuration changes.
 
