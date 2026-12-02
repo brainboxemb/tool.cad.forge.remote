@@ -366,6 +366,7 @@ impl eframe::App for Editor {
         let ctx = root.ctx().clone();
         self.rendered_frames += 1;
         self.ui_controls.clear();
+        let host = self.execution.host_build();
         let mut close_about = false;
         let controls = &mut self.ui_controls;
         egui::Window::new("About Forge CAD Remote").open(&mut self.about_open)
@@ -373,7 +374,7 @@ impl eframe::App for Editor {
             .resizable(false).show(&ctx, |ui| {
                 // Scroll only the metadata. The action buttons remain visible even on a short viewport.
                 let height = (ctx.content_rect().height() - 150.0).clamp(100.0, 360.0);
-                egui::ScrollArea::vertical().max_height(height).show(ui, build_identity::about);
+                egui::ScrollArea::vertical().max_height(height).show(ui, |ui| build_identity::about(ui, host));
                 ui.separator();
                 ui.horizontal(|ui| {
                     let copy = ui.button("Copy build information");

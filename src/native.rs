@@ -17,7 +17,11 @@ const MAX_REPLY: u64 = 1024 * 1024;
 const VM_STACK_BYTES: usize = 32 * 1024 * 1024;
 
 pub fn connect(cli: &str, port: u16) -> Result<Token, String> {
-    Session::desktop(cli, port, None, &["execute", "open", "documents"])?.native_token()
+    let mut session = Session::desktop(cli, port, None, &["execute", "open", "documents"])?;
+    let host_build = session.app_build();
+    let mut token = session.native_token()?;
+    token.host_build = host_build;
+    Ok(token)
 }
 
 pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Value, String> {
@@ -48,10 +52,12 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Val
     match desktop.native_token() {
         Ok(current) if current.document_id != expected.document_id && published_tab(&mut desktop, &current, path) => {
             let parameters = desktop.native_call("parameters.list", json!({"filter":"user"}));
+            let host_build = desktop.app_build().map(|value| value.as_json());
             match desktop.native_token() {
                 Ok(confirmed) if confirmed.document_id == current.document_id && confirmed.revision == current.revision => {
                     reply["connection"] = json!({"document_id": confirmed.document_id,
-                        "revision": confirmed.revision.parse::<u64>().expect("native revision is numeric")});
+                        "revision": confirmed.revision.parse::<u64>().expect("native revision is numeric"),
+                        "host_build": host_build});
                     match parameters {
                         Ok(value) if value["parameters"].is_array() => reply["parameters"] = value["parameters"].clone(),
                         Ok(_) => reply["parameter_warning"] = json!("Unexpected parameter response"),
@@ -241,7 +247,7 @@ mod tests {
 
     #[test]
     fn published_token_must_name_the_generated_file() {
-        let token = Token { document_id: "new".into(), revision: "7".into() };
+        let token = Token { document_id: "new".into(), revision: "7".into(), host_build: None };
         let mut list = json!({"active_document_id":"new","documents":[
             {"document_id":"new","active":true,"path":"stage/model.sc"}
         ]});
