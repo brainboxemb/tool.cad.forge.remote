@@ -124,10 +124,11 @@ impl Editor {
 }
 
 impl eframe::App for Editor {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = root.ctx().clone();
         self.poll();
         let busy = self.pending.is_some();
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+        egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Forge CAD Remote");
                 if ui.button(if self.dark { "Light" } else { "Dark" }).clicked() {
@@ -153,20 +154,20 @@ impl eframe::App for Editor {
                     self.token = None;
                 }
                 if ui.add_enabled(!busy, egui::Button::new("Connect")).clicked() {
-                    self.start(false, ctx);
+                    self.start(false, &ctx);
                 }
                 let can_build = !busy && self.token.is_some() && !self.source.trim().is_empty() && self.source.len() <= mcp::MAX_SOURCE;
                 if ui.add_enabled(can_build, egui::Button::new("Build")).clicked() {
-                    self.start(true, ctx);
+                    self.start(true, &ctx);
                 }
                 if busy { ui.spinner(); }
             });
         });
-        egui::TopBottomPanel::bottom("output").resizable(true).default_height(130.0).show(ctx, |ui| {
+        egui::Panel::bottom("output").resizable(true).default_size(130.0).show(root, |ui| {
             ui.strong("Build output");
             egui::ScrollArea::both().show(ui, |ui| { ui.label(&self.output); });
         });
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(root, |ui| {
             let label = self.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
             ui.horizontal(|ui| {
                 ui.strong(label);
