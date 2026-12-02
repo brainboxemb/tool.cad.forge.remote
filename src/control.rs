@@ -1,5 +1,5 @@
 //! Opt-in, authenticated, loopback-only JSON-RPC transport. No app logic lives here.
-use crate::commands::Command;
+use forge_cad_remote::commands::Command;
 use eframe::egui;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};

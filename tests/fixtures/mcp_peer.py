@@ -1,0 +1,33 @@
+"""Deterministic MCP stdio peer. Never launches or emulates a CAD engine."""
+import json
+import sys
+
+scenario = sys.argv[1]
+for line in sys.stdin:
+    message = json.loads(line)
+    method = message["method"]
+    if "id" not in message:
+        continue
+    if method == "initialize":
+        result = {"protocolVersion": "bad" if scenario == "bad-protocol" else "2025-06-18"}
+    elif method == "tools/list":
+        names = ["forge-preview.status", "forge-preview.build-source"]
+        if scenario == "missing-tool":
+            names.pop()
+        result = {"tools": [{"name": name} for name in names]}
+    elif method == "tools/call":
+        args = message["params"]
+        if args["name"] == "forge-preview.status":
+            result = {"structuredContent": {"document_id": "stub-document", "revision": "stub-revision"}}
+        elif args["name"] == "forge-preview.build-source":
+            assert args["arguments"]["document_id"] == "stub-document"
+            assert args["arguments"]["revision"] == "stub-revision"
+            assert args["arguments"]["source"]
+            result = {"isError": scenario == "reject-build", "content": [{"type": "text", "text": "stub result"}]}
+        else:
+            raise AssertionError(args)
+    else:
+        raise AssertionError(method)
+    print(json.dumps({"jsonrpc": "2.0", "method": "notifications/progress", "params": {}}), flush=True)
+    print(json.dumps({"jsonrpc": "2.0", "id": message["id"] + (scenario == "wrong-id"),
+                      "result": result}), flush=True)

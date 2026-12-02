@@ -1,11 +1,7 @@
 mod capture;
-mod commands;
-mod document_io;
 mod control;
-mod mcp;
-mod native;
 
-use commands::Command;
+use forge_cad_remote::{commands::Command, document::Document, document_io, mcp, native};
 use serde_json::{Value, json};
 
 use eframe::egui;
@@ -18,9 +14,7 @@ enum Reply {
 }
 
 struct Editor {
-    source: String,
-    saved: String,
-    path: Option<PathBuf>,
+    document: Document,
     cli: String,
     port: u16,
     token: Option<mcp::Token>,
@@ -28,7 +22,6 @@ struct Editor {
     pending: Option<Receiver<Reply>>,
     dark: bool,
     native_mode: bool,
-    source_revision: u64,
     job_id: u64,
     build_status: String,
     build_result: Option<Value>,
@@ -42,9 +35,7 @@ struct Editor {
 impl Default for Editor {
     fn default() -> Self {
         Self {
-            source: String::new(),
-            saved: String::new(),
-            path: None,
+            document: Document::default(),
             cli: "solidcraft-cli".into(),
             port: 7878,
             token: None,
@@ -52,7 +43,6 @@ impl Default for Editor {
             pending: None,
             dark: true,
             native_mode: true,
-            source_revision: 0,
             job_id: 0,
             build_status: "idle".into(),
             build_result: None,
@@ -69,10 +59,9 @@ impl Editor {
     fn enabled(&self, command: Command) -> bool {
         let idle = self.pending.is_none();
         match command {
-            Command::Open => idle && self.source == self.saved,
+            Command::Open => idle && !self.document.dirty(),
             Command::SaveAs | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle,
-            Command::Build => idle && self.token.is_some() && !self.source.trim().is_empty()
-                && self.source.len() <= mcp::MAX_SOURCE,
+            Command::Build => idle && self.token.is_some() && self.document.can_build(),
             Command::Screenshot => !self.capture.busy(),
             _ => true,
         }
@@ -90,27 +79,16 @@ impl Editor {
             return Err(format!("Command disabled: {}", command.id()));
         }
         match command {
-            Command::Info => Ok(json!({"name":"Forge CAD Remote","version":env!("CARGO_PKG_VERSION"),"control_version":1,"instance":std::process::id()})),
+            Command::Info => Ok(json!({"name":"Forge CAD Remote","version":env!("CARGO_PKG_VERSION"),"control_version":1,"native_runtime":cfg!(feature="native-runtime"),"instance":std::process::id()})),
             Command::Commands => Ok(json!(Command::ALL.map(|c| json!({
                 "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":self.remote_enabled(c),"input_schema":c.schema()
             })))),
-            Command::Source => Ok(json!({"source":self.source,"revision":self.source_revision,"dirty":self.source != self.saved})),
+            Command::Source => Ok(self.document.snapshot()),
             Command::SetSource => {
                 let source = params["source"].as_str().ok_or("Missing source")?;
-                if params["expected_revision"].as_u64() != Some(self.source_revision) {
-                    return Err("Stale source revision".into());
-                }
-                if self.source != self.saved && params["replace_dirty"] != true {
-                    return Err("Unsaved source; explicit replacement required".into());
-                }
-                if source.len() > mcp::MAX_SOURCE {
-                    return Err("Source exceeds 64 KiB".into());
-                }
-                if source != self.source {
-                    self.source = source.to_owned();
-                    self.source_revision += 1;
-                }
-                Ok(json!({"revision":self.source_revision,"dirty":self.source != self.saved}))
+                let revision = params["expected_revision"].as_u64().ok_or("Missing source revision")?;
+                self.document.set_source(source, revision, params["replace_dirty"] == true)?;
+                Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
             }
             Command::Open | Command::SaveAs => {
                 let name = params["path"].as_str().ok_or("Missing path")?;
@@ -121,18 +99,13 @@ impl Editor {
                     PathBuf::from(name)
                 };
                 if writing {
-                    document_io::save(&path, &self.source, !remote)?;
-                    self.saved.clone_from(&self.source);
+                    self.document.save_as(path, !remote)?;
                     self.output = "Saved local source.".into();
                 } else {
-                    let source = document_io::read(&path)?;
-                    self.source_revision += 1;
-                    self.saved = source.clone();
-                    self.source = source;
+                    self.document.open(path)?;
                     self.output = "Opened local source. No build executed.".into();
                 }
-                self.path = Some(path);
-                Ok(json!({"revision":self.source_revision,"dirty":self.source != self.saved}))
+                Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
             }
             Command::Connect => {
                 self.start(false, ctx);
@@ -222,7 +195,7 @@ impl Editor {
         let cli = self.cli.clone();
         let native_mode = self.native_mode;
         let port = self.port;
-        let source = self.source.clone();
+        let source = self.document.source().to_owned();
         let ctx = ctx.clone();
         if build {
             self.job_id += 1;
@@ -333,21 +306,21 @@ impl eframe::App for Editor {
             egui::ScrollArea::both().show(ui, |ui| { ui.label(&self.output); });
         });
         egui::CentralPanel::default().show(root, |ui| {
-            let label = self.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
+            let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
             ui.horizontal(|ui| {
                 ui.strong(label);
-                if self.source != self.saved { ui.label("Modified"); }
-                ui.label(format!("{} bytes", self.source.len()));
+                if self.document.dirty() { ui.label("Modified"); }
+                ui.label(format!("{} bytes", self.document.source().len()));
             });
             ui.separator();
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                let mut draft = self.source.clone();
+                let mut draft = self.document.source().to_owned();
                 let response = ui.push_id(Command::SetSource.id(), |ui| ui.add_enabled(self.enabled(Command::SetSource), egui::TextEdit::multiline(&mut draft)
                     .font(egui::TextStyle::Monospace).code_editor()
                     .desired_width(f32::INFINITY).desired_rows(25))).inner;
                 self.record_control(Command::SetSource, &response);
                 if response.changed() {
-                    self.ui_command(Command::SetSource, json!({"source":draft,"expected_revision":self.source_revision,"replace_dirty":true}), &ctx);
+                    self.ui_command(Command::SetSource, json!({"source":draft,"expected_revision":self.document.revision(),"replace_dirty":true}), &ctx);
                 }
             });
         });

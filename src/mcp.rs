@@ -44,6 +44,7 @@ impl Session {
         Self::start(cli, &args, required)
     }
 
+    #[cfg(feature = "native-runtime")]
     pub(crate) fn headless(cli: &str, workspace: &Path) -> Result<Self, String> {
         Self::start(cli, &["mcp".into(), "--headless".into(), "--structured".into(), "--allow-path".into(),
             workspace.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()], &["execute", "save"])
@@ -109,15 +110,18 @@ impl Session {
         }
     }
 
+    #[cfg(feature = "native-runtime")]
     pub(crate) fn tool(&mut self, name: &str, arguments: Value) -> Result<Value, String> {
         let reply = self.request("tools/call", json!({"name":name,"arguments":arguments}))?;
         payload(&reply)
     }
 
+    #[cfg(feature = "native-runtime")]
     pub(crate) fn native_call(&mut self, command: &str, params: Value) -> Result<Value, String> {
         self.tool("execute", json!({"command":command,"params":params}))
     }
 
+    #[cfg(feature = "native-runtime")]
     pub(crate) fn native_token(&mut self) -> Result<Token, String> {
         let value = self.native_call("document.revision", json!({}))?;
         let document_id = value["document_id"].as_str().filter(|s| !s.is_empty()).ok_or("Missing desktop document ID")?;
@@ -203,4 +207,25 @@ mod tests {
         assert!(token(&json!({"isError":true,"structuredContent":{"document_id":"a","revision":"b"}})).is_err());
         assert_eq!(token(&json!({"structuredContent":{"document_id":"a","revision":"b"}})).unwrap().revision,"b");
     }
+    #[test]
+    #[ignore = "requires Python stdio fixture; run the stub action"]
+    fn stub_stdio_roundtrip() {
+        let python = std::env::var("FORGE_TEST_PYTHON").expect("stub action supplies Python");
+        let peer = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mcp_peer.py");
+        let open = |scenario: &str| Session::start(&python,
+            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &[STATUS, BUILD]);
+        let mut session = open("success").unwrap();
+        let expected = session.status().unwrap();
+        assert_eq!(expected.document_id, "stub-document");
+        assert!(session.build("from forge import Box", &expected).is_ok());
+        let stale = Token { document_id:expected.document_id, revision:"stale".into() };
+        assert!(session.build("from forge import Box", &stale).unwrap_err().contains("changed"));
+        assert!(open("missing-tool").is_err());
+        assert!(open("bad-protocol").is_err());
+        assert!(open("wrong-id").is_err());
+        let mut rejected = open("reject-build").unwrap();
+        let expected = rejected.status().unwrap();
+        assert!(rejected.build("from forge import Box", &expected).is_err());
+    }
+
 }

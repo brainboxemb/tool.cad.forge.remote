@@ -9,12 +9,26 @@ Edit Python source, open/save local .py files, connect to a specific running Sol
 - **Native (default):** RustPython 0.5 and Forge Step0040 are frozen into this application. No system Python or Forge plugin is needed to execute a model. The same executable runs a bounded child worker; Forge compiles the source in memory and drives an isolated SolidCraft CLI geometry session over standard MCP. On successful build the native .sc result is opened in a new tab in the selected desktop. The previous document is not replaced. This first staging implementation retains generated .sc files in unique temporary build directories; it does not yet update an existing tab or provide live step-by-step geometry. Use trusted local scripts only; no security sandbox is claimed.
 - **Plugin (experimental/deferred):** sends source to the proposed Forge plugin MCP interface. Requires a matching plugin that is not yet available; discovery fails closed. No ongoing plugin UI work is required for Native mode.
 
-Start SolidCraft with `solidcraft --control 7878` or configure its desktop control channel. Install the matching SolidCraft CLI. For a source build, run `python scripts/prepare_forge.py` (development-time only; verifies all pinned source blobs), then `cargo run` with Rust 1.99.1. Enter the path to the matching CLI and loopback port. Explicit Connect uses `solidcraft-cli mcp --connect 127.0.0.1:7878`; Native's isolated staging session deliberately uses `--headless`, never as a fallback for desktop connection. Build is explicit and requires a fresh document identity/revision. No automatic retry.
+Start SolidCraft with `solidcraft --control 7878` or configure its desktop control channel. Install the matching SolidCraft CLI. For a source build, use the build controller below, then run `cargo run --locked` with Rust 1.99.1. Enter the path to the matching CLI and loopback port. Explicit Connect uses `solidcraft-cli mcp --connect 127.0.0.1:7878`; Native's isolated staging session deliberately uses `--headless`, never as a fallback for desktop connection. Build is explicit and requires a fresh document identity/revision. No automatic retry.
 
 ## Automation
 
-Launch with a random 64-hex-character `FORGE_REMOTE_CONTROL_TOKEN` to enable the local JSON-RPC endpoint (disabled by default). Read `FORGE_REMOTE_CONTROL_PORT=<port>` from stdout; send one JSON line per connection to loopback with `jsonrpc`, `id`, `method`, `params` and `token`. `app.commands` discovers shared commands, their schemas and availability. `execution.set_mode {"mode":"native"}`, `editor.set_source`, `connection.connect`, `build.start`, `build.status` and `ui.state` are semantic commands. Trusted CLI path and port can be set before launch with `FORGE_REMOTE_CLI` and `FORGE_REMOTE_CAD_PORT`. No remote arbitrary executable selection or file paths yet. Screenshot and guarded remote file commands remain follow-on work.
+Launch with a random 64-hex-character `FORGE_REMOTE_CONTROL_TOKEN` to enable the local JSON-RPC endpoint (disabled by default). Read `FORGE_REMOTE_CONTROL_PORT=<port>` from stdout; send one JSON line per connection to loopback with `jsonrpc`, `id`, `method`, `params` and `token`. `app.commands` discovers shared commands, their schemas and availability. `execution.set_mode {"mode":"native"}`, `editor.set_source`, `connection.connect`, `build.start`, `build.status` and `ui.state` are semantic commands. Trusted CLI path and port can be set before launch with `FORGE_REMOTE_CLI` and `FORGE_REMOTE_CAD_PORT`. Remote executable selection is prohibited. File commands require an explicitly granted private workspace and never overwrite. Screenshot capture and guarded file commands are implementation candidates, not qualified.
 
 UI: original neutral gray/blue light and dark styling, standard egui controls, no borrowed logos or interface artwork. ArtCraft/Craft Anything and SolidCraft are architectural references, not dependencies.
 
 See docs/changes/0001-native-editor.md. The new Native runtime and desktop integration are candidates under CI, not a qualified release.
+
+## Development and CI
+
+Install build dependencies: `python -m pip install -r requirements-build.txt`.
+
+- `python -m buildctl --dry-run` — inspect the default plan.
+- `python -m buildctl --profile fast` — controller, core units and MCP stdio stub; no GUI, Python runtime or CAD downloads.
+- `python -m buildctl --profile ui` — Linux actual editor without embedded runtime.
+- `python -m buildctl --profile runtime` — embedded Python/Forge tests, no GUI or CAD host.
+- `python -m buildctl --profile native` — actual CLI geometry with standalone worker.
+- `python -m buildctl --profile full` — full Linux desktop acceptance.
+- `python -m buildctl --profile qualify` — local Linux full gate; CI then qualifies Windows/macOS with the same lock.
+
+Select a profile in CI by workflow dispatch or PR title prefix before the next grouped commit. Default is fast; only qualify schedules secondary OS jobs. See [plan](docs/plan.md), [handoff](docs/handoff.md), [process change](docs/changes/0002-build-process.md), and [AGENTS.md](AGENTS.md).

@@ -6,15 +6,11 @@ import tarfile
 import urllib.request
 import zipfile
 
-BASE = "https://github.com/tangency-labs/solidcraft/releases/download/v0.53.0/"
-HOSTS = {
-    "Linux": ("solidcraft-0.53.0-linux-x86_64.tar.gz",
-              "796a5783e4b9875175e9ae690b2ea4605a04f9cfb260b5f3b0ec34aa82fc73d5"),
-    "Windows": ("solidcraft-0.53.0-windows-x64-portable.zip",
-                "b99bf2cef63e0e470a744bfe297e3b4ef3279ea6df1148838f4739b295841d27"),
-    "Darwin": ("solidcraft-cli-0.53.0-macos-universal.zip",
-               "8d3fa145a293f96ba8fd6a7220b97d41a1924cb4bea50bf5465f94409a67ab5d"),
-}
+from buildctl.plan import load_config
+
+CONFIG = load_config(Path(__file__).resolve().parents[1] / "build.yml")["toolchain"]
+BASE = f"https://github.com/tangency-labs/solidcraft/releases/download/v{CONFIG['solidcraft']}/"
+SYSTEM = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}
 ROOT = Path(".host")
 
 
@@ -30,10 +26,12 @@ def executable(root, name):
 
 
 def main():
-    name, sha256 = HOSTS[platform.system()]
+    asset = CONFIG["host"][SYSTEM[platform.system()]]
+    name, sha256 = asset["name"], asset["sha256"]
     ROOT.mkdir(exist_ok=True)
     archive = ROOT / name
-    urllib.request.urlretrieve(BASE + name, archive)
+    if not archive.exists():
+        urllib.request.urlretrieve(BASE + name, archive)
     with archive.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != sha256:
             raise ValueError("SolidCraft host archive checksum mismatch")

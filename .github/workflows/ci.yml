@@ -1,52 +1,132 @@
-name: Native CI
+name: Remote CI
 on:
   pull_request:
-  push:
     branches: [dev, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        options: [plan, fast, ui, runtime, native, full, qualify]
+        default: fast
 permissions:
   contents: read
 concurrency:
-  group: native-${{ github.ref }}
+  group: remote-ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  native:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      secondary_profile: ${{ steps.plan.outputs.secondary_profile }}
+      rust: ${{ steps.plan.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-build.txt
+      - name: Resolve selected actions
+        id: plan
+        env:
+          REQUESTED: ${{ inputs.profile }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          args=()
+          if [ -n "$REQUESTED" ]; then args+=(--profile "$REQUESTED"); fi
+          python -m buildctl "${args[@]}" --pr-title "$PR_TITLE" --dry-run --github-output "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.profile != 'plan'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.plan.outputs.rust }}
+      - if: steps.plan.outputs.desktop == 'true' || steps.plan.outputs.runtime == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev
+      - if: steps.plan.outputs.desktop == 'true'
+        run: sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgtk-3-dev libdbus-1-dev xvfb xauth mesa-vulkan-drivers
+      - if: steps.plan.outputs.profile != 'plan'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: remote-linux
+          cache-on-failure: true
+      - uses: actions/cache@v4
+        if: steps.plan.outputs.runtime == 'true'
+        with:
+          path: |
+            src/python
+            .host/*.tar.gz
+          key: linux-inputs-${{ hashFiles('runtime/forge-sources.json', 'build.yml') }}
+      - name: Execute build controller
+        env:
+          PROFILE: ${{ steps.plan.outputs.profile }}
+        run: python -m buildctl --profile "$PROFILE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-evidence
+          path: |
+            build/
+            native-control.json
+            native-worker-evidence.json
+            native-headless-evidence.json
+            native-*.png
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success() && steps.plan.outputs.profile != 'ui' && steps.plan.outputs.desktop == 'true'
+        with:
+          name: forge-cad-remote-dev-linux
+          path: target/debug/forge-cad-remote
+          if-no-files-found: error
+  qualify:
+    needs: linux
+    if: needs.linux.result == 'success' && needs.linux.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.linux.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.1
-          components: rustfmt, clippy
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgtk-3-dev libdbus-1-dev libffi-dev xvfb xauth mesa-vulkan-drivers
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - run: python scripts/prepare_forge.py
-      - run: python scripts/prepare_cargo.py
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-build.txt
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ needs.linux.outputs.rust }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-evidence
+          path: linux-evidence
+      - name: Reuse the Linux-resolved Cargo lock
+        run: python -c "import shutil; shutil.copyfile('linux-evidence/Cargo.lock','Cargo.lock')"
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: native-editor-v1
-      - run: cargo test --locked
-      - run: cargo clippy --locked --all-targets
-      - run: cargo build --locked
-      - if: runner.os == 'Linux'
-        run: |
-          python tests/solidcraft_host.py
-          xvfb-run -a python tests/native_control.py target/debug/forge-cad-remote --solidcraft .host > native-control.json
-      - if: always() && runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+          shared-key: remote-qualification
+          cache-on-failure: true
+      - name: Platform build and real native geometry tests
+        env:
+          PROFILE: ${{ needs.linux.outputs.secondary_profile }}
+        run: python -m buildctl --profile "$PROFILE"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: native-control-evidence
+          name: qualification-${{ matrix.os }}
           path: |
-            native-control.json
-            native-worker-evidence.json
+            build/
+            native-headless-evidence.json
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: forge-cad-remote-dev-${{ matrix.os }}
           path: |

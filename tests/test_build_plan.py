@@ -1,0 +1,43 @@
+"""Build-controller tests without Rust, CAD or display."""
+from pathlib import Path
+import unittest
+from buildctl.plan import load_config, resolve, select
+
+
+class PlanTests(unittest.TestCase):
+    def setUp(self):
+        self.config = load_config(Path("build.yml"))
+
+    def actions(self, profile):
+        return resolve(self.config["actions"], self.config["profiles"][profile]["actions"])
+
+    def test_default_is_small(self):
+        self.assertEqual(select(self.config), "fast")
+        self.assertEqual(self.actions("fast"), ["validate", "dependencies", "unit", "stub"])
+        self.assertEqual(self.config["profiles"]["fast"]["platforms"], ["linux"])
+
+    def test_profile_selection(self):
+        self.assertEqual(select(self.config, title="[native] work"), "native")
+        self.assertEqual(select(self.config, "ui", "[qualify] work"), "ui")
+        self.assertEqual(select(self.config, title="ordinary PR"), "fast")
+        with self.assertRaises(ValueError):
+            select(self.config, "unknown")
+
+    def test_isolation(self):
+        self.assertNotIn("host", self.actions("ui"))
+        self.assertNotIn("prepare-forge", self.actions("ui"))
+        self.assertNotIn("desktop-build", self.actions("native"))
+        self.assertNotIn("host", self.actions("runtime"))
+        self.assertNotIn("desktop-e2e", self.actions("platform"))
+        self.assertEqual(self.config["profiles"]["qualify"]["platforms"], ["linux", "windows", "macos"])
+
+    def test_dag_errors(self):
+        with self.assertRaises(ValueError):
+            resolve({"a": {"needs": ["a"]}}, ["a"])
+        with self.assertRaises(ValueError):
+            resolve({"a": {"needs": ["missing"]}}, ["a"])
+
+    def test_dependencies_once(self):
+        self.assertEqual(len(self.actions("full")), len(set(self.actions("full"))))
+        self.assertLess(self.actions("full").index("stub"), self.actions("full").index("runtime"))
+        self.assertLess(self.actions("full").index("desktop-native"), self.actions("full").index("desktop-e2e"))

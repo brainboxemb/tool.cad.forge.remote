@@ -3,3 +3,6 @@
 /.host/
 /native-control.json
 /native-worker-evidence.json
+/build/
+/native-headless-evidence.json
+/native-*.png
