@@ -159,6 +159,8 @@ def main():
         # Click the actual Copy output button; read the system clipboard independently.
         window = focus_editor()
         def click_control(name):
+            # SolidCraft may be in front after a native Run. Raise and focus the actual editor before every pointer action.
+            window = focus_editor()
             rect = next(c["rect"] for c in rpc("ui.state")["controls"] if c["command"] == name)
             subprocess.run(["xdotool", "mousemove", "--window", window,
                             str(int(rect["x"] + rect["width"] / 2)),
