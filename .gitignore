@@ -1,5 +1,5 @@
 /target/
-/src/python/
+/.deps/
 /.host/
 /native-control.json
 /native-worker-evidence.json

@@ -6,7 +6,6 @@ toolchain:
   rust: "1.99.1"
   python: "3.12"
   solidcraft: "0.53.0"
-  forge_inventory: runtime/forge-sources.json
   host:
     linux:
       name: solidcraft-0.53.0-linux-x86_64.tar.gz
@@ -17,12 +16,17 @@ toolchain:
     macos:
       name: solidcraft-cli-0.53.0-macos-universal.zip
       sha256: 8d3fa145a293f96ba8fd6a7220b97d41a1924cb4bea50bf5465f94409a67ab5d
+shared_runtime:
+  repository: brainboxemb/lib.rs.cad.forge.runtime
+  revision: 84018bea8261e2b77f7d856d4014c8e716efefb0
 actions:
   validate: {needs: []}
-  dependencies: {needs: [validate]}
+  prepare-runtime: {needs: [validate]}
+  refresh-lock: {needs: [prepare-runtime]}
+  dependencies: {needs: [prepare-runtime]}
   unit: {needs: [dependencies]}
   stub: {needs: [unit]}
-  prepare-forge: {needs: [validate]}
+  prepare-forge: {needs: [prepare-runtime]}
   runtime: {needs: [stub, prepare-forge]}
   worker-build: {needs: [runtime]}
   host: {needs: [validate]}
@@ -34,20 +38,22 @@ actions:
   desktop-e2e: {needs: [desktop-native]}
 profiles:
   plan: {actions: [validate], platforms: [linux]}
+  dependency-refresh: {actions: [refresh-lock], platforms: [linux]}
   fast: {actions: [stub], platforms: [linux]}
   ui: {actions: [ui-test], platforms: [linux], gui: true}
   runtime: {actions: [runtime], platforms: [linux]}
   native: {actions: [native-test], platforms: [linux]}
   full: {actions: [desktop-e2e], platforms: [linux], gui: true}
   platform: {actions: [desktop-native], platforms: [linux]}
+  preview: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: platform, gui: true}
   qualify: {actions: [desktop-e2e], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:
-  rust_actions: [dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
-  cache_inputs: [ci.yml, runtime/forge-sources.json]
+  rust_actions: [refresh-lock, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  cache_inputs: [ci.yml]
   input_caches:
     - actions: [prepare-forge]
-      paths: [src/python]
+      paths: [.deps/forge-runtime/.cache]
     - actions: [host]
       paths: [".host/*.tar.gz", ".host/*.zip"]
   linux_packages:

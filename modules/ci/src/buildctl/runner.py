@@ -10,6 +10,8 @@ import sys
 import threading
 import time
 
+from . import runtime_dependency
+
 
 ROOT = Path(__file__).resolve().parents[4]
 SYSTEM = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}
@@ -17,7 +19,9 @@ SYSTEM = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}
 
 class Build:
     def __init__(self, config, profile, actions):
+        self.config = config
         self.actions = actions
+        self.runtime_path = ROOT / '.deps/forge-runtime'
         self.output = ROOT / "build"
         self.logs = self.output / "logs"
         self.logs.mkdir(parents=True, exist_ok=True)
@@ -50,11 +54,19 @@ class Build:
         self._command("build-plan-tests", sys.executable, "-m", "unittest", "discover",
                       "-s", "tests", "-p", "test_build_*.py")
 
+    def prepare_runtime(self):
+        self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
+        self.report["shared_runtime_revision"] = self.config["shared_runtime"]["revision"]
+
+    def refresh_lock(self):
+        runtime_dependency.refresh_lock(ROOT, self.runtime_path, self._command)
+        shutil.copyfile(ROOT / "Cargo.lock", self.output / "Cargo.lock")
+
     def dependencies(self):
         lock = ROOT / "Cargo.lock"
         if not lock.exists():
             raise ValueError("Missing committed Cargo.lock; dependency changes require explicit lock maintenance")
-        self._command("cargo-lock-check", sys.executable, "scripts/prepare_cargo.py", "--check")
+        self.report["cargo_lock_sha256"] = runtime_dependency.check_lock(ROOT, self.runtime_path)
         shutil.copyfile(lock, self.output / "Cargo.lock")
         self.report["cargo_lock_sha256"] = hashlib.sha256(lock.read_bytes()).hexdigest()
 
@@ -67,7 +79,7 @@ class Build:
                     "mcp::tests", "--", "--ignored", env=env)
 
     def prepare_forge(self):
-        self._command("forge-source-inventory", sys.executable, "scripts/prepare_forge.py")
+        runtime_dependency.prepare_sources(ROOT, self.runtime_path, self._command)
 
     def runtime(self):
         self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")

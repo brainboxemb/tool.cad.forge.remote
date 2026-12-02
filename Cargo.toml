@@ -8,7 +8,7 @@ publish = false
 [features]
 default = ["desktop", "native-runtime"]
 desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
-native-runtime = ["dep:rustpython", "dep:rustpython-vm", "dep:malachite-bigint", "dep:libc"]
+native-runtime = ["dep:forge-runtime"]
 
 [[bin]]
 name = "forge-cad-remote"
@@ -24,15 +24,10 @@ required-features = ["native-runtime"]
 eframe = { optional = true, version = "0.37", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
 serde_json = "1"
 rfd = { version = "0.17", optional = true }
-rustpython = { optional = true, version = "=0.5.0", default-features = false, features = ["freeze-stdlib", "importlib", "host_env"] }
-rustpython-vm = { optional = true, version = "=0.5.0", default-features = false, features = ["compiler", "gc", "encodings"] }
 tempfile = "3"
 base64 = { version = "0.22", optional = true }
 png = { version = "0.18", optional = true }
-# Keep RustPython 0.5 and pymath on the same BigInt ABI (see prepare_cargo.py).
-malachite-bigint = { version = "=0.9.2", optional = true }
-# RustPython 0.5 POSIX spawn expects the pre-0.2.187 integer type.
-libc = { version = "=0.2.186", optional = true }
+forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"], optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"

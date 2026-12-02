@@ -14,7 +14,7 @@ class PlanTests(unittest.TestCase):
     def test_default_is_small(self):
         self.assertEqual(select(self.config), self.config["selected_profile"])
         self.assertEqual(self.config["default_profile"], "fast")
-        self.assertEqual(self.actions("fast"), ["validate", "dependencies", "unit", "stub"])
+        self.assertEqual(self.actions("fast"), ["validate", "prepare-runtime", "dependencies", "unit", "stub"])
         self.assertEqual(self.config["profiles"]["fast"]["platforms"], ["linux"])
 
     def test_profile_selection(self):
@@ -26,6 +26,8 @@ class PlanTests(unittest.TestCase):
 
     def test_isolation(self):
         self.assertNotIn("host", self.actions("ui"))
+        self.assertNotIn("refresh-lock", self.actions("fast"))
+        self.assertEqual(self.config["profiles"]["preview"]["platforms"], ["linux", "windows"])
         self.assertNotIn("prepare-forge", self.actions("ui"))
         self.assertNotIn("desktop-build", self.actions("native"))
         self.assertNotIn("host", self.actions("runtime"))
