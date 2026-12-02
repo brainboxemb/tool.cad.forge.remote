@@ -32,10 +32,11 @@ def main():
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             cad_port = sock.getsockname()[1]
-        cad_token = secrets.token_hex(32)
+        # Exercise the normal desktop token-file discovery path, not an injected token.
+        env.pop("SOLIDCRAFT_CONTROL_TOKEN", None)
+        control_dir = Path(workspace.name) / "control"
         env.update(FORGE_REMOTE_CLI=str(cli), FORGE_REMOTE_CAD_PORT=str(cad_port),
-                   SOLIDCRAFT_CONTROL_TOKEN=cad_token,
-                   SOLIDCRAFT_CONTROL_DIR=str(Path(workspace.name) / 'control'),
+                   SOLIDCRAFT_CONTROL_DIR=str(control_dir),
                    XDG_CONFIG_HOME=str(Path(workspace.name) / "config"),
                    XDG_DATA_HOME=str(Path(workspace.name) / "data"),
                    XDG_CACHE_HOME=str(Path(workspace.name) / "cache"))
@@ -94,6 +95,8 @@ def main():
         rpc("does.not.exist", error=-32601)
         commands = {entry["id"]: entry for entry in rpc("app.commands")}
         assert commands["build.start"]["enabled"] is False
+        assert commands["build.start"]["label"] == "Run"
+        assert rpc("connection.status")["port"] == (cad_port if native_host else 27878)
         assert commands["editor.set_source"]["remote"] is True
         assert commands["connection.configure"]["remote"] is False
         assert commands["editor.open"]["remote"] is True
@@ -153,7 +156,25 @@ def main():
             Path(filename).write_bytes(data)
             return {"width":image["width"],"height":image["height"],"file":filename}
 
+        # Click the actual Copy output button; read the system clipboard independently.
+        window = focus_editor()
+        def click_control(name):
+            # SolidCraft may be in front after a native Run. Raise and focus the actual editor before every pointer action.
+            window = focus_editor()
+            rect = next(c["rect"] for c in rpc("ui.state")["controls"] if c["command"] == name)
+            subprocess.run(["xdotool", "mousemove", "--window", window,
+                            str(int(rect["x"] + rect["width"] / 2)),
+                            str(int(rect["y"] + rect["height"] / 2)), "click", "1"], check=True)
+        click_control("ui.copy_output")
+        def clipboard_text():
+            try:
+                return subprocess.check_output(["xclip", "-selection", "clipboard", "-o"],
+                                               text=True, timeout=3, stderr=subprocess.DEVNULL)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                return ""
+        clipboard = wait_for(clipboard_text, lambda v: "Opened local source" in v, 10)
         evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state,
+                    "clipboard": clipboard,
                     "editor_screenshot": screenshot("native-editor.png")}
         if not native_host:
             # Exercise real pointer and keyboard input against the rendered controls.
@@ -192,6 +213,14 @@ def main():
             evidence.update({"keyboard_source":typed, "stub_build":built,
                              "stub_screenshot":screenshot("native-stub-build.png")})
         if native_host:
+            # Prove a real missing listener fails explicitly, with a copyable diagnostic.
+            rpc("connection.connect")
+            disconnected = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
+            assert disconnected["state"] == "disconnected", disconnected
+            assert not {c["id"]: c for c in rpc("app.commands")}["build.start"]["enabled"]
+            click_control("ui.copy_output")
+            connect_error = wait_for(clipboard_text, lambda v: f"127.0.0.1:{cad_port}" in v, 10)
+            assert "failed" in connect_error.lower(), connect_error
             # Start the second GPU application only after proving editor rendering.
             # Keep its actual startup diagnostics in the CI evidence.
             with Path("build/logs/solidcraft-desktop.log").open("w", encoding="utf-8") as host_log:
@@ -211,6 +240,9 @@ def main():
                 if host.poll() is not None:
                     raise RuntimeError("SolidCraft desktop exited before control startup")
                 try:
+                    cad_token = (control_dir / f"{cad_port}.token").read_text(encoding="utf-8").strip()
+                    if not cad_token:
+                        raise ValueError("Control token file is not ready")
                     initial = cad("document.revision")
                     break
                 except (OSError, ValueError, AssertionError):
@@ -236,6 +268,10 @@ def main():
             built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert built["job_id"] == job["job_id"] and built["state"] == "success", built
             assert built["result"]["mode"] == "native", built
+            assert rpc("connection.status")["state"] == "connected", built
+            assert "solid.box" in rpc("ui.state")["communication"]
+            assert "parameters.list" in rpc("ui.state")["communication"]
+            assert cad_token not in rpc("ui.state")["communication"]
             assert abs(built["result"]["build"]["volumes_mm3"][0] - 1000) < .001, built
             after = cad("document.revision")
             assert after["document_id"] != initial["document_id"], after
@@ -246,22 +282,50 @@ def main():
             tabs = cad("engine.execute", {"command":"document.list", "params":{}})
             ids = {doc["document_id"] for doc in tabs["documents"]}
             assert {initial["document_id"], after["document_id"]} <= ids, tabs
-            cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})
-            preserved = cad("engine.execute", {"command":"inspect.measure","params":{}})
-            assert preserved["body_count"] == 1 and abs(preserved["bodies"][0]["volume_mm3"] - 504) < .001
-            cad("engine.execute", {"command":"document.activate","params":{"document_id":after["document_id"]}})
+            click_control("ui.communication_tab")
+            wait_for(lambda: rpc("ui.state"), lambda v: v["output_tab"] == "communication", 10)
+            click_control("ui.copy_communication")
+            copied_trace = wait_for(clipboard_text, lambda v: "solid.box" in v and "parameters.list" in v, 10)
+            assert cad_token not in copied_trace
+            # No manual reconnect or automatic execution on opening another Python model.
+            fixture = Path(__file__).parent / "fixtures" / "models" / "parameter_box.py"
+            (source_workspace / "parameter.py").write_bytes(fixture.read_bytes())
+            rpc("editor.save_as", {"path":"first-run.py"})
+            revision = rpc("editor.open", {"path":"parameter.py"})["revision"]
+            assert rpc("connection.status")["state"] == "connected"
+            assert rpc("build.status")["job_id"] == 1
+            rpc("build.start")
+            second = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
+            assert second["state"] == "success", second
+            assert second["job_id"] == 2
+            assert rpc("connection.status")["state"] == "connected"
+            rows = rpc("ui.state")["parameters"]
+            assert any(row["name"] == "width_mm" and row["display_value"] == 60 for row in rows), rows
+            independent_parameters = cad("engine.execute", {"command":"parameters.list","params":{"filter":"user"}})
+            assert independent_parameters["parameters"] == rows
+            second_measure = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert second_measure["body_count"] == 1
+            assert abs(second_measure["bodies"][0]["volume_mm3"] - 30780) < .001
+            click_control("ui.parameters_tab")
+            wait_for(lambda: rpc("ui.state"), lambda v: v["output_tab"] == "parameters", 10)
+            parameter_screenshot = screenshot("native-parameters.png")
             after = cad("document.revision")
-            rpc("connection.connect")
-            connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
-            assert connection["state"] == "connected", connection
             rpc("editor.set_source", {"source": "from forge import Box\nmodel = Box(0,10,5)\n",
-                                      "expected_revision": 3, "replace_dirty": True})
+                                      "expected_revision": revision, "replace_dirty": True})
+            assert rpc("ui.state")["parameters"] is None
             rpc("build.start")
             failed = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert failed["state"] == "unknown_or_failed", failed
             assert cad("document.revision") == after, "Invalid source changed the desktop design"
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})
+            preserved = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert preserved["body_count"] == 1 and abs(preserved["bodies"][0]["volume_mm3"] - 504) < .001
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":after["document_id"]}})
             evidence.update({"native_build": built, "desktop_measure": measured, "original_measure": preserved,
-                             "open_tabs": tabs, "invalid_build": failed,
+                             "open_tabs": tabs, "second_run": second, "parameter_snapshot": rows, "invalid_build": failed,
+                             "copied_trace": copied_trace, "parameter_screenshot": parameter_screenshot,
+                             "second_measure": second_measure, "connection_failure": connect_error,
+                             "authentication": "host-generated token file",
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")

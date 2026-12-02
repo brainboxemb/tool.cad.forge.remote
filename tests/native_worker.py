@@ -100,6 +100,10 @@ def main():
                     entry["worker"] = reply
                     assert reply["ok"] is True, reply
                     assert reply["result"]["native_calls"] > 0, reply
+                    trace = reply["communication"]
+                    assert isinstance(trace, list) and 0 < len(trace) <= 200, trace
+                    assert any("Staging MCP" in line for line in trace), trace
+                    assert any("tools/call save" in line and "ok" in line for line in trace), trace
                     if name == "box":
                         assert "hello from model" in reply["result"]["log"]["text"], reply
                     check_volumes(reply["result"]["volumes_mm3"], volumes)
@@ -108,16 +112,20 @@ def main():
                     entry["design_sha256"] = hashlib.sha256(design.read_bytes()).hexdigest()
                     commands = [("inspect.measure", {})]
                     if name == "parametric_box":
-                        commands += [("parameters.change", {"name":"width_mm","expression":80}),
+                        commands += [("parameters.list", {"filter":"user"}),
+                                     ("parameters.change", {"name":"width_mm","expression":80}),
                                      ("inspect.measure", {})]
                     results = native_commands(cli, design, commands)
                     entry["independent_measure"] = results[0]
                     check_measure(results[0], volumes)
                     if name == "parametric_box":
-                        entry["parameter_change"] = results[1]
-                        entry["after_change_measure"] = results[2]
-                        assert not results[1]["errors"] and results[1]["recomputed"] >= 1, results[1]
-                        check_measure(results[2], [74 * 77 * 10])
+                        entry["parameter_snapshot"] = results[1]
+                        assert any(row["name"] == "width_mm" and row["display_value"] == 60
+                                   for row in results[1]["parameters"]), results[1]
+                        entry["parameter_change"] = results[2]
+                        entry["after_change_measure"] = results[3]
+                        assert not results[2]["errors"] and results[2]["recomputed"] >= 1, results[2]
+                        check_measure(results[3], [74 * 77 * 10])
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)
@@ -137,6 +145,8 @@ def main():
                     assert reply["ok"] is False, reply
                     assert isinstance(reply["error"], dict), reply
                     assert reply["error"]["code"] == code, reply
+                    assert isinstance(reply["communication"], list)
+                    assert not any("tools/call save" in line for line in reply["communication"])
                     assert not (workspace / "model.sc").exists(), reply
                     entry["result"] = "passed"
                 except Exception as exc:

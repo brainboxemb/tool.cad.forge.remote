@@ -2,7 +2,7 @@
 
 ## 1. Wat is deze preview?
 
-Dit is een portable ontwikkelversie voor de eerste handmatige acceptatie. Geen installer, geen systeemwijzigingen door een installer en geen aparte Python- of Forge-plugin-installatie nodig. De ZIP bevat de editor, ingebouwde Forge-runtime, voorbeelden en kwalificatiebewijs. SolidCraft 0.53.0 en de bijbehorende CLI zijn afzonderlijke vereisten. De Windows GUI moet nog handmatig worden geaccepteerd; een groen headless rapport is geen Windows GUI-test.
+Dit is een portable ontwikkelversie voor de eerste handmatige acceptatie. Geen installer, geen systeemwijzigingen door een installer en geen aparte Python- of Forge-plugin-installatie nodig. De ZIP bevat de editor, ingebouwde Forge-runtime, voorbeelden, CHANGELOG.md en kwalificatiebewijs. SolidCraft 0.53.0 en de bijbehorende CLI zijn afzonderlijke vereisten. De Windows GUI moet nog handmatig worden geaccepteerd; een groen headless rapport is geen Windows GUI-test.
 
 Gebruik uitsluitend vertrouwde lokale Python-modellen: de Native runtime is geen sandbox. Werk bij de eerste test met een nieuw, niet-kritisch SolidCraft-document en bewaar belangrijk werk eerst.
 
@@ -19,15 +19,15 @@ De hash moet gelijk zijn aan `binary_sha256` in het manifest. Er is geen publiek
 ## 3. Starten
 
 1. Zorg dat SolidCraft 0.53.0 en de bijbehorende `solidcraft-cli.exe` beschikbaar zijn. Gebruik de volledige paden naar jouw installatie of uitgepakte SolidCraft-versie.
-2. Start de desktop met control ingeschakeld (of configureer de bestaande desktop control channel):
+2. Zet in SolidCraft **Preferences → Assistant → Agents through MCP → Let AI agents connect** aan. Controleer de daadwerkelijk luisterende poort; 27878 is de standaard, maar een bezette standaardpoort kan naar een volgende vrije poort leiden. Alternatief: start SolidCraft expliciet met control ingeschakeld:
 
 ```powershell
-& 'C:\pad\naar\solidcraft.exe' --control 7878
+& 'C:\pad\naar\solidcraft.exe' --control 27878
 ```
 
-3. Start de uitgepakte `forge-cad-remote.exe`. Selecteer **Native**, vul bij CLI het volledige pad naar `solidcraft-cli.exe` in en bij Port `7878` (of de daadwerkelijk gebruikte poort).
-4. Open `examples/box.py`. Klik **Connect**, wacht op een geslaagde verbinding en klik **Build**. De editor voert bij Open geen code uit.
-5. SolidCraft opent een nieuw tabblad met een box van 20 × 10 × 5 mm (1000 mm³). Het vooraf geopende ontwerp blijft ongewijzigd. Verbind opnieuw vóór iedere build.
+3. Start de uitgepakte `forge-cad-remote.exe`. Selecteer **Native**, selecteer via **Browse…** het volledige pad naar `solidcraft-cli.exe` en bij Port `27878` (of de daadwerkelijk gebruikte poort).
+4. Open `examples/box.py`. Klik **Connect**, wacht op een geslaagde verbinding en klik **Run**. De editor voert bij Open geen code uit.
+5. SolidCraft opent een nieuw tabblad met een box van 20 × 10 × 5 mm (1000 mm³). Het vooraf geopende ontwerp blijft ongewijzigd. Na een geslaagde Native Run blijft de verbinding beschikbaar wanneer het nieuwe tabblad is geverifieerd. Openen van een ander Python-bestand verbreekt de verbinding niet. Bij een gewijzigd SolidCraft-document of onzekere fout: Reconnect.
 
 Linux: maak na uitpakken het bestand uitvoerbaar indien nodig (`chmod +x forge-cad-remote`), start de overeenkomstige SolidCraft-host en gebruik de Linux CLI.
 
@@ -49,12 +49,18 @@ Sla gewijzigde Python-code op met Save As voordat je een volgend bestand opent. 
 ## 5. Problemen en feedback
 
 - Connect mislukt: controleer Native-modus, CLI-pad, SolidCraft-versie, de actieve desktop en control-poort. De CLI leest standaard de SolidCraft-control-token uit het tokenbestand van die poort. Start Remote onder dezelfde Windows-gebruiker. Als je bewust `SOLIDCRAFT_CONTROL_TOKEN` gebruikt, moet diezelfde waarde in de omgeving van Remote beschikbaar zijn; deel deze nooit in een issue. Verbind opnieuw nadat je de oorzaak hebt hersteld.
-- Build niet actief: controleer de verbinding en of de editor niet leeg is. Na een build is opnieuw verbinden nodig.
-- Build mislukt: kopieer de tekst uit Build output; kijk of het bestaande SolidCraft-ontwerp behouden is. Geen automatische retry.
+- Run niet actief: controleer de verbinding en of de editor niet leeg is. Na een geslaagde Native Run is opnieuw verbinden niet nodig als Connected zichtbaar blijft.
+- Run mislukt: selecteer de tekst of gebruik Copy output in Run output; kijk of het bestaande SolidCraft-ontwerp behouden is. Geen automatische retry.
 - Startprobleem: start vanuit PowerShell om eventuele terminalmeldingen te zien. Deel de melding in plaats van beveiligingsinstellingen uit te schakelen.
 
-Vermeld bij een issue het manifest (zonder geheime gegevens), Windows-versie, model of minimale reproductie, stappen, Build output en eventueel een screenshot.
+Vermeld bij een issue het manifest (zonder geheime gegevens), Windows-versie, model of minimale reproductie, stappen, Run output en eventueel een screenshot.
 
 ## 6. Grenzen van de preview
 
 Eenvoudige editor, geen definitieve installer, syntax highlighting of autocomplete; geen live update van een eerder gegenereerd tabblad. Tijdelijke staging-bestanden blijven bewaard. Gebruik een lokale Windows-schijf voor de tijdelijke map; de adapter zet bestaande korte DOS-padnamen om naar volledige paden zonder SolidCraft-toegangscontrole te versoepelen. Plugin mode, WASM en macOS vallen buiten de eerste Windows-preview. Remote Control is standaard uitgeschakeld; voor geavanceerde lokale automatisering zie developer_manual.md. Een Python-installatie is alleen nodig als je zelf ontwikkeltools wilt gebruiken.
+
+## 7. Diagnose en parameters
+
+Communication toont per afgeronde Connect of Run de MCP-methodes, status en duur, inclusief de geïsoleerde geometriesessie. Gebruik Copy communication. Dit is een begrensde trace zonder request-/response-payloads of credentials. Bij een mislukte CLI-start of MCP-aanroep verschijnt indien beschikbaar begrensde, geredigeerde stderr in Run output. Parameters toont na een succesvolle Run de door SolidCraft gerapporteerde gebruikersparameters (naam, expressie, waarde en eenheid) van het zojuist gegenereerde ontwerp. Dit is een read-only momentopname; wijzig de Python-bron en Run opnieuw. Bij bronwijziging of openen wordt de momentopname gewist. De standaardpoort is 27878; stel bij een afwijkende SolidCraft-controlpoort dezelfde waarde in beide programma's in.
+
+Bij een verbindingsprobleem op Windows kun je in PowerShell `Test-NetConnection 127.0.0.1 -Port 27878` uitvoeren (pas de poort zo nodig aan). `TcpTestSucceeded: True` bewijst alleen dat er iets luistert; Connect controleert ook het MCP-protocol en authenticatie. Deel nooit de inhoud van een tokenbestand. Connected betekent de laatst geverifieerde verbinding, geen permanent open socket; elke Run controleert de actieve ontwerpidentiteit opnieuw.

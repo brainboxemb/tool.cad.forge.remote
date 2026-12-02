@@ -54,6 +54,7 @@ class PreviewTests(unittest.TestCase):
                 "result":"passed","binary_sha256":digest,"cases":{name:{"result":"passed"} for name in NATIVE_CASES}}))
             (root / "docs/preview").mkdir(parents=True)
             (root / "docs/preview/README.md").write_text("Instructions")
+            (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n", encoding="utf-8")
             for manual in ("user_manual.md", "developer_manual.md"):
                 (root / "docs" / manual).write_text(manual, encoding="utf-8")
             (root / "tests/fixtures/models").mkdir(parents=True)
@@ -67,6 +68,7 @@ class PreviewTests(unittest.TestCase):
             self.assertTrue((output / "examples/box.py").is_file())
             self.assertTrue((output / "examples/invalid_box.py").is_file())
             self.assertTrue((output / "manifest.json").is_file())
+            self.assertEqual((output / "CHANGELOG.md").read_bytes(), (root / "CHANGELOG.md").read_bytes())
             self.assertTrue((output / "examples/syntax_error.py").is_file())
             for manual in ("user_manual.md", "developer_manual.md"):
                 self.assertEqual((output / manual).read_text(encoding="utf-8"), manual)

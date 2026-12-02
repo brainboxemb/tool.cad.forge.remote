@@ -38,7 +38,7 @@ impl Command {
             Self::Open => "Open…",
             Self::SaveAs => "Save As…",
             Self::Connect => "Connect",
-            Self::Build => "Build",
+            Self::Build => "Run",
             Self::Theme => "Theme",
             _ => self.id(),
         }

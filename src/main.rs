@@ -3,6 +3,7 @@ mod control;
 
 use forge_cad_remote::{commands::Command, document::Document, document_io, execution::{Execution, Mode, NativeBackend, Reply, Work}, native};
 use serde_json::{Value, json};
+use forge_cad_remote::communication;
 
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -12,7 +13,10 @@ struct Editor {
     document: Document,
     execution: Execution,
     output: String,
-    pending: Option<Receiver<Reply>>,
+    pending: Option<Receiver<(Reply, Vec<String>)>>,
+    trace: String,
+    parameters: Option<Value>,
+    output_tab: OutputTab,
     dark: bool,
 
     control: Option<Receiver<control::Request>>,
@@ -22,6 +26,9 @@ struct Editor {
     rendered_frames: u64,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutputTab { Output, Communication, Parameters }
+
 impl Default for Editor {
     fn default() -> Self {
         Self {
@@ -29,6 +36,9 @@ impl Default for Editor {
             execution: Execution::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
+            trace: String::new(),
+            parameters: None,
+            output_tab: OutputTab::Output,
             dark: true,
 
             control: None,
@@ -73,6 +83,7 @@ impl Editor {
                 let source = params["source"].as_str().ok_or("Missing source")?;
                 let revision = params["expected_revision"].as_u64().ok_or("Missing source revision")?;
                 self.document.set_source(source, revision, params["replace_dirty"] == true)?;
+                self.parameters = None;
                 Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
             }
             Command::Open | Command::SaveAs => {
@@ -88,6 +99,7 @@ impl Editor {
                     self.output = "Saved local source.".into();
                 } else {
                     self.document.open(path)?;
+                    self.parameters = None;
                     self.output = "Opened local source. No build executed.".into();
                 }
                 Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
@@ -95,13 +107,19 @@ impl Editor {
             Command::Connect => {
                 let work = self.execution.begin_connect()?;
                 self.output = "Connecting…".into();
+                self.trace.clear();
+                self.parameters = None;
+                self.output_tab = OutputTab::Output;
                 self.start(work, ctx);
                 Ok(json!({"state":"connecting"}))
             }
             Command::Connection => Ok(self.execution.connection_status()),
             Command::Build => {
                 let work = self.execution.begin_build(self.document.source())?;
-                self.output = "Building…".into();
+                self.output = "Running…".into();
+                self.trace.clear();
+                self.parameters = None;
+                self.output_tab = OutputTab::Output;
                 self.start(work, ctx);
                 Ok(self.execution.build_status())
             }
@@ -109,6 +127,7 @@ impl Editor {
             Command::Mode => {
                 let mode = if params["mode"] == "native" { Mode::Native } else { Mode::Plugin };
                 self.execution.set_mode(mode)?;
+                self.parameters = None;
                 self.output = if mode == Mode::Native { "Native mode selected; reconnect to SolidCraft." } else { "Plugin mode selected; requires matching experimental plugin API." }.into();
                 Ok(json!({"mode":mode.name()}))
             }
@@ -116,9 +135,12 @@ impl Editor {
                 let cli = params["cli"].as_str().ok_or("Missing CLI")?.to_owned();
                 let port = params["port"].as_u64().ok_or("Missing port")? as u16;
                 self.execution.configure(cli, port)?;
+                self.parameters = None;
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark})),
+            Command::UiState => Ok(json!({"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
+                "communication":self.trace,"parameters":self.parameters,
+                "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
             Command::Theme => {
@@ -143,7 +165,8 @@ impl Editor {
     }
 
     fn command_button(&mut self, ui: &mut egui::Ui, command: Command, ctx: &egui::Context) {
-        let response = ui.push_id(command.id(), |ui| ui.add_enabled(self.enabled(command), egui::Button::new(command.label()))).inner;
+        let label = if command == Command::Connect && self.execution.connected() { "Reconnect" } else { command.label() };
+        let response = ui.push_id(command.id(), |ui| ui.add_enabled(self.enabled(command), egui::Button::new(label))).inner;
         self.record_control(command, &response);
         if response.clicked() {
             if matches!(command, Command::Open | Command::SaveAs) {
@@ -175,7 +198,9 @@ impl Editor {
         self.pending = Some(rx);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(work.run(&NativeBackend));
+            communication::begin();
+            let reply = work.run(&NativeBackend);
+            let _ = tx.send((reply, communication::finish()));
             ctx.request_repaint();
         });
     }
@@ -183,8 +208,12 @@ impl Editor {
     fn poll(&mut self) {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
-                Ok(reply) => {
+                Ok((reply, trace)) => {
                     self.pending = None;
+                    self.trace = trace.join("\n");
+                    if let Reply::Built(Ok(result)) = &reply {
+                        self.parameters = result["parameters"].as_array().map(|_| result["parameters"].clone());
+                    }
                     self.output = self.execution.complete(reply).unwrap_or_else(|error| error);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -225,16 +254,39 @@ impl eframe::App for Editor {
             });
             ui.separator();
             ui.horizontal(|ui| {
-                self.command_button(ui, Command::Open, &ctx);
-                self.command_button(ui, Command::SaveAs, &ctx);
-                ui.separator();
-                ui.label("CLI");
+                ui.label("SolidCraft CLI");
                 let mut cli = self.execution.cli().to_owned();
                 let mut port = self.execution.port();
-                let cli_changed = ui.add_enabled(self.enabled(Command::Configure), egui::TextEdit::singleline(&mut cli).desired_width(180.0)).changed();
+                let mut cli_changed = ui.add_enabled(self.enabled(Command::Configure),
+                    egui::TextEdit::singleline(&mut cli).desired_width(240.0)).changed();
+                let browse = ui.add_enabled(self.enabled(Command::Configure), egui::Button::new("Browse…"))
+                    .on_hover_text("Select the matching SolidCraft CLI executable");
+                if browse.clicked() {
+                    let dialog = rfd::FileDialog::new();
+                    #[cfg(windows)]
+                    let dialog = dialog.add_filter("Executable", &["exe"]);
+                    if let Some(path) = dialog.pick_file() {
+                        if let Some(name) = path.to_str() {
+                            cli = name.to_owned();
+                            cli_changed = true;
+                        } else {
+                            self.output = "Non-UTF-8 CLI path is unsupported.".into();
+                        }
+                    }
+                }
                 ui.label("Port");
                 let port_changed = ui.add_enabled(self.enabled(Command::Configure), egui::DragValue::new(&mut port).range(1..=65535)).changed();
                 if cli_changed || port_changed { self.ui_command(Command::Configure, json!({"cli":cli,"port":port}), &ctx); }
+                self.command_button(ui, Command::Connect, &ctx);
+                if busy { ui.spinner(); }
+                else if self.execution.connected() {
+                    ui.label("Connected").on_hover_text("Last verified desktop. Run rechecks its document and revision.");
+                } else { ui.label("Disconnected"); }
+            });
+            ui.horizontal(|ui| {
+                self.command_button(ui, Command::Open, &ctx);
+                self.command_button(ui, Command::SaveAs, &ctx);
+                ui.separator();
                 ui.label("Execution");
                 let mut mode = self.execution.mode() == Mode::Native;
                 let response = ui.add_enabled_ui(self.enabled(Command::Mode), |ui| {
@@ -247,14 +299,60 @@ impl eframe::App for Editor {
                 if mode != (self.execution.mode() == Mode::Native) {
                     self.ui_command(Command::Mode, json!({"mode":if mode {"native"} else {"plugin"}}), &ctx);
                 }
-                self.command_button(ui, Command::Connect, &ctx);
                 self.command_button(ui, Command::Build, &ctx);
-                if busy { ui.spinner(); }
             });
         });
         egui::Panel::bottom("output").resizable(true).default_size(130.0).show(root, |ui| {
-            ui.strong("Build output");
-            egui::ScrollArea::both().show(ui, |ui| { ui.label(&self.output); });
+            ui.horizontal(|ui| {
+                for (tab, label, id) in [
+                    (OutputTab::Output, "Run output", "ui.output_tab"),
+                    (OutputTab::Communication, "Communication", "ui.communication_tab"),
+                    (OutputTab::Parameters, "Parameters", "ui.parameters_tab"),
+                ] {
+                    let response = ui.selectable_value(&mut self.output_tab, tab, label);
+                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                        "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                            "width":response.rect.width(),"height":response.rect.height()}}));
+                }
+                if self.output_tab != OutputTab::Parameters {
+                    let (label, id, text) = if self.output_tab == OutputTab::Output {
+                        ("Copy output", "ui.copy_output", &self.output)
+                    } else { ("Copy communication", "ui.copy_communication", &self.trace) };
+                    let response = ui.button(label);
+                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                        "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                            "width":response.rect.width(),"height":response.rect.height()}}));
+                    if response.clicked() { ctx.copy_text(text.clone()); }
+                }
+            });
+            egui::ScrollArea::both().show(ui, |ui| {
+                match self.output_tab {
+                    OutputTab::Output => { ui.add(egui::Label::new(&self.output).selectable(true)); }
+                    OutputTab::Communication => {
+                        ui.label("Last operation: MCP methods, status and elapsed time (no payloads or credentials).");
+                        ui.add(egui::Label::new(&self.trace).selectable(true));
+                    }
+                    OutputTab::Parameters => {
+                        if let Some(rows) = self.parameters.as_ref().and_then(Value::as_array) {
+                            if rows.is_empty() { ui.label("No user parameters in the last generated design."); }
+                            else {
+                                egui::Grid::new("parameter_snapshot").striped(true).show(ui, |ui| {
+                                    for heading in ["Name", "Expression", "Value", "Unit"] { ui.strong(heading); }
+                                    ui.end_row();
+                                    for row in rows {
+                                        ui.label(row["name"].as_str().unwrap_or(""));
+                                        ui.label(row["expression"].as_str().unwrap_or(""));
+                                        ui.label(row["text"].as_str().map(str::to_owned).unwrap_or_else(||
+                                            row["display_value"].as_f64().map(|v| v.to_string()).unwrap_or_else(|| "—".into())));
+                                        ui.label(row["unit"].as_str().unwrap_or(""));
+                                        ui.end_row();
+                                    }
+                                });
+                            }
+                        } else { ui.label("Run the current source to read the generated design's user parameters."); }
+                    }
+                }
+            });
         });
         egui::CentralPanel::default().show(root, |ui| {
             let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());

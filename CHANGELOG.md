@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to Forge CAD Remote are recorded here. Entries under Unreleased are candidates until their linked PR is accepted. No versioned release has been published.
+
+## [Unreleased]
+
+### Added
+- Communication panel with bounded MCP method, direction, result and timing metadata, including isolated native staging, and Copy communication.
+- Read-only user parameter snapshot from the generated SolidCraft design (name, expression, value, unit).
+- Copy output action and selectable output text.
+- Local Browse action for the SolidCraft CLI executable.
+- Include CHANGELOG.md alongside both manuals in the portable preview.
+
+### Changed
+- Rename visible Build action to Run; retain existing control API IDs.
+- Display connection state and Reconnect; retain a verified native connection across successful runs and opening another Python model.
+
+### Fixed
+- Default SolidCraft control port is 27878.
+- Enable eframe's real OS clipboard backend (previously simulated in-app only), so copying to and pasting from other applications can work.
+- Show the actual endpoint and configured executable on relevant connection failures; capture bounded, redacted CLI stderr instead of discarding it.
+- Clear stale parameter snapshots when the source or connection configuration changes.
+
+Related: [#3](https://github.com/brainboxemb/tool.cad.forge.remote/issues/3). Automated qualification and manual Windows retest pending.
+
+## Initial portable preview — 2026-12-02
+
+Experimental preview, not a tagged release.
+
+### Added
+- Native Rust desktop editor with local Python source open/edit/save, explicit execution and light/dark theme.
+- Embedded shared Forge runtime, SolidCraft staging and separate-tab publication with document revision guards.
+- Opt-in authenticated local control API, structured diagnostics, portable Linux and Windows packages, six sample models and separate user/developer manuals.
+
+### Fixed
+- Use complete MCP tool discovery with SolidCraft 0.53.
+- Normalize private Windows staging paths without relaxing SolidCraft file authorization.
+
+Automated Linux full and Windows native qualification: run 46925581185; Windows GUI acceptance remains manual.

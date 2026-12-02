@@ -23,7 +23,7 @@ Use Git, Python 3.12 with pip, Rust 1.99.1 (rust-toolchain.toml), a native compi
 ```sh
 git clone https://github.com/brainboxemb/tool.cad.forge.remote.git
 cd tool.cad.forge.remote
-git switch step/0001-native-editor
+git switch dev
 python -m pip install -r requirements-build.txt
 python modules/ci/run.py --dry-run
 python modules/ci/run.py --profile fast
@@ -70,7 +70,7 @@ $rng.GetBytes($bytes)
 $rng.Dispose()
 $env:FORGE_REMOTE_CONTROL_TOKEN = -join ($bytes | ForEach-Object { $_.ToString('x2') })
 $env:FORGE_REMOTE_CLI = 'C:\pad\naar\solidcraft-cli.exe'
-$env:FORGE_REMOTE_CAD_PORT = '7878'
+$env:FORGE_REMOTE_CAD_PORT = '27878'
 .\forge-cad-remote.exe
 ```
 
@@ -96,8 +96,16 @@ def rpc(port, method, params=None):
     return response["result"]
 ```
 
-Start with app.info and app.commands; the latter returns current availability and input schemas. editor.get_source returns source, revision and dirty state. editor.set_source requires source, expected_revision and replace_dirty. execution.set_mode takes mode ("native" or "plugin"). connection.connect and build.start accept empty params; poll connection.status and build.status for asynchronous outcomes. Build must be explicit, connected and have nonempty source. Reconnect for each build. ui.state exposes control state, ui.set_theme takes dark, ui.screenshot and ui.screenshot_status support capture where implemented. A timed-out mutation has unknown outcome; inspect state before any further action. File commands need the workspace grant, simple .py filenames, no symlinks or traversal, no remote overwrite, max source 64 KiB.
+Start with app.info and app.commands; the latter returns current availability and input schemas. editor.get_source returns source, revision and dirty state. editor.set_source requires source, expected_revision and replace_dirty. execution.set_mode takes mode ("native" or "plugin"). connection.connect and build.start accept empty params; poll connection.status and build.status for asynchronous outcomes. Build must be explicit, connected and have nonempty source. Native publication refreshes the revision token only if the new active tab is observed consistently; failure or unexpected desktop change still requires explicit reconnect. Plugin mode retains its original one-shot guard. ui.state exposes control state, ui.set_theme takes dark, ui.screenshot and ui.screenshot_status support capture where implemented. A timed-out mutation has unknown outcome; inspect state before any further action. File commands need the workspace grant, simple .py filenames, no symlinks or traversal, no remote overwrite, max source 64 KiB.
 
 ## Development practice
 
 Keep main/dev permanent, use short-lived step branches into dev, document changes and retain test evidence before acceptance. Keep public API before private helpers, and project-specific build logic outside the generic workflow. Use exact runtime revision and committed Cargo.lock. Windows/macOS GUI parity, installer, live tab update and plugin/WASM are separate later work. Report failures with exact commit, profile, logs and reproduction. The manuals describe the current intended preview workflow; CI evidence and manual acceptance remain authoritative.
+
+## First preview feedback
+
+The visible button is Run; the stable control IDs build.start and build.status remain unchanged. The configured default CAD port is 27878. Communication is a bounded per-operation metadata trace (200 events, 240 characters each), with staging worker events merged into the parent operation. It intentionally excludes raw payloads and credentials; CLI stderr on transport failure is bounded and redacted. Parameters is a read-only snapshot of user parameters from the actual desktop after verified publication. No source execution on file open and no parameter editing or automatic run is introduced.
+
+The Linux desktop acceptance uses a host-generated token file in an isolated control directory, not an injected authentication token. A connection attempt before host startup must fail with the actual endpoint in a copyable diagnostic. Both native worker platform gates verify the bounded staging trace and independently query user parameters before the existing parameter recompute check. The GUI opens the same independently tested parameter_box.py fixture and compares its snapshot against a second direct desktop query.
+
+The portable archive includes the exact checkout CHANGELOG.md alongside both manuals and the qualified binary. The manifest commit identifies the preview; do not infer a production release from the Cargo package version.

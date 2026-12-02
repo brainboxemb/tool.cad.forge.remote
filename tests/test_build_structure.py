@@ -1,6 +1,7 @@
 """CI policy and build selection are separate and runner setup follows actions."""
 from pathlib import Path
 import tempfile
+import tomllib
 import unittest
 
 from buildctl.configuration import read_config
@@ -8,6 +9,14 @@ from buildctl.ci_support import runner_plan, write_outputs
 
 
 class StructureTests(unittest.TestCase):
+    def test_native_editor_enables_os_clipboard(self):
+        manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
+        self.assertIn("clipboard", manifest["dependencies"]["eframe"]["features"])
+        lock = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))
+        packages = {p["name"]: p for p in lock["package"]}
+        self.assertIn("smithay-clipboard", packages["egui-winit"]["dependencies"])
+        self.assertEqual(packages["smithay-clipboard"]["version"], "0.7.2")
+
     def test_build_only_selects_profile(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
