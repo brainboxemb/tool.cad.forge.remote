@@ -217,7 +217,8 @@ def main():
                     if time.monotonic() >= deadline:
                         raise
                     time.sleep(.2)
-            sentinel = cad("file.new", {"name":"Remote preview sentinel", "new_tab":True})
+            sentinel = cad("engine.execute", {"command":"file.new",
+                                              "params":{"name":"Remote preview sentinel", "new_tab":True}})
             cad("engine.execute", {"command":"solid.box","params":{"length":7,"width":8,"height":9}})
             initial = cad("document.revision")
             assert initial["document_id"] == sentinel["document_id"]
@@ -242,7 +243,7 @@ def main():
             # Native result is a separate observation of the running desktop, not the worker reply.
             assert measured["body_count"] == 1, measured
             assert abs(measured["bodies"][0]["volume_mm3"] - 1000) < .001, measured
-            tabs = cad("document.list")
+            tabs = cad("engine.execute", {"command":"document.list", "params":{}})
             ids = {doc["document_id"] for doc in tabs["documents"]}
             assert {initial["document_id"], after["document_id"]} <= ids, tabs
             cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})

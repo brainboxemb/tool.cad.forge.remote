@@ -9,6 +9,10 @@ from unittest.mock import patch
 from buildctl.preview import package
 
 
+NATIVE_CASES = ("box", "parametric_box", "sketch_plate", "component",
+                "invalid_dimension", "syntax_error")
+
+
 class PreviewTests(unittest.TestCase):
     def test_exact_tested_binary_required(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -24,6 +28,22 @@ class PreviewTests(unittest.TestCase):
                 package(root, binary, {})
             self.assertFalse((root / "build/preview").exists())
 
+    def test_incomplete_or_failed_native_cases_cannot_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "forge-cad-remote.exe"
+            binary.write_bytes(b"fixture")
+            digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+            complete = {name: {"result": "passed"} for name in NATIVE_CASES}
+            for cases in ({"box": {"result": "passed"}},
+                          dict(complete, syntax_error={"result": "failed"}),
+                          dict(complete, unexpected={"result": "passed"})):
+                (root / "native-headless-evidence.json").write_text(json.dumps({
+                    "result": "passed", "binary_sha256": digest, "cases": cases}))
+                with self.assertRaisesRegex(ValueError, "Incomplete native geometry acceptance"):
+                    package(root, binary, {})
+                self.assertFalse((root / "build/preview").exists())
+
     def test_preview_includes_provenance_and_examples(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -31,7 +51,7 @@ class PreviewTests(unittest.TestCase):
             binary.write_bytes(b"fixture")
             digest = hashlib.sha256(binary.read_bytes()).hexdigest()
             (root / "native-headless-evidence.json").write_text(json.dumps({
-                "result":"passed","binary_sha256":digest,"cases":{"box":{"result":"passed"}}}))
+                "result":"passed","binary_sha256":digest,"cases":{name:{"result":"passed"} for name in NATIVE_CASES}}))
             (root / "docs/preview").mkdir(parents=True)
             (root / "docs/preview/README.md").write_text("Instructions")
             for manual in ("user_manual.md", "developer_manual.md"):

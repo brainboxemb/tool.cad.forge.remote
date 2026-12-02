@@ -8,7 +8,7 @@ Gebruik uitsluitend vertrouwde lokale Python-modellen: de Native runtime is geen
 
 ## 2. Download en uitpakken
 
-Open de geslaagde preview-run van de [Remote CI](https://github.com/brainboxemb/tool.cad.forge.remote/actions) en download het Windows-preview-artifact (GitHub-aanmelding kan vereist zijn). Gebruik alleen een run waarin de Linux full-gate én Windows platform-gate geslaagd zijn. Pak de hele ZIP uit in een eigen map. Controleer in `manifest.json` de platformwaarde Windows, SolidCraft-versie en exacte revisies. Bij twijfel controleer je de SHA-256 in PowerShell vanuit de uitgepakte map:
+Open de geslaagde preview-run van de [Remote CI](https://github.com/brainboxemb/tool.cad.forge.remote/actions) en download `forge-cad-remote-preview-Windows-X64` onder Artifacts (GitHub-aanmelding kan vereist zijn). Gebruik alleen een run waarin de Linux full-gate én Windows platform-gate geslaagd zijn. Pak de hele ZIP uit in een eigen map. Controleer in `manifest.json` de platformwaarde Windows, SolidCraft-versie en exacte revisies. Bij twijfel controleer je de SHA-256 in PowerShell vanuit de uitgepakte map:
 
 ```powershell
 Get-FileHash .\forge-cad-remote.exe -Algorithm SHA256
@@ -48,7 +48,7 @@ Sla gewijzigde Python-code op met Save As voordat je een volgend bestand opent. 
 
 ## 5. Problemen en feedback
 
-- Connect mislukt: controleer Native-modus, CLI-pad, SolidCraft-versie, de actieve desktop en control-poort. Verbind opnieuw nadat je de oorzaak hebt hersteld.
+- Connect mislukt: controleer Native-modus, CLI-pad, SolidCraft-versie, de actieve desktop en control-poort. De CLI leest standaard de SolidCraft-control-token uit het tokenbestand van die poort. Start Remote onder dezelfde Windows-gebruiker. Als je bewust `SOLIDCRAFT_CONTROL_TOKEN` gebruikt, moet diezelfde waarde in de omgeving van Remote beschikbaar zijn; deel deze nooit in een issue. Verbind opnieuw nadat je de oorzaak hebt hersteld.
 - Build niet actief: controleer de verbinding en of de editor niet leeg is. Na een build is opnieuw verbinden nodig.
 - Build mislukt: kopieer de tekst uit Build output; kijk of het bestaande SolidCraft-ontwerp behouden is. Geen automatische retry.
 - Startprobleem: start vanuit PowerShell om eventuele terminalmeldingen te zien. Deel de melding in plaats van beveiligingsinstellingen uit te schakelen.

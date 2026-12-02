@@ -7,13 +7,19 @@ import shutil
 import subprocess
 
 
+REQUIRED_NATIVE_CASES = frozenset({
+    "box", "parametric_box", "sketch_plate", "component",
+    "invalid_dimension", "syntax_error",
+})
+
+
 def package(root: Path, binary: Path, config: dict) -> dict:
     evidence = json.loads((root / "native-headless-evidence.json").read_text(encoding="utf-8"))
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     if evidence.get("result") != "passed" or evidence.get("binary_sha256") != digest:
         raise ValueError("Preview binary does not match successful native acceptance evidence")
     cases = evidence.get("cases", {})
-    if not cases or any(case.get("result") != "passed" for case in cases.values()):
+    if set(cases) != REQUIRED_NATIVE_CASES or any(case.get("result") != "passed" for case in cases.values()):
         raise ValueError("Incomplete native geometry acceptance")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     output = root / "build/preview"
