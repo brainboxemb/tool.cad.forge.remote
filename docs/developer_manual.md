@@ -109,3 +109,5 @@ The visible button is Run; the stable control IDs build.start and build.status r
 The Linux desktop acceptance uses a host-generated token file in an isolated control directory, not an injected authentication token. A connection attempt before host startup must fail with the actual endpoint in a copyable diagnostic. Both native worker platform gates verify the bounded staging trace and independently query user parameters before the existing parameter recompute check. The GUI opens the same independently tested parameter_box.py fixture and compares its snapshot against a second direct desktop query.
 
 The portable archive includes the exact checkout CHANGELOG.md alongside both manuals and the qualified binary. The manifest commit identifies the preview; do not infer a production release from the Cargo package version.
+
+The diagnostics dock uses egui's bounded switched panels with separate collapsed and expanded IDs, visible grip, explicit toggle and available-space-filling scroll content. The UI acceptance checks actual collapse, restore and pointer resizing. Native title bar remains OS-managed; no duplicate app heading.
