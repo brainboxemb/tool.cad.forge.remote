@@ -188,10 +188,23 @@ impl Editor {
         let label = if command == Command::Connect && self.execution.connected() { "Reconnect" } else { command.label() };
         let response = ui.push_id(command.id(), |ui| ui.add_enabled(self.enabled(command), egui::Button::new(label))).inner;
         self.record_control(command, &response);
-        if response.clicked() {
-            if matches!(command, Command::Open | Command::SaveAs) || (command == Command::Save && self.document.path().is_none()) {
+        if response.clicked() { self.local_file_action(command, ctx); }
+    }
+
+    fn local_file_action(&mut self, command: Command, ctx: &egui::Context) {
+        if !self.enabled(command) { return; }
+        if command == Command::Open {
+            if let Some(paths) = rfd::FileDialog::new().add_filter("Python", &["py"]).pick_files() {
+                for path in paths {
+                    if let Some(name) = path.to_str() {
+                        self.ui_command(Command::Open, json!({"path":name}), ctx);
+                    } else { self.output = "Non-UTF-8 path is unsupported.".into(); }
+                }
+            }
+        } else {
+            if command == Command::SaveAs || (command == Command::Save && self.document.path().is_none()) {
                 let dialog = rfd::FileDialog::new().add_filter("Python", &["py"]);
-                let path = if command == Command::Open { dialog.pick_file() } else { dialog.set_file_name("model.py").save_file() };
+                let path = dialog.set_file_name("model.py").save_file();
                 if let Some(path) = path {
                     if let Some(name) = path.to_str() { self.ui_command(if command == Command::Save {Command::SaveAs} else {command}, json!({"path":name}), ctx); }
                     else { self.output = "Non-UTF-8 path is unsupported.".into(); }
@@ -267,6 +280,18 @@ impl eframe::App for Editor {
         self.rendered_frames += 1;
         self.ui_controls.clear();
         let busy = self.execution.busy();
+        if !busy {
+            for (key, modifiers, command) in [
+                (egui::Key::N, egui::Modifiers::COMMAND, Command::New),
+                (egui::Key::O, egui::Modifiers::COMMAND, Command::Open),
+                (egui::Key::S, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Command::SaveAs),
+                (egui::Key::S, egui::Modifiers::COMMAND, Command::Save),
+            ] {
+                if ctx.input_mut(|input| input.consume_key(modifiers,key)) {
+                    self.local_file_action(command,&ctx);
+                }
+            }
+        }
         egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Forge CAD Remote");
@@ -422,15 +447,19 @@ impl eframe::App for Editor {
 }
 
 fn main() -> eframe::Result {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("Forge CAD Remote {VERSION} · {REVISION}");
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("--native-worker") {
         native::worker_main();
         return Ok(());
     }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1040.0, 700.0]).with_min_inner_size([720.0, 460.0]),
+        viewport: egui::ViewportBuilder::default().with_title(format!("Forge CAD Remote {VERSION} · {REVISION}")).with_inner_size([1040.0, 700.0]).with_min_inner_size([720.0, 460.0]),
         ..Default::default()
     };
-    eframe::run_native(&format!("Forge CAD Remote {VERSION} · {REVISION}"), options, Box::new(|cc| {
+    eframe::run_native("Forge CAD Remote", options, Box::new(|cc| {
         let mut visuals = egui::Visuals::dark();
         visuals.selection.bg_fill = egui::Color32::from_rgb(44, 83, 115);
         cc.egui_ctx.set_visuals(visuals);

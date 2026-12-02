@@ -111,3 +111,5 @@ The Linux desktop acceptance uses a host-generated token file in an isolated con
 The portable archive includes the exact checkout CHANGELOG.md alongside both manuals and the qualified binary. The manifest commit identifies the preview; do not infer a production release from the Cargo package version.
 
 Workspace (src/workspace.rs) owns independent source tabs and a monotonic active revision. editor.tabs, editor.new, editor.select_tab and editor.close_tab extend the existing API; editor.save is local-only, editor.save_as retains no-clobber remote workspace rules. A stale revision cannot edit another tab. The build controller embeds the short Git revision from the actual checkout; direct Cargo builds show local build. Package version is not a release declaration.
+
+The native title displays the package version and checkout revision without changing the stable eframe application ID. --version reports the same identity without opening a window. The package manifest includes the Cargo version. The authenticated local controller may access open editor tabs; the optional workspace grant restricts direct filesystem operations, not the already-open source workspace.

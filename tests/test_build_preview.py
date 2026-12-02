@@ -54,6 +54,7 @@ class PreviewTests(unittest.TestCase):
                 "result":"passed","binary_sha256":digest,"cases":{name:{"result":"passed"} for name in NATIVE_CASES}}))
             (root / "docs/preview").mkdir(parents=True)
             (root / "docs/preview/README.md").write_text("Instructions")
+            (root / "Cargo.toml").write_text('[package]\nversion = "0.1.0"\n', encoding="utf-8")
             (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n", encoding="utf-8")
             for manual in ("user_manual.md", "developer_manual.md"):
                 (root / "docs" / manual).write_text(manual, encoding="utf-8")
@@ -65,6 +66,7 @@ class PreviewTests(unittest.TestCase):
             output = root / "build/preview"
             self.assertEqual((output / binary.name).read_bytes(), b"fixture")
             self.assertEqual(manifest["binary_sha256"], digest)
+            self.assertEqual(manifest["version"], "0.1.0")
             self.assertTrue((output / "examples/box.py").is_file())
             self.assertTrue((output / "examples/invalid_box.py").is_file())
             self.assertTrue((output / "manifest.json").is_file())

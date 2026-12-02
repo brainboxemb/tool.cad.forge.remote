@@ -90,6 +90,10 @@ def main():
 
         info = rpc("app.info")
         assert info["instance"] == process.pid
+        version_text = subprocess.check_output([sys.argv[1],"--version"],text=True,timeout=10).strip()
+        assert version_text == f'Forge CAD Remote {info["version"]} · {info["revision"]}'
+        expected_revision = subprocess.check_output(["git","rev-parse","--short=12","HEAD"],text=True).strip()
+        assert info["revision"] == expected_revision, info
         assert info["native_runtime"] is native_host
         rpc("app.info", credential="wrong", error=-32001)
         rpc("does.not.exist", error=-32601)
@@ -187,6 +191,14 @@ def main():
         subprocess.run(["xdotool","key","--clearmodifiers","ctrl+v"],check=True)
         actual = wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"] == pasted,10)
         assert actual["dirty"]
+        # Opening a third file must leave the unsaved second tab intact.
+        (source_workspace / "third.py").write_text("# third file",encoding="utf-8")
+        rpc("editor.open",{"path":"third.py"})
+        third = rpc("editor.tabs")["active"]
+        assert third not in (first,second)
+        rpc("editor.select_tab",{"id":second})
+        assert rpc("editor.get_source")["source"] == pasted
+        rpc("editor.close_tab",{"id":third})
         rpc("editor.close_tab", {"id":second},error=-32000)
         rpc("editor.save_as", {"path":"pasted.py"})
         rpc("editor.select_tab", {"id":first})
