@@ -11,6 +11,8 @@ use std::process::{Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod parameter_stage;
+
 const MAX_REPLY: u64 = 1024 * 1024;
 // RustPython's unoptimized native import frames exceed ordinary Rust test-thread stacks.
 // Keep its native stack guard and Python recursion limit enabled.
@@ -202,8 +204,13 @@ fn worker() -> Result<Value, String> {
     if bytes.len() > 512 * 1024 { return Err("Worker input too large".into()); }
     let input: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let cli = input["cli"].as_str().ok_or("Missing CLI")?;
-    let source = input["source"].as_str().ok_or("Missing source")?;
     let workspace = canonical_workspace(Path::new(input["workspace"].as_str().ok_or("Missing workspace")?))?;
+    match input.get("operation").and_then(Value::as_str) {
+        Some("parameter_edit") => return parameter_stage::run(cli, &workspace, &input),
+        None | Some("build") => {}
+        _ => return Err("Unsupported worker operation".into()),
+    }
+    let source = input["source"].as_str().ok_or("Missing source")?;
     if source.trim().is_empty() || source.len() > mcp::MAX_SOURCE {
         return Err("Invalid source size".into());
     }

@@ -18,3 +18,7 @@ SolidCraft v0.53.0's engine.execute does not expose a documented atomic design I
 - Do not expose write RPC or enable an Apply button before the staging and publication gates are implemented and qualified.
 
 This PR implements only the draft foundation. No new dependency, no runtime pin change, no additional permissions.
+
+## Second slice: native staging
+
+The worker now accepts a private parameter_edit operation using only source.sc and edited.sc within its existing workspace, revalidates the draft against the reopened table, applies one named numeric batch, refuses feature errors/invalid closed solids/changed body counts, saves without overwrite and independently reopens the edited result. It never uses the desktop connection or modifies the input design. Actual native gate exercises the parameter box, preservation of derived expressions, invalid geometry and read-only input refusal, and compares independent volume. The UI publication path and immutable snapshot capture are still pending. Initial scope intentionally excludes edits that change body count, nonliteral expressions, unit conversion and text. This is not a sandbox.

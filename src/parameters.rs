@@ -15,7 +15,7 @@ pub struct Binding {
     pub document_revision: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub name: String,
     pub expression: String,
@@ -92,6 +92,39 @@ impl Draft {
         self.require_binding(current)?;
         if self.pending.is_empty() { return Err("No pending parameter edits".into()); }
         Ok(json!({"changes":self.pending}))
+    }
+
+    /// Compare the actual reopened design with the exact snapshot shown to the user.
+    pub fn verify_reopened(&self, snapshot: &Value) -> Result<(), String> {
+        let actual = Self::from_snapshot(self.binding.clone(), snapshot)?;
+        if actual.rows != self.rows {
+            return Err("Reopened design parameters differ from the original snapshot".into());
+        }
+        Ok(())
+    }
+
+    /// The batch may change evaluated dependent values, but not their expressions.
+    pub fn verify_edited(&self, snapshot: &Value) -> Result<(), String> {
+        let actual = Self::from_snapshot(self.binding.clone(), snapshot)?;
+        if actual.rows.len() != self.rows.len() {
+            return Err("Edited design parameter count changed".into());
+        }
+        for previous in &self.rows {
+            let row = actual.rows.iter().find(|r| r.name == previous.name)
+                .ok_or("Edited design lost a parameter")?;
+            if row.unit != previous.unit {
+                return Err(format!("Parameter unit changed: {}", previous.name));
+            }
+            if let Some(value) = self.pending.get(&previous.name) {
+                if !row.editable || !row.value.is_some_and(|v|
+                    (v - value).abs() <= 1e-8 * v.abs().max(value.abs()).max(1.0)) {
+                    return Err(format!("Edited parameter value not confirmed: {}", previous.name));
+                }
+            } else if row.expression != previous.expression {
+                return Err(format!("Unedited expression changed: {}", previous.name));
+            }
+        }
+        Ok(())
     }
 
     fn require_binding(&self, current: &Binding) -> Result<(), String> {
@@ -179,6 +212,25 @@ mod tests {
             assert!(d.changes(&changed).is_err());
         }
         assert_eq!(d.current_value("width_mm"),Some(80.0));
+    }
+
+    #[test]
+    fn reopened_and_edited_rows_must_match_expected_intent() {
+        let b = binding();
+        let mut d = Draft::from_snapshot(b.clone(), &snapshot()).unwrap();
+        d.set_value(&b,"width_mm",80.0).unwrap();
+        d.verify_reopened(&snapshot()).unwrap();
+        let mut edited = snapshot();
+        edited[0]["expression"] = json!("80 mm");
+        edited[0]["display_value"] = json!(80);
+        edited[2]["display_value"] = json!(40);
+        assert!(d.verify_reopened(&edited).is_err());
+        d.verify_edited(&edited).unwrap();
+        edited[2]["expression"] = json!("40");
+        assert!(d.verify_edited(&edited).is_err());
+        edited[2]["expression"] = json!("width_mm / 2");
+        edited[0]["display_value"] = json!(81);
+        assert!(d.verify_edited(&edited).is_err());
     }
 
     #[test]

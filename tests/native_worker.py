@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import struct
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -19,6 +20,18 @@ def worker(remote, cli, source, workspace):
         return json.loads(run.stdout)
     except ValueError as exc:
         raise AssertionError(f"Worker did not return JSON: {run.stdout!r}; {run.stderr!r}") from exc
+
+
+def parameter_stage(remote, cli, source, table, workspace, changes):
+    workspace.mkdir()
+    shutil.copyfile(source, workspace / "source.sc")
+    request = {"operation":"parameter_edit", "cli":str(cli), "workspace":str(workspace),
+               "binding":{"source_tab":1,"source_revision":3,"document_id":"generated",
+                          "document_revision":"8"},
+               "parameters":table["parameters"], "changes":changes}
+    run = subprocess.run([str(remote), "--native-worker"], input=json.dumps(request),
+                         capture_output=True, encoding="utf-8", timeout=140, check=True)
+    return json.loads(run.stdout)
 
 
 def native_commands(cli, design, commands):
@@ -141,6 +154,23 @@ def main():
                         entry["after_change_measure"] = results[3]
                         assert not results[2]["errors"] and results[2]["recomputed"] >= 1, results[2]
                         check_measure(results[3], [74 * 77 * 10])
+                        original = design.read_bytes()
+                        valid = root / "parameter-stage-valid"
+                        changed = parameter_stage(remote, cli, design, results[1], valid, {"width_mm":80})
+                        assert changed["ok"] is True, changed
+                        check_measure(changed["result"]["measure"], [74 * 77 * 10])
+                        check_measure(native_commands(cli, valid / "edited.sc",
+                                     [("inspect.measure", {})])[0], [74 * 77 * 10])
+                        assert design.read_bytes() == original
+                        for case, values in [("derived", {"inner_mm":80}), ("invalid", {"width_mm":0})]:
+                            dest = root / ("parameter-stage-" + case)
+                            refused = parameter_stage(remote, cli, design, results[1], dest, values)
+                            assert refused["ok"] is False, refused
+                            assert not (dest / "edited.sc").exists()
+                            assert design.read_bytes() == original
+                        entry["staged_parameter_edit"] = changed["result"]
+                        entry["staged_parameter_refusals"] = ["derived", "invalid"]
+
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)
