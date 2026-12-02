@@ -6,6 +6,34 @@ import platform
 import subprocess
 
 
+def dispatch_profile(config: dict, requested: str, target: str) -> str:
+    """Resolve an explicitly selected runner without a separate planning job."""
+    profile = requested or config["selected_profile"]
+    profiles = config["profiles"]
+    if profile not in profiles:
+        raise ValueError(f"Unknown profile: {profile}")
+    if not target:
+        return profile
+    platforms = {"ubuntu-latest": "linux", "windows-latest": "windows",
+                 "macos-latest": "macos"}
+    if target not in platforms:
+        raise ValueError(f"Unknown runner: {target}")
+    actual = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}.get(platform.system())
+    selected = platforms[target]
+    if actual != selected:
+        raise ValueError(f"Runner mismatch: requested {selected}, got {actual}")
+    spec = profiles[profile]
+    if selected == "linux":
+        return profile
+    if selected in spec["platforms"]:
+        return spec["secondary_profile"]
+    # A directly selected secondary profile is also a valid platform-only build.
+    if any(selected in p["platforms"] and p.get("secondary_profile") == profile
+           for p in profiles.values()):
+        return profile
+    raise ValueError(f"Profile {profile} does not support {selected}")
+
+
 def runner_plan(root: Path, config: dict, plan: dict) -> dict:
     policy = config["runner"]
     selected = set(plan["actions"])
@@ -33,9 +61,15 @@ def prepare_runner(config: dict, plan: dict) -> None:
     for group in config["runner"].get("linux_packages", []):
         if selected.intersection(group["actions"]):
             packages.extend(group["packages"])
-    if packages:
+    missing = []
+    for package in dict.fromkeys(packages):
+        status = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Status}", package],
+                                capture_output=True, text=True, check=False)
+        if status.returncode or status.stdout.strip() != "installed":
+            missing.append(package)
+    if missing:
         subprocess.run(["sudo", "apt-get", "update"], check=True)
-        subprocess.run(["sudo", "apt-get", "install", "-y", *dict.fromkeys(packages)], check=True)
+        subprocess.run(["sudo", "apt-get", "install", "-y", *missing], check=True)
 
 
 def write_outputs(path: Path, plan: dict) -> None:
