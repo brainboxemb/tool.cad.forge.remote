@@ -16,6 +16,9 @@ thread_local! {
 }
 
 const MAX_REPLY: u64 = 1024 * 1024;
+// RustPython's unoptimized native import frames exceed ordinary Rust test-thread stacks.
+// Keep its native stack guard and Python recursion limit enabled.
+const VM_STACK_BYTES: usize = 32 * 1024 * 1024;
 
 pub fn connect(cli: &str, port: u16) -> Result<Token, String> {
     Session::desktop(cli, port, None, &["execute", "open", "documents"])?.native_token()
@@ -97,13 +100,23 @@ fn run_child(cli: &str, source: &str, workspace: &Path) -> Result<Value, String>
 }
 
 pub fn worker_main() {
-    let result = worker();
+    let result = on_vm_stack(worker);
     let response = match result {
         Ok(value) if value["ok"] == true => json!({"ok":true,"result":value}),
         Ok(value) => json!({"ok":false,"error":value["diagnostic"],"log":value["log"]}),
         Err(error) => json!({"ok":false,"error":error}),
     };
     println!("{response}");
+}
+
+fn on_vm_stack(work: impl FnOnce() -> Result<Value, String> + Send + 'static) -> Result<Value, String> {
+    std::thread::Builder::new()
+        .name("forge-python-vm".into())
+        .stack_size(VM_STACK_BYTES)
+        .spawn(work)
+        .map_err(|error| format!("Cannot start embedded interpreter: {error}"))?
+        .join()
+        .map_err(|_| "Embedded interpreter thread panicked".to_owned())?
 }
 
 fn worker() -> Result<Value, String> {
@@ -192,18 +205,27 @@ mod _forge_host {
 mod tests {
     use super::*;
 
+    fn test_python(source: &'static str, execute: bool) -> Result<Value, String> {
+        on_vm_stack(move || run_python(source, execute))
+    }
+
+    fn test_script(script: &'static str) -> Result<Value, String> {
+        on_vm_stack(move || run_script("", false, script))
+    }
+
     #[test]
     fn native_vm_import_probes() {
         let probes = [
             ("basic", "result = '{\"ok\":true}'"),
             ("encodings", "import encodings; result = '{\"ok\":true}'"),
             ("json", "import encodings; import json; result = json.dumps({'ok':True})"),
+            ("os", "import os; assert os.name in ('posix', 'nt'); result = '{\"ok\":true}'"),
             ("ast", "import encodings; import ast; assert ast.parse('a=1'); result = '{\"ok\":true}'"),
             ("forge", "import encodings; from forge import Box, Sketch, Component; result = '{\"ok\":true}'"),
         ];
         let mut errors = Vec::new();
         for (name, script) in probes {
-            match run_script("", false, script) {
+            match test_script(script) {
                 Ok(value) if value["ok"] == true => (),
                 other => errors.push(format!("{name}: {other:?}")),
             }
@@ -212,22 +234,22 @@ mod tests {
     }
     #[test]
     fn frozen_forge_compiles_in_native_vm() {
-        let result = run_python("from forge import Box\nmodel = Box(20,10,5)\n", false).unwrap();
+        let result = test_python("from forge import Box\nmodel = Box(20,10,5)\n", false).unwrap();
         assert_eq!(result["ok"], true, "{result}");
         assert!(result["ir"].is_object());
-        let invalid = run_python("from forge import Box\nmodel = Box(0,10,5)\n", false).unwrap();
+        let invalid = test_python("from forge import Box\nmodel = Box(0,10,5)\n", false).unwrap();
         assert_eq!(invalid["ok"], false, "{invalid}");
     }
     #[test]
     fn native_runtime_preserves_print_output_and_parameter_ir() {
-        let result = run_python(
+        let result = test_python(
             "from forge import Box\nprint('café')\nwidth_mm=20\nmodel=Box(width_mm,10,5)\n", false,
         ).unwrap();
         assert_eq!(result["ok"], true, "{result}");
         assert!(result["log"]["text"].as_str().unwrap().contains("café"));
         assert_eq!(result["log"]["truncated"], false);
         assert!(result["ir"]["parameters"].as_array().unwrap().iter().any(|p| p["name"] == "width_mm"));
-        let large = run_python("from forge import Box\nprint('x'*20000)\nmodel=Box(1,2,3)\n", false).unwrap();
+        let large = test_python("from forge import Box\nprint('x'*20000)\nmodel=Box(1,2,3)\n", false).unwrap();
         assert_eq!(large["ok"], true, "{large}");
         assert_eq!(large["log"]["truncated"], true);
         assert!(large["log"]["text"].as_str().unwrap().len() <= 16384);
@@ -245,7 +267,7 @@ mod tests {
         ];
         let mut failures = Vec::new();
         for (source, code, line) in cases {
-            let result = run_python(source, false).unwrap();
+            let result = test_python(source, false).unwrap();
             let d = &result["diagnostic"];
             if result["ok"] != false || d["code"] != code
                 || d["location"]["path"] != "document://remote/model.py"
