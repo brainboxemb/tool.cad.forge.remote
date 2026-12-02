@@ -3,13 +3,13 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    Info, Commands, Source, SetSource, Open, SaveAs, Connect, Connection, Build, BuildStatus, Theme, Configure, UiState,
+    Info, Commands, Source, SetSource, Open, SaveAs, Connect, Connection, Build, BuildStatus, Theme, Configure, UiState, Mode,
 }
 
 impl Command {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Info, Self::Commands, Self::Source, Self::SetSource, Self::Open, Self::SaveAs,
-        Self::Connect, Self::Connection, Self::Build, Self::BuildStatus, Self::Theme, Self::Configure, Self::UiState,
+        Self::Connect, Self::Connection, Self::Build, Self::BuildStatus, Self::Theme, Self::Configure, Self::UiState, Self::Mode,
     ];
 
     pub fn id(self) -> &'static str {
@@ -27,6 +27,7 @@ impl Command {
             Self::Theme => "ui.set_theme",
             Self::Configure => "connection.configure",
             Self::UiState => "ui.state",
+            Self::Mode => "execution.set_mode",
         }
     }
 
@@ -58,6 +59,7 @@ impl Command {
                 "replace_dirty":{"type":"boolean"}
             }), json!(["source","expected_revision","replace_dirty"])),
             Self::Theme => (json!({"dark":{"type":"boolean"}}), json!(["dark"])),
+            Self::Mode => (json!({"mode":{"type":"string","enum":["native","plugin"]}}), json!(["mode"])),
             Self::Configure => (json!({"cli":{"type":"string"},"port":{"type":"integer","minimum":1,"maximum":65535}}), json!(["cli","port"])),
             _ => (json!({}), json!([])),
         };
@@ -74,7 +76,7 @@ impl Command {
         for (key, value) in object {
             let rule = properties.get(key).ok_or("Unexpected parameter")?;
             let valid = match rule["type"].as_str() {
-                Some("string") => value.is_string(),
+                Some("string") => value.is_string() && rule.get("enum").and_then(Value::as_array).is_none_or(|values| values.contains(value)),
                 Some("integer") => value.as_u64().is_some_and(|n| {
                     n >= rule["minimum"].as_u64().unwrap_or(0) && n <= rule["maximum"].as_u64().unwrap_or(u64::MAX)
                 }),
