@@ -36,6 +36,7 @@ actions:
   desktop-build: {needs: [runtime]}
   desktop-native: {needs: [desktop-build, host]}
   desktop-e2e: {needs: [desktop-native]}
+  package-preview: {needs: [desktop-native]}
 profiles:
   plan: {actions: [validate], platforms: [linux]}
   dependency-refresh: {actions: [refresh-lock], platforms: [linux]}
@@ -43,17 +44,17 @@ profiles:
   ui: {actions: [ui-test], platforms: [linux], gui: true}
   runtime: {actions: [runtime], platforms: [linux]}
   native: {actions: [native-test], platforms: [linux]}
-  full: {actions: [desktop-e2e], platforms: [linux], gui: true}
-  platform: {actions: [desktop-native], platforms: [linux]}
-  preview: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: platform, gui: true}
-  qualify: {actions: [desktop-e2e], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
+  full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
+  platform: {actions: [package-preview], platforms: [linux]}
+  preview: {actions: [desktop-e2e, package-preview], platforms: [linux, windows], secondary_profile: platform, gui: true}
+  qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:
   rust_actions: [refresh-lock, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   input_caches:
     - actions: [prepare-forge]
-      paths: [.deps/forge-runtime/.cache]
+      paths: [.cache/shared-runtime]
     - actions: [host]
       paths: [".host/*.tar.gz", ".host/*.zip"]
   linux_packages:
@@ -63,6 +64,6 @@ runner:
       packages: [libxkbcommon-dev, libxkbcommon-x11-dev, libwayland-dev, libgtk-3-dev, libdbus-1-dev, xvfb, xauth, xdotool, mesa-vulkan-drivers]
   evidence_paths: [build/, native-control.json, native-worker-evidence.json, native-headless-evidence.json, "native-*.png"]
   artifact:
-    name: forge-cad-remote-dev
-    actions: [desktop-build]
-    paths: [target/debug/forge-cad-remote, target/debug/forge-cad-remote.exe]
+    name: forge-cad-remote-preview
+    actions: [package-preview]
+    paths: [build/preview/]

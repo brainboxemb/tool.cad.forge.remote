@@ -40,8 +40,17 @@ def checkout(root: Path, spec: dict) -> Path:
 
 
 def prepare_sources(root: Path, runtime: Path, command) -> None:
-    command("shared-runtime-sources", sys.executable, runtime / "modules/ci/run.py",
-            "--action", "prepare-forge")
+    # Cache only the verified blob store outside the checkout: actions/cache runs before Git checkout.
+    cache = root / ".cache/shared-runtime"
+    local = runtime / ".cache/python-sources"
+    if cache.is_dir():
+        shutil.copytree(cache, local, dirs_exist_ok=True)
+    try:
+        command("shared-runtime-sources", sys.executable, runtime / "modules/ci/run.py",
+                "--profile", "fast", "--action", "prepare-forge")
+    finally:
+        if local.is_dir():
+            shutil.copytree(local, cache, dirs_exist_ok=True)
     evidence = runtime / "build/sources.json"
     if not evidence.is_file():
         raise ValueError("Missing shared runtime source evidence")
@@ -86,6 +95,8 @@ def refresh_lock(root: Path, runtime: Path, command) -> None:
 
 
 def _git(directory: Path, *args: str) -> str:
-    run = subprocess.run(["git", "-C", str(directory), *args], check=True,
+    run = subprocess.run(["git", "-C", str(directory), *args], check=False,
                          capture_output=True, encoding="utf-8", timeout=180)
+    if run.returncode:
+        raise RuntimeError(f"Git {args[0]} failed: {run.stderr[-2000:]}")
     return run.stdout.strip()

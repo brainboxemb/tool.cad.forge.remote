@@ -1,0 +1,47 @@
+"""Packaging guard tests without running a CAD engine or compiling a binary."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from buildctl.preview import package
+
+
+class PreviewTests(unittest.TestCase):
+    def test_exact_tested_binary_required(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "forge-cad-remote.exe"
+            binary.write_bytes(b"fixture")
+            evidence = root / "native-headless-evidence.json"
+            evidence.write_text(json.dumps({"result":"failed"}))
+            with self.assertRaises(ValueError):
+                package(root, binary, {})
+            evidence.write_text(json.dumps({"result":"passed","binary_sha256":"wrong"}))
+            with self.assertRaises(ValueError):
+                package(root, binary, {})
+            self.assertFalse((root / "build/preview").exists())
+
+    def test_preview_includes_provenance_and_examples(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "forge-cad-remote.exe"
+            binary.write_bytes(b"fixture")
+            digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+            (root / "native-headless-evidence.json").write_text(json.dumps({
+                "result":"passed","binary_sha256":digest,"cases":{"box":{"result":"passed"}}}))
+            (root / "docs/preview").mkdir(parents=True)
+            (root / "docs/preview/README.md").write_text("Instructions")
+            (root / "tests/fixtures/models").mkdir(parents=True)
+            (root / "tests/fixtures/models/parameter_box.py").write_text("# Example")
+            with patch("buildctl.preview.subprocess.check_output", return_value="a"*40):
+                manifest = package(root, binary, {"shared_runtime":{"revision":"b"*40},
+                                                  "toolchain":{"solidcraft":"0.53.0"}})
+            output = root / "build/preview"
+            self.assertEqual((output / binary.name).read_bytes(), b"fixture")
+            self.assertEqual(manifest["binary_sha256"], digest)
+            self.assertTrue((output / "examples/box.py").is_file())
+            self.assertTrue((output / "examples/invalid_box.py").is_file())
+            self.assertTrue((output / "manifest.json").is_file())

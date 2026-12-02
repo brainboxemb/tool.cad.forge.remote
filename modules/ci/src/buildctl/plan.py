@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from .configuration import read_config
 
-ACTIONS = frozenset("validate prepare-runtime refresh-lock dependencies unit stub prepare-forge runtime worker-build host native-test ui-build ui-test desktop-build desktop-native desktop-e2e".split())
+ACTIONS = frozenset("validate prepare-runtime refresh-lock dependencies unit stub prepare-forge runtime worker-build host native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview".split())
 PLATFORMS = ("linux", "windows", "macos")
 
 

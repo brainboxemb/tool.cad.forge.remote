@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from . import runtime_dependency
+from . import preview, runtime_dependency
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -110,6 +110,10 @@ class Build:
 
     def desktop_e2e(self):
         self._gui("desktop-e2e", self._executable("forge-cad-remote"), "--solidcraft", ".host")
+
+    def package_preview(self):
+        manifest = preview.package(ROOT, self._executable("forge-cad-remote"), self.config)
+        self.report["preview"] = manifest
 
     def _native_test(self, exe):
         self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host")
