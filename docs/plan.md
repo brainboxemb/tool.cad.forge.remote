@@ -11,4 +11,4 @@ Native-first Forge CAD Remote; Plugin mode deferred.
 | 0001E | full | Actual shipped desktop binary and running SolidCraft; connect, build, invalid input, retained design. |
 | 0001F | qualify | Linux full green first; Windows/macOS binary compile and native geometry; real GUI on those OS remains separate. |
 
-0001A passed on Linux (run 46890570474, 5 controller tests, 9 core units and 2 stdio integration tests). The resolved Cargo.lock is committed. Verify the final locked fast run, then progress through the separate runtime and UI gates. Only the last is a cross-platform checkpoint.
+0001A passed with committed Cargo.lock (run 46890867653, 5 controller tests, 9 core units, 2 stdio integration tests). 0001B passed (run 46891477319, 2 additional desktop units and the real Linux window scenario with keyboard/pointer, file round-trip, screenshots and explicit MCP stub build). Current focus: 0001C isolated native interpreter. No real geometry or cross-platform claim yet.
