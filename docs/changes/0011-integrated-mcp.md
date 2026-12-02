@@ -50,12 +50,16 @@ Tool allowlist is separate from all remote-capable commands; do not expose conne
 ## Trust boundary
 
 - Off by default. Local authentication before tool dispatch; token generated with OS secure randomness, never a tool parameter or logged; revoke on stop. Validate Host and Origin; reject unapproved browser origins and non-loopback binds. No unauthenticated remote endpoint or public tunnel guidance.
-- Read-only access is an explicit grant to selected documents/data, not permission to read all open tabs or arbitrary paths. Separate source editing and trusted execution; do not silently elevate. Enable execution only for a trusted local client with a clear warning: RustPython uses host_env and is NOT sandboxed, generated Python can execute with the user's OS privileges. Read-only mode must never execute code. Do not describe workspace path guards as a Python sandbox.
+- Read-only access is an explicit grant to selected documents/data, not permission to read all open tabs or arbitrary paths. Separate source editing and trusted execution; do not silently elevate. MCP execution of AI-provided source is blocked until the shared sandbox is qualified (brainboxemb/lib.rs.cad.forge.runtime#8). A trusted client grant is still required, but is not a substitute for source isolation. Existing native manual execution remains trusted-only and outside the MCP execution route. Read-only mode must never execute code. Do not describe workspace path guards as a Python sandbox.
 - Preserve no-clobber, path traversal/symlink guards, strict schema validation, bounded requests/results and single execution lifecycle. Recheck permissions and expected tab/revision at dispatch, not just discovery. Keep credentials, raw source and sensitive paths out of operational logs by default. Stop/revoke denies queued future dispatch; do not claim cancellation of already running CAD unless actually supported.
 
 ## Legacy comparison and migration
 
 Reference: brainboxemb/tool.cad.mcp.forge (README: FastMCP 2.14.7, Forge/SCPF 0.29.0, SolidCraft 0.50.0). Its local workflow includes workspace list/read/write, compile/replay, analyze/evaluate/components/snapshot and modeling/solidcraft-control/solidcraft-to-forge skills. Port the authoring workflow, version-matched documentation and verification semantics to the desktop as needed, not old Python code or API signatures. Remote uses its own pinned new Forge and SolidCraft 0.53.0. Existing managed catalog workspaces, catalog owner scoping and conversion of arbitrary existing .sc models remain later parity items, not desktop MVP blockers. Keep the legacy repository intact pending an explicit migration decision.
+
+## Sandbox prerequisite (maintainer request)
+
+Qualify capability-isolated Python in the shared runtime before enabling MCP compile/run. Prefer the same RustPython/Forge frozen inventory compiled to WASM, with a restricted host engine and no ambient WASI filesystem, network, subprocess or environment capabilities. Keep CAD transport, credentials, staging and publication outside the guest; use strict typed and budgeted host calls. No fallback to unrestricted native. See [runtime issue #8](https://github.com/brainboxemb/lib.rs.cad.forge.runtime/issues/8). This does not block read-only MCP protocol preparation. Existing manual trusted Native preview remains unchanged until a qualified replacement is available. The final MCP acceptance must include sandbox negative tests and independent geometry parity.
 
 ## Qualification slices
 
