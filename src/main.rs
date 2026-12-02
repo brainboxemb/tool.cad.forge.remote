@@ -476,14 +476,14 @@ impl eframe::App for Editor {
 }
 
 fn apply_theme(ctx: &egui::Context, dark: bool) {
-    let mut visuals = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-    visuals.selection.bg_fill = if dark {
-        egui::Color32::from_rgb(44,83,115)
-    } else {
-        egui::Color32::from_rgb(166,208,239)
-    };
-    ctx.set_visuals(visuals);
-    ctx.style_mut(|style| {
+    let mut dark_visuals = egui::Visuals::dark();
+    dark_visuals.selection.bg_fill = egui::Color32::from_rgb(44,83,115);
+    let mut light_visuals = egui::Visuals::light();
+    light_visuals.selection.bg_fill = egui::Color32::from_rgb(166,208,239);
+    ctx.set_visuals_of(egui::Theme::Dark,dark_visuals);
+    ctx.set_visuals_of(egui::Theme::Light,light_visuals);
+    ctx.set_theme(if dark {egui::Theme::Dark} else {egui::Theme::Light});
+    ctx.all_styles_mut(|style| {
         style.spacing.item_spacing = egui::vec2(8.0,5.0);
         style.spacing.button_padding = egui::vec2(9.0,4.0);
     });
