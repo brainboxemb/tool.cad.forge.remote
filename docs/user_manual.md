@@ -66,3 +66,9 @@ Communication toont per afgeronde Connect of Run de MCP-methodes, status en duur
 Bij een verbindingsprobleem op Windows kun je in PowerShell `Test-NetConnection 127.0.0.1 -Port 27878` uitvoeren (pas de poort zo nodig aan). `TcpTestSucceeded: True` bewijst alleen dat er iets luistert; Connect controleert ook het MCP-protocol en authenticatie. Deel nooit de inhoud van een tokenbestand. Connected betekent de laatst geverifieerde verbinding, geen permanent open socket; elke Run controleert de actieve ontwerpidentiteit opnieuw.
 
 Open ondersteunt meerdere geselecteerde Python-bestanden. Sneltoetsen: Ctrl+N, Ctrl+O, Ctrl+S en Ctrl+Shift+S. De versie staat ook in manifest.json; de buildrevisie onderscheidt previews met dezelfde packageversie.
+
+Diagnostics is een echt onderpaneel met Run output, Communication en Parameters. Gebruik de zichtbare bovenrand om de hoogte aan te passen of Collapse/Expand om de inhoud tijdelijk te verbergen. De statusbalk blijft zichtbaar. De native titelbalk is de enige applicatietitel; de toolbar is voor werkruimtecommando's.
+
+De menubalk bevat File, Edit, View, Tools en Help. Edit gebruikt het echte systeemclipboard voor de broneditor. De Run-knop is de primaire actie; de verbindings- en versiestatus staan in een aparte statusbalk.
+
+De lichte en donkere kleurstelling sluiten aan op de standaardthema's van SolidCraft 0.53. De eigen applicatietitel en native Windows-titelbalk blijven behouden. Wissel met Light/Dark in de menubalk.

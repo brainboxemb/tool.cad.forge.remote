@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from .ci_support import prepare_runner, runner_plan, write_outputs
+from .ci_support import dispatch_profile, prepare_runner, runner_plan, write_outputs
 from .plan import load_config, resolve, select
 from .runner import Build
 
@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[4]
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", default=os.environ.get("BUILD_PROFILE", ""))
+    parser.add_argument("--target", default=os.environ.get("BUILD_TARGET", ""))
     parser.add_argument("--action", action="append")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--prepare-runner", action="store_true")
@@ -22,7 +23,7 @@ def main() -> int:
     if args.action and (args.github_output or args.prepare_runner):
         parser.error("CI uses a configured profile, not an action override")
     config = load_config(ROOT / "build.yml")
-    profile = select(config, args.profile)
+    profile = select(config, dispatch_profile(config, args.profile, args.target))
     spec = config["profiles"][profile]
     actions = resolve(config["actions"], args.action or spec["actions"])
     runtime = "runtime" in actions
@@ -30,7 +31,7 @@ def main() -> int:
     lane = ("full" if runtime else "ui") if desktop else ("runtime" if runtime else "core")
     runners = {"windows": "windows-latest", "macos": "macos-latest"}
     base = {"profile": profile, "actions": actions, "platforms": spec["platforms"],
-            "matrix": [] if args.action else [runners[p] for p in spec["platforms"][1:]],
+            "matrix": [] if args.action or args.target else [runners[p] for p in spec["platforms"][1:]],
             "secondary_profile": spec.get("secondary_profile", ""), "cache_lane": lane}
     plan = runner_plan(ROOT, config, base)
     print(json.dumps(plan, indent=2), flush=True)

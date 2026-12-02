@@ -2,13 +2,13 @@
 
 - Develop on Linux first, in approved batches of related changes. main and dev are permanent lanes; short-lived work branches target dev by squash. Qualify before release.
 - Read docs/plan.md, docs/handoff.md and the applicable change. Keep evidence current; do not claim unrun tests passed.
-- Gate order: build-plan tests -> headless Rust units -> deterministic MCP stub -> isolated UI or embedded runtime -> actual CLI geometry -> full desktop e2e. Stubs never prove geometry. No platform matrix before a successful Linux full gate. Native binaries must be built separately per OS using the same Cargo.lock and Forge inventory.
+- Gate order: build-plan tests -> headless Rust units -> deterministic MCP stub -> isolated UI or embedded runtime -> actual CLI geometry -> full desktop e2e. Stubs never prove geometry. Configured PR qualification retains Linux-first gating; explicit dispatch can run selected platforms independently. Full qualification still requires every applicable gate. Native binaries must be built separately per OS using the same Cargo.lock and Forge inventory.
 - Ordinary fast tests must not compile egui or RustPython, download Forge sources or SolidCraft, or open a GUI. No production stub paths that silently succeed. UI and RPC commands share real logic.
 - Retain per-action timings, reports, lockfile, logs and real screenshots (where supported). Cargo.lock is committed; use --locked. Update it only during an explicit dependency change. No merge or release on red qualification.
 - Independent branding; Plugin mode deferred. Trusted scripts only; no automatic execution on open. Do not weaken existing diagnostic or rollback checks.
 
 - Follow the Forge/CAD library pattern: root ci.yml is durable configuration (branches, roots, actions, profiles, runner prerequisites, cache and evidence). Root build.yml only selects the desired profile. Do not select by PR title. Workflow dispatch may explicitly override selection. Default build.yml is fast; Linux first and qualify other platforms only at meaningful checkpoints.
-- Keep .github/workflows/ci.yml and .github/actions/build/action.yml identical between Runtime and Remote. Generic workflow schedules Linux then optional secondary runners; action resolves/setup/cache/run/publish only. Project-specific implementation belongs under modules/ci/src/buildctl, not inline shell. Run python modules/ci/run.py --dry-run or --profile fast. Keep public functions first, private helpers below.
+- Keep .github/workflows/ci.yml and .github/actions/build/action.yml identical between Runtime and Remote. Generic workflow supports configured Linux-first CI and independent explicitly selected runners; action resolves/setup/cache/run/publish only. Project-specific implementation belongs under modules/ci/src/buildctl, not inline shell. Run python modules/ci/run.py --dry-run or --profile fast. Keep public functions first, private helpers below.
 
 ## Autonomous continuation
 

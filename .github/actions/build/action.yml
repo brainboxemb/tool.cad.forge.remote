@@ -4,6 +4,9 @@ inputs:
   profile:
     description: Optional profile override
     default: ""
+  target:
+    description: Optional explicit runner label; select its compatible profile
+    default: ""
 outputs:
   matrix:
     description: Secondary runners selected by the build plan
@@ -24,6 +27,7 @@ runs:
       shell: bash
       env:
         BUILD_PROFILE: ${{ inputs.profile }}
+        BUILD_TARGET: ${{ inputs.target }}
       run: python modules/ci/run.py --dry-run --github-output "$GITHUB_OUTPUT"
     - if: steps.plan.outputs.rust_enabled == 'true'
       name: Isolate selected Rust toolchain
