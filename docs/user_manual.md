@@ -70,3 +70,5 @@ Open ondersteunt meerdere geselecteerde Python-bestanden. Sneltoetsen: Ctrl+N, C
 Diagnostics is een echt onderpaneel met Run output, Communication en Parameters. Gebruik de zichtbare bovenrand om de hoogte aan te passen of Collapse/Expand om de inhoud tijdelijk te verbergen. De statusbalk blijft zichtbaar. De native titelbalk is de enige applicatietitel; de toolbar is voor werkruimtecommando's.
 
 De menubalk bevat File, Edit, View, Tools en Help. Edit gebruikt het echte systeemclipboard voor de broneditor. De Run-knop is de primaire actie; de verbindings- en versiestatus staan in een aparte statusbalk.
+
+De lichte en donkere kleurstelling sluiten aan op de standaardthema's van SolidCraft 0.53. De eigen applicatietitel en native Windows-titelbalk blijven behouden. Wissel met Light/Dark in de menubalk.

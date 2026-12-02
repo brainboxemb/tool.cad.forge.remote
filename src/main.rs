@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod capture;
+mod theme;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REVISION: &str = match option_env!("FORGE_REMOTE_BUILD_REVISION") { Some(value) => value, None => "local build" };
@@ -176,7 +177,7 @@ impl Editor {
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
             Command::Theme => {
                 self.dark = params["dark"].as_bool().ok_or("Missing theme")?;
-                apply_theme(ctx,self.dark);
+                theme::apply(ctx,self.dark);
                 Ok(json!({"dark":self.dark}))
             }
         }
@@ -198,8 +199,9 @@ impl Editor {
         let enabled = self.enabled(command);
         let mut button = egui::Button::new(label);
         if command == Command::Build && enabled {
-            button = egui::Button::new(egui::RichText::new(label).strong().color(egui::Color32::WHITE))
-                .fill(egui::Color32::from_rgb(35,104,151));
+            let (fill, ink) = theme::run_colors(self.dark);
+            button = egui::Button::new(egui::RichText::new(label).strong().color(ink))
+                .fill(fill);
         }
         let response = ui.push_id(command.id(), |ui| ui.add_enabled(enabled, button)).inner;
         self.record_control(command, &response);
@@ -410,7 +412,7 @@ impl eframe::App for Editor {
                 let (color,label) = if busy {
                     (ui.visuals().warn_fg_color, "Working")
                 } else if self.execution.connected() {
-                    (egui::Color32::from_rgb(63,153,100), "Connected")
+                    (theme::connected_color(self.dark), "Connected")
                 } else { (ui.visuals().weak_text_color(), "Disconnected") };
                 ui.colored_label(color, "●");
                 ui.label(label);
@@ -549,20 +551,6 @@ impl eframe::App for Editor {
     }
 }
 
-fn apply_theme(ctx: &egui::Context, dark: bool) {
-    let mut dark_visuals = egui::Visuals::dark();
-    dark_visuals.selection.bg_fill = egui::Color32::from_rgb(44,83,115);
-    let mut light_visuals = egui::Visuals::light();
-    light_visuals.selection.bg_fill = egui::Color32::from_rgb(166,208,239);
-    ctx.set_visuals_of(egui::Theme::Dark,dark_visuals);
-    ctx.set_visuals_of(egui::Theme::Light,light_visuals);
-    ctx.set_theme(if dark {egui::Theme::Dark} else {egui::Theme::Light});
-    ctx.all_styles_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(8.0,5.0);
-        style.spacing.button_padding = egui::vec2(9.0,4.0);
-    });
-}
-
 fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("Forge CAD Remote {VERSION} · {REVISION}");
@@ -577,7 +565,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native("Forge CAD Remote", options, Box::new(|cc| {
-        apply_theme(&cc.egui_ctx,true);
+        theme::apply(&cc.egui_ctx,true);
         let mut editor = Editor::default();
         let cli = std::env::var("FORGE_REMOTE_CLI").unwrap_or_else(|_| editor.execution.cli().to_owned());
         let port = std::env::var("FORGE_REMOTE_CAD_PORT").ok().and_then(|p| p.parse::<u16>().ok()).filter(|p| *p != 0).unwrap_or(editor.execution.port());
