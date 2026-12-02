@@ -5,6 +5,9 @@ on:
     branches: [dev, main]
 permissions:
   contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   native:
     strategy:
@@ -24,13 +27,17 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/prepare_forge.py
-      - run: cargo test
-      - run: cargo clippy --all-targets
-      - run: cargo build --release
+      - run: python scripts/prepare_cargo.py
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: native-editor-v1
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets
+      - run: cargo build --locked
       - if: runner.os == 'Linux'
         run: |
           python tests/solidcraft_host.py
-          xvfb-run -a python tests/native_control.py target/release/forge-cad-remote --solidcraft .host > native-control.json
+          xvfb-run -a python tests/native_control.py target/debug/forge-cad-remote --solidcraft .host > native-control.json
       - if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
@@ -41,8 +48,8 @@ jobs:
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
-          name: forge-cad-remote-${{ matrix.os }}
+          name: forge-cad-remote-dev-${{ matrix.os }}
           path: |
-            target/release/forge-cad-remote
-            target/release/forge-cad-remote.exe
+            target/debug/forge-cad-remote
+            target/debug/forge-cad-remote.exe
           if-no-files-found: error
