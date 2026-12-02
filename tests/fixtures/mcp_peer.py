@@ -16,12 +16,20 @@ for line in sys.stdin:
     elif method == "tools/list":
         names = (["execute", "open", "documents"] if scenario.startswith("native-")
                  else ["forge-preview.status", "forge-preview.build-source"])
+        if scenario.startswith("native-") and scenario != "native-no-version":
+            names.append("version")
         if scenario == "missing-tool":
             names.pop()
         result = {"tools": [{"name": name} for name in names]}
     elif method == "tools/call":
         args = message["params"]
-        if args["name"] == "execute":
+        if args["name"] == "version":
+            assert args["arguments"] == {}
+            result = {"structuredContent": {"result": {
+                "version": None if scenario == "native-bad-version" else "0.53.0-fixture",
+                "commit":"fixture-commit",
+                "mode":"headless" if scenario == "native-headless-version" else "app"}}}
+        elif args["name"] == "execute":
             command = args["arguments"]["command"]
             if command == "document.revision":
                 payload = {"document_id": "stub-native",

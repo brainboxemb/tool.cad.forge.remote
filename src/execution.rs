@@ -99,12 +99,14 @@ impl Execution {
         self.token = None;
         Ok(())
     }
+    pub fn host_build(&self) -> Option<&mcp::HostBuild> { self.token.as_ref()?.host_build.as_ref() }
     pub fn connection_status(&self) -> Value {
         json!({
             "mode": self.mode.name(),
             "port": self.port,
             "state": if self.busy() {"busy"} else if self.connected() {"connected"} else {"disconnected"},
-            "document":self.token.as_ref().map(|t| json!({"document_id":t.document_id,"revision":t.revision}))
+            "document":self.token.as_ref().map(|t| json!({"document_id":t.document_id,"revision":t.revision})),
+            "host_build":self.host_build().map(mcp::HostBuild::as_json)
         })
     }
     pub fn build_status(&self) -> Value {
@@ -193,7 +195,8 @@ mod tests {
             assert_eq!(mode, self.mode);
             assert_eq!(cli, "fake-cli");
             assert_eq!(port, 1234);
-            Ok(mcp::Token {document_id:"doc".into(), revision:"revision".into()})
+            Ok(mcp::Token {document_id:"doc".into(), revision:"revision".into(),
+                host_build: (mode == Mode::Native).then(||mcp::HostBuild {version:"fixture".into(),commit:None})})
         }
         fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<Value, String> {
             assert_eq!(mode, self.mode);
@@ -260,10 +263,11 @@ mod tests {
         state.complete(work.run(&stub)).unwrap();
         state.begin_build("Box(1,2,3)").unwrap();
         state.complete(Reply::Built(Ok(json!({
-            "connection": {"document_id":"new-tab","revision":8}
+            "connection": {"document_id":"new-tab","revision":8,"host_build":{"mode":"app","version":"refreshed"}}
         })))).unwrap();
         assert!(state.connected());
         assert_eq!(state.connection_status()["document"]["document_id"], "new-tab");
+        assert_eq!(state.connection_status()["host_build"]["version"], "refreshed");
         let work = state.begin_build("Box(1,2,3)").unwrap();
         assert!(matches!(work, Work::Build { token, .. } if token.document_id == "new-tab" && token.revision == "8"));
     }
@@ -284,5 +288,6 @@ mod tests {
         state.set_mode(Mode::Plugin).unwrap();
         assert!(!state.connected());
         assert_eq!(state.connection_status()["mode"], "plugin");
+        assert!(state.connection_status()["host_build"].is_null());
     }
 }
