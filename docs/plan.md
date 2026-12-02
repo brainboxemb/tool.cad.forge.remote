@@ -12,3 +12,5 @@ Native-first Forge CAD Remote; Plugin mode deferred.
 | 0001F | qualify | Linux full green first; Windows/macOS binary compile and native geometry; real GUI on those OS remains separate. |
 
 0001A passed with committed Cargo.lock (run 46890867653, 5 controller tests, 9 core units, 2 stdio integration tests). 0001B passed (run 46891477319, 2 additional desktop units and the real Linux window scenario with keyboard/pointer, file round-trip, screenshots and explicit MCP stub build). Current focus: 0001C isolated native interpreter. No real geometry or cross-platform claim yet.
+
+Native shared runtime is qualified independently at 6f92d9a707adcdb7b1d636072eadffe4e82152fb (run 46908688816). Step0001C now migrates the Remote to that exact shared crate and checks its adapter; dependency-refresh is a one-time explicit build before locked tests. Then native geometry (0001D), full Linux (0001E) and Windows-only preview (0001F) with packaged executable, examples, guide and evidence. macOS and WASM remain separate later gates.
