@@ -73,7 +73,7 @@ impl Session {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Cannot start SolidCraft CLI: {e}"))?;
+            .map_err(|e| format!("Cannot start SolidCraft CLI {cli:?}: {e}"))?;
         let input = child.stdin.take().ok_or("Missing CLI stdin")?;
         let stdout = child.stdout.take().ok_or("Missing CLI stdout")?;
         let mut stderr_pipe = child.stderr.take().ok_or("Missing CLI stderr")?;
@@ -131,6 +131,7 @@ impl Session {
         result.map_err(|error| {
             // When the child terminated, give the stderr drain a brief chance to finish.
             let _ = self.stderr_done.recv_timeout(Duration::from_millis(100));
+            let error = communication::redact_stderr(&error);
             let detail = self.stderr.lock().map(|bytes| communication::redact_stderr(&String::from_utf8_lossy(&bytes))).unwrap_or_default();
             if detail.trim().is_empty() {
                 format!("{}: {error}", operation.trim())

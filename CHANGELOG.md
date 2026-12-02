@@ -8,6 +8,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Communication panel with bounded MCP method, direction, result and timing metadata, including isolated native staging, and Copy communication.
 - Read-only user parameter snapshot from the generated SolidCraft design (name, expression, value, unit).
 - Copy output action and selectable output text.
+- Local Browse action for the SolidCraft CLI executable.
 
 ### Changed
 - Rename visible Build action to Run; retain existing control API IDs.
@@ -15,7 +16,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 
 ### Fixed
 - Default SolidCraft control port is 27878.
-- Capture bounded, redacted CLI stderr when transport fails instead of discarding it.
+- Show the actual endpoint and configured executable on relevant connection failures; capture bounded, redacted CLI stderr instead of discarding it.
 - Clear stale parameter snapshots when the source or connection configuration changes.
 
 Related: [#3](https://github.com/brainboxemb/tool.cad.forge.remote/issues/3). Automated qualification and manual Windows retest pending.

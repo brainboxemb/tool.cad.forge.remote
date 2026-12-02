@@ -32,10 +32,11 @@ def main():
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             cad_port = sock.getsockname()[1]
-        cad_token = secrets.token_hex(32)
+        # Exercise the normal desktop token-file discovery path, not an injected token.
+        env.pop("SOLIDCRAFT_CONTROL_TOKEN", None)
+        control_dir = Path(workspace.name) / "control"
         env.update(FORGE_REMOTE_CLI=str(cli), FORGE_REMOTE_CAD_PORT=str(cad_port),
-                   SOLIDCRAFT_CONTROL_TOKEN=cad_token,
-                   SOLIDCRAFT_CONTROL_DIR=str(Path(workspace.name) / 'control'),
+                   SOLIDCRAFT_CONTROL_DIR=str(control_dir),
                    XDG_CONFIG_HOME=str(Path(workspace.name) / "config"),
                    XDG_DATA_HOME=str(Path(workspace.name) / "data"),
                    XDG_CACHE_HOME=str(Path(workspace.name) / "cache"))
@@ -210,6 +211,14 @@ def main():
             evidence.update({"keyboard_source":typed, "stub_build":built,
                              "stub_screenshot":screenshot("native-stub-build.png")})
         if native_host:
+            # Prove a real missing listener fails explicitly, with a copyable diagnostic.
+            rpc("connection.connect")
+            disconnected = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
+            assert disconnected["state"] == "disconnected", disconnected
+            assert not {c["id"]: c for c in rpc("app.commands")}["build.start"]["enabled"]
+            click_control("ui.copy_output")
+            connect_error = wait_for(clipboard_text, lambda v: f"127.0.0.1:{cad_port}" in v, 10)
+            assert "failed" in connect_error.lower(), connect_error
             # Start the second GPU application only after proving editor rendering.
             # Keep its actual startup diagnostics in the CI evidence.
             with Path("build/logs/solidcraft-desktop.log").open("w", encoding="utf-8") as host_log:
@@ -229,6 +238,9 @@ def main():
                 if host.poll() is not None:
                     raise RuntimeError("SolidCraft desktop exited before control startup")
                 try:
+                    cad_token = (control_dir / f"{cad_port}.token").read_text(encoding="utf-8").strip()
+                    if not cad_token:
+                        raise ValueError("Control token file is not ready")
                     initial = cad("document.revision")
                     break
                 except (OSError, ValueError, AssertionError):
@@ -274,8 +286,8 @@ def main():
             copied_trace = wait_for(clipboard_text, lambda v: "solid.box" in v and "parameters.list" in v, 10)
             assert cad_token not in copied_trace
             # No manual reconnect or automatic execution on opening another Python model.
-            (source_workspace / "parameter.py").write_text(
-                "from forge import Box\nwidth_mm=30\nmodel=Box(width_mm,10,5)\n", encoding="utf-8")
+            fixture = Path(__file__).parent / "fixtures" / "models" / "parameter_box.py"
+            (source_workspace / "parameter.py").write_bytes(fixture.read_bytes())
             rpc("editor.save_as", {"path":"first-run.py"})
             revision = rpc("editor.open", {"path":"parameter.py"})["revision"]
             assert rpc("connection.status")["state"] == "connected"
@@ -286,7 +298,12 @@ def main():
             assert second["job_id"] == 2
             assert rpc("connection.status")["state"] == "connected"
             rows = rpc("ui.state")["parameters"]
-            assert any(row["name"] == "width_mm" and row["display_value"] == 30 for row in rows), rows
+            assert any(row["name"] == "width_mm" and row["display_value"] == 60 for row in rows), rows
+            independent_parameters = cad("engine.execute", {"command":"parameters.list","params":{"filter":"user"}})
+            assert independent_parameters["parameters"] == rows
+            second_measure = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert second_measure["body_count"] == 1
+            assert abs(second_measure["bodies"][0]["volume_mm3"] - 30780) < .001
             click_control("ui.parameters_tab")
             wait_for(lambda: rpc("ui.state"), lambda v: v["output_tab"] == "parameters", 10)
             parameter_screenshot = screenshot("native-parameters.png")
@@ -305,6 +322,8 @@ def main():
             evidence.update({"native_build": built, "desktop_measure": measured, "original_measure": preserved,
                              "open_tabs": tabs, "second_run": second, "parameter_snapshot": rows, "invalid_build": failed,
                              "copied_trace": copied_trace, "parameter_screenshot": parameter_screenshot,
+                             "second_measure": second_measure, "connection_failure": connect_error,
+                             "authentication": "host-generated token file",
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")

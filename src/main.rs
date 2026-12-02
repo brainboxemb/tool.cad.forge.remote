@@ -108,6 +108,7 @@ impl Editor {
                 let work = self.execution.begin_connect()?;
                 self.output = "Connecting…".into();
                 self.trace.clear();
+                self.parameters = None;
                 self.output_tab = OutputTab::Output;
                 self.start(work, ctx);
                 Ok(json!({"state":"connecting"}))
@@ -253,16 +254,39 @@ impl eframe::App for Editor {
             });
             ui.separator();
             ui.horizontal(|ui| {
-                self.command_button(ui, Command::Open, &ctx);
-                self.command_button(ui, Command::SaveAs, &ctx);
-                ui.separator();
-                ui.label("CLI");
+                ui.label("SolidCraft CLI");
                 let mut cli = self.execution.cli().to_owned();
                 let mut port = self.execution.port();
-                let cli_changed = ui.add_enabled(self.enabled(Command::Configure), egui::TextEdit::singleline(&mut cli).desired_width(180.0)).changed();
+                let mut cli_changed = ui.add_enabled(self.enabled(Command::Configure),
+                    egui::TextEdit::singleline(&mut cli).desired_width(240.0)).changed();
+                let browse = ui.add_enabled(self.enabled(Command::Configure), egui::Button::new("Browse…"))
+                    .on_hover_text("Select the matching SolidCraft CLI executable");
+                if browse.clicked() {
+                    let dialog = rfd::FileDialog::new();
+                    #[cfg(windows)]
+                    let dialog = dialog.add_filter("Executable", &["exe"]);
+                    if let Some(path) = dialog.pick_file() {
+                        if let Some(name) = path.to_str() {
+                            cli = name.to_owned();
+                            cli_changed = true;
+                        } else {
+                            self.output = "Non-UTF-8 CLI path is unsupported.".into();
+                        }
+                    }
+                }
                 ui.label("Port");
                 let port_changed = ui.add_enabled(self.enabled(Command::Configure), egui::DragValue::new(&mut port).range(1..=65535)).changed();
                 if cli_changed || port_changed { self.ui_command(Command::Configure, json!({"cli":cli,"port":port}), &ctx); }
+                self.command_button(ui, Command::Connect, &ctx);
+                if busy { ui.spinner(); }
+                else if self.execution.connected() {
+                    ui.label("Connected").on_hover_text("Last verified desktop. Run rechecks its document and revision.");
+                } else { ui.label("Disconnected"); }
+            });
+            ui.horizontal(|ui| {
+                self.command_button(ui, Command::Open, &ctx);
+                self.command_button(ui, Command::SaveAs, &ctx);
+                ui.separator();
                 ui.label("Execution");
                 let mut mode = self.execution.mode() == Mode::Native;
                 let response = ui.add_enabled_ui(self.enabled(Command::Mode), |ui| {
@@ -275,11 +299,7 @@ impl eframe::App for Editor {
                 if mode != (self.execution.mode() == Mode::Native) {
                     self.ui_command(Command::Mode, json!({"mode":if mode {"native"} else {"plugin"}}), &ctx);
                 }
-                self.command_button(ui, Command::Connect, &ctx);
                 self.command_button(ui, Command::Build, &ctx);
-                if busy { ui.spinner(); }
-                else if self.execution.connected() { ui.label("Connected"); }
-                else { ui.label("Disconnected"); }
             });
         });
         egui::Panel::bottom("output").resizable(true).default_size(130.0).show(root, |ui| {

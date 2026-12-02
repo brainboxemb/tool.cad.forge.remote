@@ -138,7 +138,7 @@ impl Execution {
                         self.token = Some(token);
                         Ok(message)
                     }
-                    Err(error) => Err(format!("{error}\nReconnect before retrying.")),
+                    Err(error) => Err(format!("Connection to 127.0.0.1:{} failed.\n{error}\nCheck the SolidCraft control setting, port and CLI path, then reconnect.", self.port)),
                 }
             }
             (Some(Pending::Build), Reply::Built(result)) => {
@@ -238,6 +238,17 @@ mod tests {
             assert!(!state.connected());
             assert!(state.begin_build("Box(1,2,3)").is_err());
         }
+    }
+
+    #[test]
+    fn connection_failure_names_actual_endpoint() {
+        let mut state = Execution::default();
+        state.configure("missing-cli".into(), 27879).unwrap();
+        state.begin_connect().unwrap();
+        let error = state.complete(Reply::Connected(Err("CLI not found".into()))).unwrap_err();
+        assert!(error.contains("127.0.0.1:27879"));
+        assert!(error.contains("CLI not found"));
+        assert!(!state.connected());
     }
 
     #[test]
