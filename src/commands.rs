@@ -3,13 +3,13 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    Info, Commands, Source, SetSource, Open, SaveAs, Connect, Connection, Build, BuildStatus, Theme, Configure, UiState, Mode,
+    Info, Commands, Source, SetSource, Open, SaveAs, Connect, Connection, Build, BuildStatus, Theme, Configure, UiState, Mode, Screenshot, ScreenshotStatus,
 }
 
 impl Command {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Info, Self::Commands, Self::Source, Self::SetSource, Self::Open, Self::SaveAs,
-        Self::Connect, Self::Connection, Self::Build, Self::BuildStatus, Self::Theme, Self::Configure, Self::UiState, Self::Mode,
+        Self::Connect, Self::Connection, Self::Build, Self::BuildStatus, Self::Theme, Self::Configure, Self::UiState, Self::Mode, Self::Screenshot, Self::ScreenshotStatus,
     ];
 
     pub fn id(self) -> &'static str {
@@ -28,6 +28,8 @@ impl Command {
             Self::Configure => "connection.configure",
             Self::UiState => "ui.state",
             Self::Mode => "execution.set_mode",
+            Self::Screenshot => "ui.screenshot",
+            Self::ScreenshotStatus => "ui.screenshot_status",
         }
     }
 
@@ -46,9 +48,9 @@ impl Command {
         Self::ALL.into_iter().find(|c| c.id() == id)
     }
 
-    // File dialogs and paths are local-only until a bounded workspace grant is implemented.
+    // Executable configuration is local-only; remote file commands also require a workspace grant.
     pub fn remote(self) -> bool {
-        !matches!(self, Self::Open | Self::SaveAs | Self::Configure)
+        !matches!(self, Self::Configure)
     }
 
     pub fn schema(self) -> Value {
@@ -58,6 +60,8 @@ impl Command {
                 "expected_revision":{"type":"integer","minimum":0},
                 "replace_dirty":{"type":"boolean"}
             }), json!(["source","expected_revision","replace_dirty"])),
+            Self::Open | Self::SaveAs => (json!({"path":{"type":"string"}}), json!(["path"])),
+            Self::ScreenshotStatus => (json!({"capture_id":{"type":"integer","minimum":1}}), json!(["capture_id"])),
             Self::Theme => (json!({"dark":{"type":"boolean"}}), json!(["dark"])),
             Self::Mode => (json!({"mode":{"type":"string","enum":["native","plugin"]}}), json!(["mode"])),
             Self::Configure => (json!({"cli":{"type":"string"},"port":{"type":"integer","minimum":1,"maximum":65535}}), json!(["cli","port"])),
@@ -102,6 +106,8 @@ mod tests {
         assert!(Command::Build.validate(&json!({"source":"bad"})).is_err());
         assert!(Command::SetSource.validate(&json!({"source":"x","expected_revision":0,"replace_dirty":true})).is_ok());
         assert!(Command::SetSource.validate(&json!({"source":"x","expected_revision":-1,"replace_dirty":true})).is_err());
-        assert!(!Command::Open.remote());
+        assert!(!Command::Configure.remote());
+        assert!(Command::Open.remote());
+        assert!(Command::Open.validate(&json!({})).is_err());
     }
 }
