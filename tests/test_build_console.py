@@ -7,7 +7,7 @@ from buildctl.console import echo
 class ConsoleTests(unittest.TestCase):
     def test_cp1252_does_not_hide_diagnostics(self):
         raw = io.BytesIO()
-        out = io.TextIOWrapper(raw, encoding="cp1252")
+        out = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
         echo("failure: α �\n", out)
         self.assertEqual(raw.getvalue().decode("cp1252"), "failure: \\u03b1 \\ufffd\n")
         echo("next line\n", out)
@@ -15,7 +15,7 @@ class ConsoleTests(unittest.TestCase):
 
     def test_utf8_is_preserved(self):
         raw = io.BytesIO()
-        out = io.TextIOWrapper(raw, encoding="utf-8")
+        out = io.TextIOWrapper(raw, encoding="utf-8", newline="\n")
         echo("failure: α �\n", out)
         self.assertEqual(raw.getvalue().decode("utf-8"), "failure: α �\n")
 
