@@ -19,7 +19,7 @@ pub fn record(message: &str) {
             if lines.len() == LIMIT {
                 lines.pop_front();
             }
-            lines.push_back(message.chars().take(LINE_LIMIT).collect());
+            lines.push_back(redact_stderr(message).chars().take(LINE_LIMIT).collect());
         }
     });
 }

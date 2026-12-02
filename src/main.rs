@@ -138,7 +138,8 @@ impl Editor {
                 Ok(json!({"port":port}))
             }
             Command::UiState => Ok(json!({"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
-                "communication":self.trace,"parameters":self.parameters})),
+                "communication":self.trace,"parameters":self.parameters,
+                "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
             Command::Theme => {
@@ -283,15 +284,22 @@ impl eframe::App for Editor {
         });
         egui::Panel::bottom("output").resizable(true).default_size(130.0).show(root, |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.output_tab, OutputTab::Output, "Run output");
-                ui.selectable_value(&mut self.output_tab, OutputTab::Communication, "Communication");
-                ui.selectable_value(&mut self.output_tab, OutputTab::Parameters, "Parameters");
+                for (tab, label, id) in [
+                    (OutputTab::Output, "Run output", "ui.output_tab"),
+                    (OutputTab::Communication, "Communication", "ui.communication_tab"),
+                    (OutputTab::Parameters, "Parameters", "ui.parameters_tab"),
+                ] {
+                    let response = ui.selectable_value(&mut self.output_tab, tab, label);
+                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                        "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                            "width":response.rect.width(),"height":response.rect.height()}}));
+                }
                 if self.output_tab != OutputTab::Parameters {
-                    let (label, text) = if self.output_tab == OutputTab::Output {
-                        ("Copy output", &self.output)
-                    } else { ("Copy communication", &self.trace) };
+                    let (label, id, text) = if self.output_tab == OutputTab::Output {
+                        ("Copy output", "ui.copy_output", &self.output)
+                    } else { ("Copy communication", "ui.copy_communication", &self.trace) };
                     let response = ui.button(label);
-                    self.ui_controls.push(json!({"command":"ui.copy_output","enabled":response.enabled(),
+                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
                         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                             "width":response.rect.width(),"height":response.rect.height()}}));
                     if response.clicked() { ctx.copy_text(text.clone()); }

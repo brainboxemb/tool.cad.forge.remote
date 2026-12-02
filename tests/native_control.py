@@ -163,8 +163,13 @@ def main():
                             str(int(rect["x"] + rect["width"] / 2)),
                             str(int(rect["y"] + rect["height"] / 2)), "click", "1"], check=True)
         click_control("ui.copy_output")
-        clipboard = subprocess.check_output(["xclip", "-selection", "clipboard", "-o"], text=True, timeout=10)
-        assert "Opened local source" in clipboard, clipboard
+        def clipboard_text():
+            try:
+                return subprocess.check_output(["xclip", "-selection", "clipboard", "-o"],
+                                               text=True, timeout=3, stderr=subprocess.DEVNULL)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                return ""
+        clipboard = wait_for(clipboard_text, lambda v: "Opened local source" in v, 10)
         evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state,
                     "clipboard": clipboard,
                     "editor_screenshot": screenshot("native-editor.png")}
@@ -263,11 +268,11 @@ def main():
             tabs = cad("engine.execute", {"command":"document.list", "params":{}})
             ids = {doc["document_id"] for doc in tabs["documents"]}
             assert {initial["document_id"], after["document_id"]} <= ids, tabs
-            cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})
-            preserved = cad("engine.execute", {"command":"inspect.measure","params":{}})
-            assert preserved["body_count"] == 1 and abs(preserved["bodies"][0]["volume_mm3"] - 504) < .001
-            cad("engine.execute", {"command":"document.activate","params":{"document_id":after["document_id"]}})
-            after = cad("document.revision")
+            click_control("ui.communication_tab")
+            wait_for(lambda: rpc("ui.state"), lambda v: v["output_tab"] == "communication", 10)
+            click_control("ui.copy_communication")
+            copied_trace = wait_for(clipboard_text, lambda v: "solid.box" in v and "parameters.list" in v, 10)
+            assert cad_token not in copied_trace
             # No manual reconnect or automatic execution on opening another Python model.
             (source_workspace / "parameter.py").write_text(
                 "from forge import Box\nwidth_mm=30\nmodel=Box(width_mm,10,5)\n", encoding="utf-8")
@@ -282,6 +287,9 @@ def main():
             assert rpc("connection.status")["state"] == "connected"
             rows = rpc("ui.state")["parameters"]
             assert any(row["name"] == "width_mm" and row["display_value"] == 30 for row in rows), rows
+            click_control("ui.parameters_tab")
+            wait_for(lambda: rpc("ui.state"), lambda v: v["output_tab"] == "parameters", 10)
+            parameter_screenshot = screenshot("native-parameters.png")
             after = cad("document.revision")
             rpc("editor.set_source", {"source": "from forge import Box\nmodel = Box(0,10,5)\n",
                                       "expected_revision": revision, "replace_dirty": True})
@@ -290,8 +298,13 @@ def main():
             failed = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert failed["state"] == "unknown_or_failed", failed
             assert cad("document.revision") == after, "Invalid source changed the desktop design"
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})
+            preserved = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert preserved["body_count"] == 1 and abs(preserved["bodies"][0]["volume_mm3"] - 504) < .001
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":after["document_id"]}})
             evidence.update({"native_build": built, "desktop_measure": measured, "original_measure": preserved,
                              "open_tabs": tabs, "second_run": second, "parameter_snapshot": rows, "invalid_build": failed,
+                             "copied_trace": copied_trace, "parameter_screenshot": parameter_screenshot,
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")

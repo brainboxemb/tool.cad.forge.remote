@@ -46,7 +46,7 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Val
     // a failed/retried build. Only retain a connection to a newly observed tab.
     let mut reply = json!({"mode":"native","design_path":path,"build":result,"desktop_open":opened});
     match desktop.native_token() {
-        Ok(current) if current.document_id != expected.document_id => {
+        Ok(current) if current.document_id != expected.document_id && published_tab(&mut desktop, &current, path) => {
             let parameters = desktop.native_call("parameters.list", json!({"filter":"user"}));
             match desktop.native_token() {
                 Ok(confirmed) if confirmed.document_id == current.document_id && confirmed.revision == current.revision => {
@@ -64,6 +64,19 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Val
         _ => reply["connection_warning"] = json!("Published design, but could not verify new active tab; reconnect."),
     }
     Ok(reply)
+}
+
+// Bind the refreshed token to the exact staged file, not just any other active tab.
+fn published_tab(session: &mut Session, token: &Token, path: &str) -> bool {
+    let Ok(list) = session.native_call("document.list", json!({})) else { return false; };
+    active_tab_matches(&list, token, path)
+}
+
+fn active_tab_matches(list: &Value, token: &Token, path: &str) -> bool {
+    list["active_document_id"] == token.document_id &&
+        list["documents"].as_array().is_some_and(|rows| rows.iter().any(|row|
+            row["document_id"] == token.document_id && row["active"] == true &&
+            row["path"].as_str().is_some_and(|reported| Path::new(reported) == Path::new(path))))
 }
 
 /// Resolve the existing directory itself, never a not-yet-created output file.
@@ -225,6 +238,18 @@ fn allowed_command(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn published_token_must_name_the_generated_file() {
+        let token = Token { document_id: "new".into(), revision: "7".into() };
+        let mut list = json!({"active_document_id":"new","documents":[
+            {"document_id":"new","active":true,"path":"stage/model.sc"}
+        ]});
+        assert!(active_tab_matches(&list, &token, "stage/model.sc"));
+        assert!(!active_tab_matches(&list, &token, "other/model.sc"));
+        list["active_document_id"] = json!("other");
+        assert!(!active_tab_matches(&list, &token, "stage/model.sc"));
+    }
 
     #[test]
     fn staging_workspace_resolves_existing_directory() {
