@@ -16,6 +16,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Display connection state and Reconnect; retain a verified native connection across successful runs and opening another Python model.
 
 ### Fixed
+- Launch the Windows desktop without a command prompt; suppress console windows for CLI/worker children (#7).
 - Default SolidCraft control port is 27878.
 - Enable eframe's real OS clipboard backend (previously simulated in-app only), so copying to and pasting from other applications can work.
 - Show the actual endpoint and configured executable on relevant connection failures; capture bounded, redacted CLI stderr instead of discarding it.

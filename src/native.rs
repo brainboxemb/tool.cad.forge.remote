@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -119,7 +119,7 @@ fn check_token(session: &mut Session, expected: &Token) -> Result<(), String> {
 
 fn run_child(cli: &str, source: &str, workspace: &Path) -> Result<Value, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut child = Command::new(executable)
+    let mut child = crate::process::quiet_command(executable)
         .arg("--native-worker")
         .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
