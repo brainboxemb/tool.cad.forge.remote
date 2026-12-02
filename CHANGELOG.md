@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Help > About, copyable immutable development build identity, --version-json and portable manifest provenance (#19).
 - Independent source tabs, multi-select Open, New/Save/Save As and keyboard shortcuts; version/revision in the title bar and version in manifest (#5).
 - External-to-editor system clipboard regression test (#5).
 - Communication panel with bounded MCP method, direction, result and timing metadata, including isolated native staging, and Copy communication.

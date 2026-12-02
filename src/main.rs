@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod capture;
+mod build_identity;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REVISION: &str = match option_env!("FORGE_REMOTE_BUILD_REVISION") { Some(value) => value, None => "local build" };
@@ -26,6 +27,7 @@ struct Editor {
     dock_height: f32,
     dock_preferred_height: f32,
     dark: bool,
+    about_open: bool,
     source_widget_id: Option<egui::Id>,
 
     control: Option<Receiver<control::Request>>,
@@ -52,6 +54,7 @@ impl Default for Editor {
             dock_height: 210.0,
             dock_preferred_height: 210.0,
             dark: true,
+            about_open: false,
             source_widget_id: None,
 
             control: None,
@@ -87,7 +90,7 @@ impl Editor {
             return Err(format!("Command disabled: {}", command.id()));
         }
         match command {
-            Command::Info => Ok(json!({"name":"Forge CAD Remote","version":VERSION,"revision":REVISION,"control_version":1,"native_runtime":cfg!(feature="native-runtime"),"instance":std::process::id()})),
+            Command::Info => Ok(json!({"name":"Forge CAD Remote","version":VERSION,"revision":REVISION,"control_version":1,"native_runtime":cfg!(feature="native-runtime"),"instance":std::process::id(),"build_identity":build_identity::metadata()})),
             Command::Commands => Ok(json!(Command::ALL.map(|c| json!({
                 "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":self.remote_enabled(c),"input_schema":c.schema()
             })))),
@@ -294,6 +297,8 @@ impl eframe::App for Editor {
         let ctx = root.ctx().clone();
         self.rendered_frames += 1;
         self.ui_controls.clear();
+        egui::Window::new("About Forge CAD Remote").open(&mut self.about_open)
+            .default_width(510.0).vscroll(true).show(&ctx, build_identity::about);
         let busy = self.execution.busy();
         if !busy {
             for (key, modifiers, command) in [
@@ -342,7 +347,7 @@ impl eframe::App for Editor {
                 });
                 ui.menu_button("Help", |ui| {
                     ui.strong("Forge CAD Remote");
-                    ui.label(format!("Version {} · Native preview", env!("CARGO_PKG_VERSION")));
+                    if ui.button("About…").clicked() { self.about_open = true; ui.close(); }
                     ui.label("See user_manual.md and developer_manual.md in the portable folder.");
                 });
                 ui.separator();
@@ -565,7 +570,11 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
 
 fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("Forge CAD Remote {VERSION} · {REVISION}");
+        println!("{}", build_identity::summary());
+        return Ok(());
+    }
+    if std::env::args().nth(1).as_deref() == Some("--version-json") {
+        println!("{}", build_identity::metadata());
         return Ok(());
     }
     if std::env::args().nth(1).as_deref() == Some("--native-worker") {

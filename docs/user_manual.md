@@ -70,3 +70,7 @@ Open ondersteunt meerdere geselecteerde Python-bestanden. Sneltoetsen: Ctrl+N, C
 Diagnostics is een echt onderpaneel met Run output, Communication en Parameters. Gebruik de zichtbare bovenrand om de hoogte aan te passen of Collapse/Expand om de inhoud tijdelijk te verbergen. De statusbalk blijft zichtbaar. De native titelbalk is de enige applicatietitel; de toolbar is voor werkruimtecommando's.
 
 De menubalk bevat File, Edit, View, Tools en Help. Edit gebruikt het echte systeemclipboard voor de broneditor. De Run-knop is de primaire actie; de verbindings- en versiestatus staan in een aparte statusbalk.
+
+## Versie opzoeken
+
+Open Help → About voor de exacte ontwikkelversie, bouwdatum, Forge DEV-stap, Forge- en runtime-revisies, doelversie van SolidCraft en platform. Kopieer de gegevens via Copy build information. Dezelfde identiteit staat in manifest.json en BUILD_ID.txt van de preview; --version en --version-json geven tekst respectievelijk JSON bij omgeleide uitvoer. De daadwerkelijk verbonden SolidCraft-versie wordt nog niet door de huidige verbinding gerapporteerd; de doelversie is geen gemeten hostversie.
