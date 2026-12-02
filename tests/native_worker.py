@@ -31,7 +31,7 @@ def native_commands(cli, design, commands):
     for request_id, (command, params) in enumerate(commands, 2):
         messages.append({"jsonrpc":"2.0","id":request_id,"method":"tools/call","params":{
             "name":"execute","arguments":{"command":command,"params":params}}})
-    args = [str(cli), "mcp", "--headless", "--structured", "--in", str(design),
+    args = [str(cli), "mcp", "--headless", "--structured", "--all-tools", "--in", str(design),
             "--allow-path", str(design.parent)]
     run = subprocess.run(args, input="".join(json.dumps(m)+"\n" for m in messages),
                          capture_output=True, encoding="utf-8", timeout=60, check=True)
@@ -116,6 +116,7 @@ def main():
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)
+                    print(f"{name}: {exc}", flush=True)
                     failures.append(name)
                 finally:
                     report.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
@@ -129,11 +130,13 @@ def main():
                     reply = worker(remote, cli, source, workspace)
                     entry["worker"] = reply
                     assert reply["ok"] is False, reply
+                    assert isinstance(reply["error"], dict), reply
                     assert reply["error"]["code"] == code, reply
                     assert not (workspace / "model.sc").exists(), reply
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)
+                    print(f"{name}: {exc}", flush=True)
                     failures.append(name)
                 finally:
                     report.write_text(json.dumps(evidence, indent=2), encoding="utf-8")

@@ -37,7 +37,7 @@ impl Session {
 
     pub(crate) fn desktop(cli: &str, port: u16, workspace: Option<&Path>, required: &[&str]) -> Result<Self, String> {
         if port == 0 { return Err("Specify a nonzero desktop port.".into()); }
-        let mut args = vec!["mcp".to_owned(), "--connect".into(), format!("127.0.0.1:{port}"), "--structured".into()];
+        let mut args = vec!["mcp".to_owned(), "--connect".into(), format!("127.0.0.1:{port}"), "--structured".into(), "--all-tools".into()];
         if let Some(path) = workspace {
             args.extend(["--allow-path".into(), path.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()]);
         }
@@ -46,7 +46,7 @@ impl Session {
 
     #[cfg(feature = "native-runtime")]
     pub(crate) fn headless(cli: &str, workspace: &Path) -> Result<Self, String> {
-        Self::start(cli, &["mcp".into(), "--headless".into(), "--structured".into(), "--allow-path".into(),
+        Self::start(cli, &["mcp".into(), "--headless".into(), "--structured".into(), "--all-tools".into(), "--allow-path".into(),
             workspace.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()], &["execute", "save"])
     }
 
