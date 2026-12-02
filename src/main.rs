@@ -1,4 +1,9 @@
+mod commands;
+mod control;
 mod mcp;
+
+use commands::Command;
+use serde_json::{Value, json};
 
 use eframe::egui;
 use std::path::PathBuf;
@@ -19,6 +24,11 @@ struct Editor {
     output: String,
     pending: Option<Receiver<Reply>>,
     dark: bool,
+    source_revision: u64,
+    job_id: u64,
+    build_status: String,
+    build_result: Option<Value>,
+    control: Option<Receiver<control::Request>>,
 }
 
 impl Default for Editor {
@@ -33,11 +43,100 @@ impl Default for Editor {
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
             dark: true,
+            source_revision: 0,
+            job_id: 0,
+            build_status: "idle".into(),
+            build_result: None,
+            control: None,
         }
     }
 }
 
 impl Editor {
+    fn enabled(&self, command: Command) -> bool {
+        let idle = self.pending.is_none();
+        match command {
+            Command::Open => idle && self.source == self.saved,
+            Command::SaveAs | Command::SetSource | Command::Connect => idle,
+            Command::Build => idle && self.token.is_some() && !self.source.trim().is_empty()
+                && self.source.len() <= mcp::MAX_SOURCE,
+            _ => true,
+        }
+    }
+
+    /// The one semantic command path, shared by the GUI and the control transport.
+    fn execute(&mut self, command: Command, params: Value, ctx: &egui::Context) -> Result<Value, String> {
+        command.validate(&params)?;
+        if !self.enabled(command) {
+            return Err(format!("Command disabled: {}", command.id()));
+        }
+        match command {
+            Command::Info => Ok(json!({"name":"Forge CAD Remote","version":env!("CARGO_PKG_VERSION"),"control_version":1,"instance":std::process::id()})),
+            Command::Commands => Ok(json!(Command::ALL.map(|c| json!({
+                "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":c.remote(),"input_schema":c.schema()
+            })))),
+            Command::Source => Ok(json!({"source":self.source,"revision":self.source_revision,"dirty":self.source != self.saved})),
+            Command::SetSource => {
+                let source = params["source"].as_str().ok_or("Missing source")?;
+                if params["expected_revision"].as_u64() != Some(self.source_revision) {
+                    return Err("Stale source revision".into());
+                }
+                if self.source != self.saved && params["replace_dirty"] != true {
+                    return Err("Unsaved source; explicit replacement required".into());
+                }
+                if source.len() > mcp::MAX_SOURCE {
+                    return Err("Source exceeds 64 KiB".into());
+                }
+                if source != self.source {
+                    self.source = source.to_owned();
+                    self.source_revision += 1;
+                }
+                Ok(json!({"revision":self.source_revision,"dirty":self.source != self.saved}))
+            }
+            Command::Open => { self.open(); Ok(json!({"revision":self.source_revision})) }
+            Command::SaveAs => { self.save_as(); Ok(json!({"dirty":self.source != self.saved})) }
+            Command::Connect => {
+                self.start(false, ctx);
+                Ok(json!({"state":"connecting"}))
+            }
+            Command::Connection => Ok(json!({
+                "state": if self.pending.is_some() { "busy" } else if self.token.is_some() { "connected" } else { "disconnected" },
+                "document":self.token.as_ref().map(|t| json!({"document_id":t.document_id,"revision":t.revision}))
+            })),
+            Command::Build => {
+                self.start(true, ctx);
+                Ok(json!({"job_id":self.job_id,"state":self.build_status}))
+            }
+            Command::BuildStatus => Ok(json!({"job_id":self.job_id,"state":self.build_status,"result":self.build_result})),
+            Command::Theme => {
+                self.dark = params["dark"].as_bool().ok_or("Missing theme")?;
+                let mut visuals = if self.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+                visuals.selection.bg_fill = egui::Color32::from_rgb(44, 83, 115);
+                ctx.set_visuals(visuals);
+                Ok(json!({"dark":self.dark}))
+            }
+        }
+    }
+
+    fn ui_command(&mut self, command: Command, params: Value, ctx: &egui::Context) {
+        if let Err(error) = self.execute(command, params, ctx) {
+            self.output = error;
+        }
+    }
+
+    fn poll_control(&mut self, ctx: &egui::Context) {
+        // Queue is bounded; avoid starving the actual frame.
+        for _ in 0..8 {
+            let Some(request) = self.control.as_ref().and_then(|rx| rx.try_recv().ok()) else { break };
+            if std::time::Instant::now() >= request.deadline {
+                let _ = request.reply.send(Err("Request expired before dispatch".into()));
+                continue;
+            }
+            let result = self.execute(request.command, request.params, ctx);
+            let _ = request.reply.send(result);
+        }
+    }
+
     fn open(&mut self) {
         if let Some(path) = rfd::FileDialog::new().add_filter("Python", &["py"]).pick_file() {
             let result = std::fs::metadata(&path).and_then(|meta| {
@@ -48,6 +147,7 @@ impl Editor {
             });
             match result {
                 Ok(source) if source.len() <= mcp::MAX_SOURCE => {
+                    self.source_revision += 1;
                     self.saved = source.clone();
                     self.source = source;
                     self.path = Some(path);
@@ -83,6 +183,11 @@ impl Editor {
         let port = self.port;
         let source = self.source.clone();
         let ctx = ctx.clone();
+        if build {
+            self.job_id += 1;
+            self.build_status = "running".into();
+            self.build_result = None;
+        }
         self.output = if build { "Building…" } else { "Connecting…" }.into();
         std::thread::spawn(move || {
             let reply = if build {
@@ -106,15 +211,23 @@ impl Editor {
                             self.token = Some(token);
                         }
                         Reply::Built(Ok(result)) => {
+                            self.build_status = "success".into();
+                            self.build_result = Some(result.clone());
                             self.output = format!("Build reply (verify in CAD; reconnect before next build):\n{result:#}");
                         }
-                        Reply::Connected(Err(e)) | Reply::Built(Err(e)) => {
+                        Reply::Built(Err(e)) => {
+                            self.build_status = "unknown_or_failed".into();
+                            self.build_result = Some(json!({"error":e}));
+                            self.output = format!("{e}\nReconnect before retrying; an interrupted build may have committed.");
+                        }
+                        Reply::Connected(Err(e)) => {
                             self.output = format!("{e}\nReconnect before retrying; an interrupted build may have committed.");
                         }
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
+                    if self.build_status == "running" { self.build_status = "unknown_or_failed".into(); }
                     self.output = "Worker ended. Reconnect and verify the CAD document.".into();
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
@@ -127,22 +240,22 @@ impl eframe::App for Editor {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         self.poll();
+        self.poll_control(&ctx);
         let busy = self.pending.is_some();
         egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Forge CAD Remote");
                 if ui.button(if self.dark { "Light" } else { "Dark" }).clicked() {
-                    self.dark = !self.dark;
-                    ctx.set_visuals(if self.dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+                    self.ui_command(Command::Theme, json!({"dark":!self.dark}), &ctx);
                 }
             });
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.add_enabled(!busy && self.source == self.saved, egui::Button::new("Open…")).clicked() {
-                    self.open();
+                if ui.add_enabled(self.enabled(Command::Open), egui::Button::new(Command::Open.label())).clicked() {
+                    self.ui_command(Command::Open, json!({}), &ctx);
                 }
-                if ui.add_enabled(!busy, egui::Button::new("Save As…")).clicked() {
-                    self.save_as();
+                if ui.add_enabled(self.enabled(Command::SaveAs), egui::Button::new(Command::SaveAs.label())).clicked() {
+                    self.ui_command(Command::SaveAs, json!({}), &ctx);
                 }
                 ui.separator();
                 ui.label("CLI");
@@ -153,12 +266,11 @@ impl eframe::App for Editor {
                 if ui.add_enabled(!busy, egui::DragValue::new(&mut self.port).range(1..=65535)).changed() {
                     self.token = None;
                 }
-                if ui.add_enabled(!busy, egui::Button::new("Connect")).clicked() {
-                    self.start(false, &ctx);
+                if ui.add_enabled(self.enabled(Command::Connect), egui::Button::new(Command::Connect.label())).clicked() {
+                    self.ui_command(Command::Connect, json!({}), &ctx);
                 }
-                let can_build = !busy && self.token.is_some() && !self.source.trim().is_empty() && self.source.len() <= mcp::MAX_SOURCE;
-                if ui.add_enabled(can_build, egui::Button::new("Build")).clicked() {
-                    self.start(true, &ctx);
+                if ui.add_enabled(self.enabled(Command::Build), egui::Button::new(Command::Build.label())).clicked() {
+                    self.ui_command(Command::Build, json!({}), &ctx);
                 }
                 if busy { ui.spinner(); }
             });
@@ -176,9 +288,12 @@ impl eframe::App for Editor {
             });
             ui.separator();
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                ui.add(egui::TextEdit::multiline(&mut self.source)
+                let mut draft = self.source.clone();
+                if ui.add_enabled(self.enabled(Command::SetSource), egui::TextEdit::multiline(&mut draft)
                     .font(egui::TextStyle::Monospace).code_editor()
-                    .desired_width(f32::INFINITY).desired_rows(25));
+                    .desired_width(f32::INFINITY).desired_rows(25)).changed() {
+                    self.ui_command(Command::SetSource, json!({"source":draft,"expected_revision":self.source_revision,"replace_dirty":true}), &ctx);
+                }
             });
         });
     }
@@ -189,6 +304,34 @@ fn main() -> eframe::Result {
         let mut visuals = egui::Visuals::dark();
         visuals.selection.bg_fill = egui::Color32::from_rgb(44, 83, 115);
         cc.egui_ctx.set_visuals(visuals);
-        Ok(Box::new(Editor::default()))
+        let mut editor = Editor::default();
+        if let Ok(cli) = std::env::var("FORGE_REMOTE_CLI") { editor.cli = cli; }
+        if let Ok(port) = std::env::var("FORGE_REMOTE_CAD_PORT") {
+            editor.port = port.parse::<u16>().ok().filter(|p| *p != 0).unwrap_or(7878);
+        }
+        editor.control = match control::start(cc.egui_ctx.clone()) {
+            Ok(receiver) => receiver,
+            Err(error) => { editor.output = format!("Control not started: {error}"); None }
+        };
+        Ok(Box::new(editor))
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn source_commands_share_revision_and_dirty_guards() {
+        let mut editor = Editor::default();
+        let ctx = egui::Context::default();
+        let set = |revision, replace_dirty| json!({"source":"from forge import Box\n","expected_revision":revision,"replace_dirty":replace_dirty});
+        assert!(editor.execute(Command::Build, json!({}), &ctx).is_err());
+        assert!(editor.execute(Command::SetSource, set(0, false), &ctx).is_ok());
+        assert!(editor.execute(Command::SetSource, set(0, true), &ctx).is_err());
+        assert!(editor.execute(Command::SetSource, set(1, false), &ctx).is_err());
+        assert!(!editor.enabled(Command::Open));
+        let source = editor.execute(Command::Source, json!({}), &ctx).unwrap();
+        assert_eq!(source["revision"], 1);
+        assert_eq!(source["source"], "from forge import Box\n");
+    }
 }
