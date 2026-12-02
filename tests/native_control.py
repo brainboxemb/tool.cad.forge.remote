@@ -35,7 +35,9 @@ def main():
         env.update(FORGE_REMOTE_CLI=str(cli), FORGE_REMOTE_CAD_PORT=str(cad_port),
                    SOLIDCRAFT_CONTROL_TOKEN=cad_token,
                    SOLIDCRAFT_CONTROL_DIR=str(Path(workspace.name) / 'control'),
-                   SOLIDCRAFT_SETTINGS_DIR=str(Path(workspace.name) / 'settings'))
+                   XDG_CONFIG_HOME=str(Path(workspace.name) / "config"),
+                   XDG_DATA_HOME=str(Path(workspace.name) / "data"),
+                   XDG_CACHE_HOME=str(Path(workspace.name) / "cache"))
         host = subprocess.Popen([str(desktop), '--control', str(cad_port)], env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if host is None:
@@ -200,10 +202,17 @@ def main():
                 try:
                     initial = cad("document.revision")
                     break
-                except (OSError, ValueError):
+                except (OSError, ValueError, AssertionError):
                     if time.monotonic() >= deadline:
                         raise
                     time.sleep(.2)
+            sentinel = cad("file.new", {"name":"Remote preview sentinel", "new_tab":True})
+            cad("engine.execute", {"command":"solid.box","params":{"length":7,"width":8,"height":9}})
+            initial = cad("document.revision")
+            assert initial["document_id"] == sentinel["document_id"]
+            original = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert original["body_count"] == 1
+            assert abs(original["bodies"][0]["volume_mm3"] - 504) < .001
             assert rpc("connection.status")["mode"] == "native"
             model = "from forge import Box\nmodel = Box(20,10,5)\n"
             rpc("editor.set_source", {"source": model, "expected_revision": 2, "replace_dirty": True})
@@ -222,6 +231,14 @@ def main():
             # Native result is a separate observation of the running desktop, not the worker reply.
             assert measured["body_count"] == 1, measured
             assert abs(measured["bodies"][0]["volume_mm3"] - 1000) < .001, measured
+            tabs = cad("document.list")
+            ids = {doc["document_id"] for doc in tabs["documents"]}
+            assert {initial["document_id"], after["document_id"]} <= ids, tabs
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})
+            preserved = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert preserved["body_count"] == 1 and abs(preserved["bodies"][0]["volume_mm3"] - 504) < .001
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":after["document_id"]}})
+            after = cad("document.revision")
             rpc("connection.connect")
             connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
             assert connection["state"] == "connected", connection
@@ -231,7 +248,8 @@ def main():
             failed = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert failed["state"] == "unknown_or_failed", failed
             assert cad("document.revision") == after, "Invalid source changed the desktop design"
-            evidence.update({"native_build": built, "desktop_measure": measured, "invalid_build": failed,
+            evidence.update({"native_build": built, "desktop_measure": measured, "original_measure": preserved,
+                             "open_tabs": tabs, "invalid_build": failed,
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
