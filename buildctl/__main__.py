@@ -165,6 +165,7 @@ def main():
             "gui": any(a in actions for a in ("ui-test", "desktop-e2e")),
             "desktop": any(a in actions for a in ("ui-build", "desktop-build")),
             "runtime": "runtime" in actions}
+    plan["cache_lane"] = ("full" if plan["runtime"] else "ui") if plan["desktop"] else ("runtime" if plan["runtime"] else "core")
     print(json.dumps(plan, indent=2), flush=True)
     if args.github_output:
         runners = {"windows":"windows-latest", "macos":"macos-latest"}
@@ -174,7 +175,7 @@ def main():
                                "secondary_profile":spec.get("secondary_profile", ""),
                                "gui":str(plan["gui"]).lower(), "desktop":str(plan["desktop"]).lower(),
                                "runtime":str(plan["runtime"]).lower(),
-                               "rust":config["toolchain"]["rust"]}.items():
+                               "rust":config["toolchain"]["rust"], "cache_lane":plan["cache_lane"]}.items():
                 output.write(f"{key}={value}\n")
     if args.dry_run:
         return 0

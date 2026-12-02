@@ -52,7 +52,7 @@ jobs:
       - if: steps.plan.outputs.profile != 'plan'
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: remote-linux
+          shared-key: remote-linux-${{ steps.plan.outputs.cache_lane }}
           cache-on-failure: true
       - uses: actions/cache@v4
         if: steps.plan.outputs.runtime == 'true'
