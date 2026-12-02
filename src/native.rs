@@ -129,6 +129,10 @@ fn worker() -> Result<Value, String> {
 }
 
 fn run_python(source: &str, execute: bool) -> Result<Value, String> {
+    run_script(source, execute, include_str!("native_runner.py"))
+}
+
+fn run_script(source: &str, execute: bool, script: &str) -> Result<Value, String> {
     let mut settings = rustpython_vm::Settings::default();
     settings.isolated = true;
     settings.ignore_environment = true;
@@ -147,10 +151,15 @@ fn run_python(source: &str, execute: bool) -> Result<Value, String> {
             let scope = vm.new_scope_with_builtins();
             scope.globals.set_item("source", vm.ctx.new_str(source).into(), vm).map_err(|_| "Set source failed")?;
             scope.globals.set_item("execute_model", vm.ctx.new_bool(execute).into(), vm).map_err(|_| "Set mode failed")?;
-            let code = vm.compile(include_str!("native_runner.py"), Mode::Exec, "<forge-native>".into())
+            let code = vm.compile(script, Mode::Exec, "<forge-native>".into())
                 .map_err(|e| format!("Runner compile failed: {e:?}"))?;
             vm.run_code_obj(code, scope.clone()).map_err(|error| {
-                error.as_object().str(vm).ok().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Python execution failed".into())
+                let mut traceback = String::new();
+                let _ = vm.write_exception(&mut traceback, &error);
+                if traceback.is_empty() {
+                    traceback = error.as_object().str(vm).ok().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                }
+                format!("Embedded Python execution failed: {traceback}")
             })?;
             let result = scope.globals.get_item("result", vm).map_err(|_| "Missing runner result")?;
             let text = result.str(vm).map_err(|_| "Runner result is not a string")?;
@@ -182,6 +191,25 @@ mod _forge_host {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_vm_import_probes() {
+        let probes = [
+            ("basic", "result = '{\"ok\":true}'"),
+            ("encodings", "import encodings; result = '{\"ok\":true}'"),
+            ("json", "import encodings; import json; result = json.dumps({'ok':True})"),
+            ("ast", "import encodings; import ast; assert ast.parse('a=1'); result = '{\"ok\":true}'"),
+            ("forge", "import encodings; from forge import Box, Sketch, Component; result = '{\"ok\":true}'"),
+        ];
+        let mut errors = Vec::new();
+        for (name, script) in probes {
+            match run_script("", false, script) {
+                Ok(value) if value["ok"] == true => (),
+                other => errors.push(format!("{name}: {other:?}")),
+            }
+        }
+        assert!(errors.is_empty(), "Native VM probes:\n{}", errors.join("\n"));
+    }
     #[test]
     fn frozen_forge_compiles_in_native_vm() {
         let result = run_python("from forge import Box\nmodel = Box(20,10,5)\n", false).unwrap();

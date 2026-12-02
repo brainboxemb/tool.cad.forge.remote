@@ -1,4 +1,5 @@
 """Native in-memory Forge entry. The Rust host owns transport and output paths."""
+import encodings  # Match the proven plugin's frozen import bootstrap.
 import json
 import sys
 
