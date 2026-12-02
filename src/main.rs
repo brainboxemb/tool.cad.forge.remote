@@ -1,6 +1,7 @@
 mod commands;
 mod control;
 mod mcp;
+mod native;
 
 use commands::Command;
 use serde_json::{Value, json};
@@ -24,6 +25,7 @@ struct Editor {
     output: String,
     pending: Option<Receiver<Reply>>,
     dark: bool,
+    native_mode: bool,
     source_revision: u64,
     job_id: u64,
     build_status: String,
@@ -44,6 +46,7 @@ impl Default for Editor {
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
             dark: true,
+            native_mode: true,
             source_revision: 0,
             job_id: 0,
             build_status: "idle".into(),
@@ -59,7 +62,7 @@ impl Editor {
         let idle = self.pending.is_none();
         match command {
             Command::Open => idle && self.source == self.saved,
-            Command::SaveAs | Command::SetSource | Command::Connect | Command::Configure => idle,
+            Command::SaveAs | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle,
             Command::Build => idle && self.token.is_some() && !self.source.trim().is_empty()
                 && self.source.len() <= mcp::MAX_SOURCE,
             _ => true,
@@ -102,6 +105,7 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Connection => Ok(json!({
+                "mode":if self.native_mode {"native"} else {"plugin"},
                 "state": if self.pending.is_some() { "busy" } else if self.token.is_some() { "connected" } else { "disconnected" },
                 "document":self.token.as_ref().map(|t| json!({"document_id":t.document_id,"revision":t.revision}))
             })),
@@ -110,6 +114,12 @@ impl Editor {
                 Ok(json!({"job_id":self.job_id,"state":self.build_status}))
             }
             Command::BuildStatus => Ok(json!({"job_id":self.job_id,"state":self.build_status,"result":self.build_result})),
+            Command::Mode => {
+                self.native_mode = params["mode"] == "native";
+                self.token = None;
+                self.output = if self.native_mode { "Native mode selected; reconnect to SolidCraft." } else { "Plugin mode selected; requires matching experimental plugin API." }.into();
+                Ok(json!({"mode":if self.native_mode {"native"} else {"plugin"}}))
+            }
             Command::Configure => {
                 self.cli = params["cli"].as_str().ok_or("Missing CLI")?.to_owned();
                 self.port = params["port"].as_u64().ok_or("Missing port")? as u16;
@@ -202,6 +212,7 @@ impl Editor {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         let cli = self.cli.clone();
+        let native_mode = self.native_mode;
         let port = self.port;
         let source = self.source.clone();
         let ctx = ctx.clone();
@@ -213,9 +224,10 @@ impl Editor {
         self.output = if build { "Building…" } else { "Connecting…" }.into();
         std::thread::spawn(move || {
             let reply = if build {
-                Reply::Built(mcp::build(&cli, port, &source, &expected.expect("checked token")))
+                let expected = expected.expect("checked token");
+                Reply::Built(if native_mode { native::build(&cli, port, &source, &expected) } else { mcp::build(&cli, port, &source, &expected) })
             } else {
-                Reply::Connected(mcp::connect(&cli, port))
+                Reply::Connected(if native_mode { native::connect(&cli, port) } else { mcp::connect(&cli, port) })
             };
             let _ = tx.send(reply);
             ctx.request_repaint();
@@ -229,7 +241,7 @@ impl Editor {
                     self.pending = None;
                     match reply {
                         Reply::Connected(Ok(token)) => {
-                            self.output = format!("Connected to document {}. Verify the empty CAD design before Build.", token.document_id);
+                            self.output = format!("Connected to document {}. Native builds open a new design tab; Plugin mode requires an empty design.", token.document_id);
                             self.token = Some(token);
                         }
                         Reply::Built(Ok(result)) => {
@@ -286,6 +298,18 @@ impl eframe::App for Editor {
                 ui.label("Port");
                 let port_changed = ui.add_enabled(self.enabled(Command::Configure), egui::DragValue::new(&mut port).range(1..=65535)).changed();
                 if cli_changed || port_changed { self.ui_command(Command::Configure, json!({"cli":cli,"port":port}), &ctx); }
+                ui.label("Execution");
+                let mut mode = self.native_mode;
+                let response = ui.add_enabled_ui(self.enabled(Command::Mode), |ui| {
+                    egui::ComboBox::from_id_salt(Command::Mode.id()).selected_text(if mode {"Native"} else {"Plugin"}).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut mode, true, "Native");
+                        ui.selectable_value(&mut mode, false, "Plugin (experimental)");
+                    }).response
+                }).inner;
+                self.record_control(Command::Mode, &response);
+                if mode != self.native_mode {
+                    self.ui_command(Command::Mode, json!({"mode":if mode {"native"} else {"plugin"}}), &ctx);
+                }
                 self.command_button(ui, Command::Connect, &ctx);
                 self.command_button(ui, Command::Build, &ctx);
                 if busy { ui.spinner(); }
@@ -318,6 +342,10 @@ impl eframe::App for Editor {
 }
 
 fn main() -> eframe::Result {
+    if std::env::args().nth(1).as_deref() == Some("--native-worker") {
+        native::worker_main();
+        return Ok(());
+    }
     eframe::run_native("Forge CAD Remote", eframe::NativeOptions::default(), Box::new(|cc| {
         let mut visuals = egui::Visuals::dark();
         visuals.selection.bg_fill = egui::Color32::from_rgb(44, 83, 115);
