@@ -12,8 +12,16 @@ rfd = "0.17"
 rustpython = { version = "=0.5.0", default-features = false, features = ["freeze-stdlib", "importlib"] }
 rustpython-vm = { version = "=0.5.0", default-features = false, features = ["compiler", "gc", "encodings"] }
 tempfile = "3"
+base64 = "0.22"
+png = "0.18"
 # Keep RustPython 0.5 and pymath on the same BigInt ABI (see prepare_cargo.py).
 malachite-bigint = "=0.9.2"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
