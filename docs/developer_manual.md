@@ -117,9 +117,11 @@ The native title displays the package version and checkout revision without chan
 
 Windows uses the GUI subsystem for the desktop executable. Child CLI and worker launches use CREATE_NO_WINDOW without changing redirected stdin/stdout/stderr. Native Windows acceptance checks the PE subsystem and real worker JSON/geometry; manual acceptance checks actual window behavior. For developer control discovery use redirected stdout, not an assumed attached console.
 
-## Independent CI builds
+## Independent platform builds
 
-Use Actions → CI → Run workflow, select the branch, profile and platform. `configured` retains the normal build.yml policy; explicit `linux`, `windows`, `linux-windows` or `all` bypasses the serial platform gate and schedules only the selected runners. Use `preview` for Windows or Linux+Windows, and `qualify` for all platforms. Windows/macOS resolve the declared secondary profile; unsupported combinations fail explicitly. All actions run on the same runner. The PR workflow still follows build.yml, including its configured multi-platform gate. A single-platform preview is not full qualification. The workflow does not publish Pages; preview packaging/upload remains part of its producing runner, and future documentation publication may be independently triggered from verified inputs.
+Actions → CI remains the normal configured qualification from build.yml. Actions → Build → Run workflow is independent: select a branch, platform (linux, windows, linux-windows, all), and compatible profile. Use preview for Windows or Linux+Windows, qualify for all. Every selected runner executes its own complete plan; no planning runner or Linux prerequisite. Unsupported combinations fail explicitly. The Build workflow cannot replace required CI checks.
+
+For an open PR, explicitly adding a label also triggers the independent Build workflow once: build:linux follows build.yml on Linux; build:windows and build:linux-windows select preview; build:all selects qualify. Remove and re-add the label to request another build. Ordinary PR events still use CI, and independent builds never cancel CI. For a full qualification retain matching revision evidence for every required gate. Publication can be independent of compilation where applicable; no Pages publication is implemented here.
 
 Combined full/platform profiles run the runtime library tests with the same default desktop feature graph as the desktop binary. This avoids rebuilding shared dependencies for a second feature graph; standalone runtime and native profiles retain native-runtime-only features. The core-only tests, stub tests, real CAD checks and desktop tests remain required. Compare per-action timings and actual test counts before accepting the optimization.
 

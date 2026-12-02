@@ -9,20 +9,14 @@ on:
         description: Optional override of build.yml
         type: string
         default: ""
-      platform:
-        description: Runner selection (configured follows build.yml)
-        type: choice
-        default: configured
-        options: [configured, linux, windows, linux-windows, all]
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.platform || 'configured' }}-${{ inputs.profile || 'configured' }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
     name: ci
-    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'configured'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     outputs:
@@ -52,21 +46,3 @@ jobs:
       - uses: ./.github/actions/build
         with:
           profile: ${{ needs.verify.outputs.secondary_profile }}
-
-  independent:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform != 'configured'
-    name: build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(inputs.platform == 'linux' && '["ubuntu-latest"]' || inputs.platform == 'windows' && '["windows-latest"]' || inputs.platform == 'linux-windows' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/build
-        with:
-          profile: ${{ inputs.profile || '' }}
-          target: ${{ matrix.os }}
