@@ -1,4 +1,6 @@
+mod capture;
 mod commands;
+mod document_io;
 mod control;
 mod mcp;
 mod native;
@@ -7,7 +9,7 @@ use commands::Command;
 use serde_json::{Value, json};
 
 use eframe::egui;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 
 enum Reply {
@@ -32,6 +34,9 @@ struct Editor {
     build_result: Option<Value>,
     control: Option<Receiver<control::Request>>,
     ui_controls: Vec<Value>,
+    workspace: Option<PathBuf>,
+    capture: capture::Capture,
+    rendered_frames: u64,
 }
 
 impl Default for Editor {
@@ -53,6 +58,9 @@ impl Default for Editor {
             build_result: None,
             control: None,
             ui_controls: Vec::new(),
+            workspace: None,
+            capture: capture::Capture::default(),
+            rendered_frames: 0,
         }
     }
 }
@@ -65,20 +73,26 @@ impl Editor {
             Command::SaveAs | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle,
             Command::Build => idle && self.token.is_some() && !self.source.trim().is_empty()
                 && self.source.len() <= mcp::MAX_SOURCE,
+            Command::Screenshot => !self.capture.busy(),
             _ => true,
         }
     }
 
+    fn remote_enabled(&self, command: Command) -> bool {
+        command.remote() && (!matches!(command, Command::Open | Command::SaveAs) || self.workspace.is_some())
+    }
+
     /// The one semantic command path, shared by the GUI and the control transport.
-    fn execute(&mut self, command: Command, params: Value, ctx: &egui::Context) -> Result<Value, String> {
+    fn execute(&mut self, command: Command, params: Value, ctx: &egui::Context, remote: bool) -> Result<Value, String> {
         command.validate(&params)?;
+        if remote && !self.remote_enabled(command) { return Err("Command requires a local action or an explicit workspace grant".into()); }
         if !self.enabled(command) {
             return Err(format!("Command disabled: {}", command.id()));
         }
         match command {
             Command::Info => Ok(json!({"name":"Forge CAD Remote","version":env!("CARGO_PKG_VERSION"),"control_version":1,"instance":std::process::id()})),
             Command::Commands => Ok(json!(Command::ALL.map(|c| json!({
-                "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":c.remote(),"input_schema":c.schema()
+                "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":self.remote_enabled(c),"input_schema":c.schema()
             })))),
             Command::Source => Ok(json!({"source":self.source,"revision":self.source_revision,"dirty":self.source != self.saved})),
             Command::SetSource => {
@@ -98,8 +112,28 @@ impl Editor {
                 }
                 Ok(json!({"revision":self.source_revision,"dirty":self.source != self.saved}))
             }
-            Command::Open => { self.open(); Ok(json!({"revision":self.source_revision})) }
-            Command::SaveAs => { self.save_as(); Ok(json!({"dirty":self.source != self.saved})) }
+            Command::Open | Command::SaveAs => {
+                let name = params["path"].as_str().ok_or("Missing path")?;
+                let writing = command == Command::SaveAs;
+                let path = if remote {
+                    document_io::remote_path(self.workspace.as_deref().ok_or("No workspace grant")?, name, writing)?
+                } else {
+                    PathBuf::from(name)
+                };
+                if writing {
+                    document_io::save(&path, &self.source, !remote)?;
+                    self.saved.clone_from(&self.source);
+                    self.output = "Saved local source.".into();
+                } else {
+                    let source = document_io::read(&path)?;
+                    self.source_revision += 1;
+                    self.saved = source.clone();
+                    self.source = source;
+                    self.output = "Opened local source. No build executed.".into();
+                }
+                self.path = Some(path);
+                Ok(json!({"revision":self.source_revision,"dirty":self.source != self.saved}))
+            }
             Command::Connect => {
                 self.start(false, ctx);
                 Ok(json!({"state":"connecting"}))
@@ -126,7 +160,9 @@ impl Editor {
                 self.token = None;
                 Ok(json!({"port":self.port}))
             }
-            Command::UiState => Ok(json!({"controls":self.ui_controls})),
+            Command::UiState => Ok(json!({"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark})),
+            Command::Screenshot => self.capture.start(ctx),
+            Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
             Command::Theme => {
                 self.dark = params["dark"].as_bool().ok_or("Missing theme")?;
                 let mut visuals = if self.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
@@ -138,7 +174,7 @@ impl Editor {
     }
 
     fn ui_command(&mut self, command: Command, params: Value, ctx: &egui::Context) {
-        if let Err(error) = self.execute(command, params, ctx) {
+        if let Err(error) = self.execute(command, params, ctx, false) {
             self.output = error;
         }
     }
@@ -152,7 +188,14 @@ impl Editor {
         let response = ui.push_id(command.id(), |ui| ui.add_enabled(self.enabled(command), egui::Button::new(command.label()))).inner;
         self.record_control(command, &response);
         if response.clicked() {
-            self.ui_command(command, json!({}), ctx);
+            if matches!(command, Command::Open | Command::SaveAs) {
+                let dialog = rfd::FileDialog::new().add_filter("Python", &["py"]);
+                let path = if command == Command::Open { dialog.pick_file() } else { dialog.set_file_name("model.py").save_file() };
+                if let Some(path) = path {
+                    if let Some(name) = path.to_str() { self.ui_command(command, json!({"path":name}), ctx); }
+                    else { self.output = "Non-UTF-8 path is unsupported.".into(); }
+                }
+            } else { self.ui_command(command, json!({}), ctx); }
         }
     }
 
@@ -164,43 +207,8 @@ impl Editor {
                 let _ = request.reply.send(Err("Request expired before dispatch".into()));
                 continue;
             }
-            let result = self.execute(request.command, request.params, ctx);
+            let result = self.execute(request.command, request.params, ctx, true);
             let _ = request.reply.send(result);
-        }
-    }
-
-    fn open(&mut self) {
-        if let Some(path) = rfd::FileDialog::new().add_filter("Python", &["py"]).pick_file() {
-            let result = std::fs::metadata(&path).and_then(|meta| {
-                if meta.len() > mcp::MAX_SOURCE as u64 {
-                    return Err(std::io::Error::other("File exceeds 64 KiB"));
-                }
-                std::fs::read_to_string(&path)
-            });
-            match result {
-                Ok(source) if source.len() <= mcp::MAX_SOURCE => {
-                    self.source_revision += 1;
-                    self.saved = source.clone();
-                    self.source = source;
-                    self.path = Some(path);
-                    self.output = "Opened local source. No build executed.".into();
-                }
-                Ok(_) => self.output = "File exceeds 64 KiB.".into(),
-                Err(e) => self.output = format!("Open failed: {e}"),
-            }
-        }
-    }
-
-    fn save_as(&mut self) {
-        if let Some(path) = rfd::FileDialog::new().add_filter("Python", &["py"]).set_file_name("model.py").save_file() {
-            match std::fs::write(&path, self.source.as_bytes()) {
-                Ok(()) => {
-                    self.path = Some(path);
-                    self.saved.clone_from(&self.source);
-                    self.output = "Saved local source.".into();
-                }
-                Err(e) => self.output = format!("Save failed: {e}"),
-            }
         }
     }
 
@@ -271,10 +279,14 @@ impl Editor {
 }
 
 impl eframe::App for Editor {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll();
+        self.poll_control(ctx);
+    }
+
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
-        self.poll();
-        self.poll_control(&ctx);
+        self.rendered_frames += 1;
         self.ui_controls.clear();
         let busy = self.pending.is_some();
         egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
@@ -355,6 +367,12 @@ fn main() -> eframe::Result {
         if let Ok(port) = std::env::var("FORGE_REMOTE_CAD_PORT") {
             editor.port = port.parse::<u16>().ok().filter(|p| *p != 0).unwrap_or(7878);
         }
+        if let Ok(path) = std::env::var("FORGE_REMOTE_WORKSPACE") {
+            match document_io::workspace(Path::new(&path)) {
+                Ok(root) => editor.workspace = Some(root),
+                Err(error) => editor.output = format!("Remote workspace not granted: {error}"),
+            }
+        }
         editor.control = match control::start(cc.egui_ctx.clone()) {
             Ok(receiver) => receiver,
             Err(error) => { editor.output = format!("Control not started: {error}"); None }
@@ -371,12 +389,12 @@ mod tests {
         let mut editor = Editor::default();
         let ctx = egui::Context::default();
         let set = |revision, replace_dirty| json!({"source":"from forge import Box\n","expected_revision":revision,"replace_dirty":replace_dirty});
-        assert!(editor.execute(Command::Build, json!({}), &ctx).is_err());
-        assert!(editor.execute(Command::SetSource, set(0, false), &ctx).is_ok());
-        assert!(editor.execute(Command::SetSource, set(0, true), &ctx).is_err());
-        assert!(editor.execute(Command::SetSource, set(1, false), &ctx).is_err());
+        assert!(editor.execute(Command::Build, json!({}), &ctx, false).is_err());
+        assert!(editor.execute(Command::SetSource, set(0, false), &ctx, false).is_ok());
+        assert!(editor.execute(Command::SetSource, set(0, true), &ctx, false).is_err());
+        assert!(editor.execute(Command::SetSource, set(1, false), &ctx, false).is_err());
         assert!(!editor.enabled(Command::Open));
-        let source = editor.execute(Command::Source, json!({}), &ctx).unwrap();
+        let source = editor.execute(Command::Source, json!({}), &ctx, false).unwrap();
         assert_eq!(source["revision"], 1);
         assert_eq!(source["source"], "from forge import Box\n");
     }
