@@ -19,7 +19,7 @@ jobs:
           toolchain: 1.99.1
           components: rustfmt, clippy
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libgtk-3-dev libdbus-1-dev libffi-dev xvfb xauth mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgtk-3-dev libdbus-1-dev libffi-dev xvfb xauth mesa-vulkan-drivers
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
