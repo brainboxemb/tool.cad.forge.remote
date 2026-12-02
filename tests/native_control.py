@@ -91,7 +91,11 @@ def main():
         info = rpc("app.info")
         assert info["instance"] == process.pid
         version_text = subprocess.check_output([sys.argv[1],"--version"],text=True,timeout=10).strip()
-        assert version_text == f'Forge CAD Remote {info["version"]} · {info["revision"]}'
+        assert version_text.startswith(f'Forge CAD Remote {info["version"]}-dev · {info["revision"]} · Forge DEV ')
+        identity = json.loads(subprocess.check_output([sys.argv[1], "--version-json"], text=True, timeout=10))
+        assert identity == info["build_identity"]
+        assert identity["remote_commit"].startswith(info["revision"])
+        assert identity["forge"]["step"].startswith("step")
         expected_revision = subprocess.check_output(["git","rev-parse","--short=12","HEAD"],text=True).strip()
         assert info["revision"] == expected_revision, info
         assert info["native_runtime"] is native_host
@@ -218,7 +222,7 @@ def main():
                         "sleep","0.2","mousemove","--window",window,str(x),str(y-80),
                         "sleep","0.2","mouseup","1"],check=True)
         resized = wait_for(lambda:rpc("ui.state"),lambda v:v["dock_height"] > expanded["dock_height"]+30,10)
-        evidence = {"result": "pass", "dock_initial":initial_height,"dock_resized":resized["dock_height"], "external_paste":pasted, "version":info["version"], "revision":info["revision"], "commands": sorted(commands), "ui_state": state,
+        evidence = {"result": "pass", "dock_initial":initial_height,"dock_resized":resized["dock_height"], "external_paste":pasted, "version":info["version"], "revision":info["revision"], "build_identity":identity, "commands": sorted(commands), "ui_state": state,
                     "clipboard": clipboard,
                     "editor_screenshot": screenshot("native-editor.png")}
         # Capture both real rendered palettes without changing the existing light-mode flow.

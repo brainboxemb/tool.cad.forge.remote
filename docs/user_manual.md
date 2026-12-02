@@ -71,4 +71,8 @@ Diagnostics is een echt onderpaneel met Run output, Communication en Parameters.
 
 De menubalk bevat File, Edit, View, Tools en Help. Edit gebruikt het echte systeemclipboard voor de broneditor. De Run-knop is de primaire actie; de verbindings- en versiestatus staan in een aparte statusbalk.
 
+## Versie opzoeken
+
+Open Help → About voor de exacte ontwikkelversie, bouwdatum, Forge DEV-stap, Forge- en runtime-revisies, doelversie van SolidCraft en platform. Kopieer de gegevens via Copy build information. Dezelfde identiteit staat in manifest.json en BUILD_ID.txt van de preview; --version en --version-json geven tekst respectievelijk JSON bij omgeleide uitvoer. De daadwerkelijk verbonden SolidCraft-versie wordt nog niet door de huidige verbinding gerapporteerd; de doelversie is geen gemeten hostversie.
+
 De lichte en donkere kleurstelling sluiten aan op de standaardthema's van SolidCraft 0.53. De eigen applicatietitel en native Windows-titelbalk blijven behouden. Wissel met Light/Dark in de menubalk.

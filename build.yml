@@ -1,3 +1,3 @@
-# Palette-only changes: real editor UI regression without CAD/runtime compilation.
+# Qualify Step0050 in actual desktop and native Windows package via independent Build.
 schema: 1
-profile: ui
+profile: full
