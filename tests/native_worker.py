@@ -162,7 +162,7 @@ def main():
                         check_measure(native_commands(cli, valid / "edited.sc",
                                      [("inspect.measure", {})])[0], [74 * 77 * 10])
                         assert design.read_bytes() == original
-                        for case, values in [("derived", {"inner_mm":80}), ("invalid", {"width_mm":0})]:
+                        for case, values in [("derived", {"inner_mm":80}), ("invalid", {"height_mm":0})]:
                             dest = root / ("parameter-stage-" + case)
                             refused = parameter_stage(remote, cli, design, results[1], dest, values)
                             assert refused["ok"] is False, refused
