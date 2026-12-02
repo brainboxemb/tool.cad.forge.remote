@@ -91,7 +91,7 @@ fn run_child(cli: &str, source: &str, workspace: &Path) -> Result<Value, String>
     }
     let result: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid worker reply: {e}"))?;
     if result["ok"] != true {
-        return Err(result["error"].to_string());
+        return Err(json!({"error":result["error"],"log":result["log"]}).to_string());
     }
     Ok(result["result"].clone())
 }
@@ -99,7 +99,8 @@ fn run_child(cli: &str, source: &str, workspace: &Path) -> Result<Value, String>
 pub fn worker_main() {
     let result = worker();
     let response = match result {
-        Ok(value) => json!({"ok":true,"result":value}),
+        Ok(value) if value["ok"] == true => json!({"ok":true,"result":value}),
+        Ok(value) => json!({"ok":false,"error":value["diagnostic"],"log":value["log"]}),
         Err(error) => json!({"ok":false,"error":error}),
     };
     println!("{response}");
@@ -121,7 +122,7 @@ fn worker() -> Result<Value, String> {
     let result = run_python(source, true);
     let mut session = HOST.with(|host| host.borrow_mut().take()).ok_or("Missing headless session")?;
     let result = result?;
-    if result["ok"] != true { return Err(result["diagnostic"].to_string()); }
+    if result["ok"] != true { return Ok(result); }
     let path = workspace.join("model.sc");
     session.tool("save", json!({"path":path.to_str().ok_or("Non-UTF-8 output path")?,"overwrite":false}))?;
     Ok(result)
@@ -166,7 +167,7 @@ mod _forge_host {
         HOST.with(|host| {
             let params = serde_json::from_str(&args).map_err(|e| vm.new_runtime_error(e.to_string()))?;
             let mut slot = host.borrow_mut();
-            let session = slot.as_mut().ok_or_else(|| vm.new_runtime_error("No native host".into()))?;
+            let session = slot.as_mut().ok_or_else(|| vm.new_runtime_error("No native host"))?;
             // Only the isolated staging session is accessible to Python. It does not own the desktop.
             // No app, file, plugin or document-switching commands can pass through this callback.
             if !["solid.", "sketch.", "parameters.", "component.", "occurrence.", "model.", "inspect.", "timeline."].iter().any(|prefix| name.starts_with(prefix))
@@ -189,4 +190,43 @@ mod tests {
         let invalid = run_python("from forge import Box\nmodel = Box(0,10,5)\n", false).unwrap();
         assert_eq!(invalid["ok"], false, "{invalid}");
     }
+    #[test]
+    fn native_runtime_preserves_print_output_and_parameter_ir() {
+        let result = run_python(
+            "from forge import Box\nprint('café')\nwidth_mm=20\nmodel=Box(width_mm,10,5)\n", false,
+        ).unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        assert!(result["log"]["text"].as_str().unwrap().contains("café"));
+        assert_eq!(result["log"]["truncated"], false);
+        assert!(result["ir"]["parameters"].as_array().unwrap().iter().any(|p| p["name"] == "width_mm"));
+        let large = run_python("from forge import Box\nprint('x'*20000)\nmodel=Box(1,2,3)\n", false).unwrap();
+        assert_eq!(large["ok"], true, "{large}");
+        assert_eq!(large["log"]["truncated"], true);
+        assert!(large["log"]["text"].as_str().unwrap().len() <= 16384);
+    }
+
+    #[test]
+    fn native_runtime_structured_diagnostics() {
+        // Same contract as the plugin's memory diagnostics probe. Do not mask missing source locations.
+        let cases = [
+            ("from forge import Box\nmodel = Box(\n", "MODEL_SYNTAX_ERROR", 2),
+            ("from forge import MissingSymbol\n", "API_SYMBOL_UNAVAILABLE", 1),
+            ("raise RuntimeError('failed')\n", "MODEL_EXECUTION_ERROR", 1),
+            ("from forge import Box\nmodel = Box(0,2,3)\n", "INVALID_DIMENSION", 2),
+            ("from forge import Box\nwidth_mm=60\nwidth_mm=40\nmodel=Box(width_mm,40,10)\n", "PARAMETER_REASSIGNMENT", 3),
+        ];
+        let mut failures = Vec::new();
+        for (source, code, line) in cases {
+            let result = run_python(source, false).unwrap();
+            let d = &result["diagnostic"];
+            if result["ok"] != false || d["code"] != code
+                || d["location"]["path"] != "document://remote/model.py"
+                || d["location"]["line"] != line
+            {
+                failures.push(json!({"expected":[code,line],"actual":result}));
+            }
+        }
+        assert!(failures.is_empty(), "Native memory diagnostics: {failures:#?}");
+    }
+
 }

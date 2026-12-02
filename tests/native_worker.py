@@ -45,7 +45,7 @@ def main():
     remote = Path(sys.argv[1]).resolve()
     cli = executable(Path(sys.argv[2]), "solidcraft-cli")
     cases = {
-        "box": ("from forge import Box\nmodel = Box(20,10,5)\n", 1000),
+        "box": ("from forge import Box\nprint(\"hello from model\")\nmodel = Box(20,10,5)\n", 1000),
         "parametric_box": (
             "from forge import Box, Parameter, half, midpoint, num\n"
             "width_mm = 60\nwall_mm = 3\ninner_mm = width_mm - 2 * wall_mm\n"
@@ -61,6 +61,8 @@ def main():
             workspace.mkdir()
             reply = worker(remote, cli, source, workspace)
             assert reply["ok"] is True, reply
+            if name == "box":
+                assert "hello from model" in reply["result"]["log"]["text"], reply
             assert abs(reply["result"]["volumes_mm3"][0] - volume) < .001, reply
             design = workspace / "model.sc"
             assert design.is_file()
