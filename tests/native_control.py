@@ -13,6 +13,7 @@ import threading
 import time
 import tempfile
 from pathlib import Path
+from x11_close import request_close
 
 
 def main():
@@ -49,6 +50,8 @@ def main():
                             " -u " + shlex.quote(str(peer)) + " success\n", encoding="utf-8")
         fake_cli.chmod(0o700)
         env["FORGE_REMOTE_CLI"] = str(fake_cli)
+        release = Path(workspace.name) / "close-release"
+        env["FORGE_TEST_CLOSE_RELEASE"] = str(release)
     process = subprocess.Popen([sys.argv[1]], env=env, stdout=subprocess.PIPE,
                                text=True, bufsize=1)
     lines = queue.Queue()
@@ -181,6 +184,21 @@ def main():
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 return ""
         clipboard = wait_for(clipboard_text, lambda v: "Opened local source" in v, 10)
+        # Discover and copy the actual Help > About dialog, rather than only testing RPC metadata.
+        click_control("ui.help_menu")
+        wait_for(lambda:rpc("ui.state"), lambda v:any(c["command"] == "ui.about" for c in v["controls"]), 10)
+        click_control("ui.about")
+        wait_for(lambda:rpc("ui.state"), lambda v:v["about_open"] and
+                 any(c["command"] == "ui.about_copy" for c in v["controls"]), 10)
+        about_screenshot = screenshot("native-about.png")
+        print("About controls:", json.dumps([c for c in rpc("ui.state")["controls"]
+              if c["command"].startswith("ui.about")]), flush=True)
+        click_control("ui.about_copy")
+        about_clipboard = wait_for(clipboard_text, lambda v:identity["remote_commit"] in v and
+                                   identity["archive_id"] in v, 10)
+        assert json.loads(about_clipboard) == identity
+        click_control("ui.about_close")
+        wait_for(lambda:rpc("ui.state"), lambda v:not v["about_open"], 10)
         # A separate X11 clipboard owner supplies text; paste using real keyboard input.
         saved = rpc("editor.get_source")
         first = rpc("editor.tabs")["active"]
@@ -224,6 +242,7 @@ def main():
         resized = wait_for(lambda:rpc("ui.state"),lambda v:v["dock_height"] > expanded["dock_height"]+30,10)
         evidence = {"result": "pass", "dock_initial":initial_height,"dock_resized":resized["dock_height"], "external_paste":pasted, "version":info["version"], "revision":info["revision"], "build_identity":identity, "commands": sorted(commands), "ui_state": state,
                     "clipboard": clipboard,
+                    "about_screenshot": about_screenshot, "about_clipboard_matches": True,
                     "editor_screenshot": screenshot("native-editor.png")}
         # Capture both real rendered palettes without changing the existing light-mode flow.
         rpc("ui.set_theme", {"dark": True})
@@ -262,6 +281,21 @@ def main():
             wait_for(lambda: rpc("ui.state"), lambda v: any(
                 c["command"] == "build.start" and c["enabled"] for c in v["controls"]), 10)
             click("build.start")
+            try:
+                wait_for(lambda:rpc("build.status"), lambda v:v["state"] == "running", 10)
+                request_close(focus_editor())
+                prompt = wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"] and
+                                  any(c["command"] == "ui.close_cancel" for c in v["controls"]), 10)
+                assert not any(c["command"] in ("ui.close_save","ui.close_discard")
+                               for c in prompt["controls"]), prompt
+                assert process.poll() is None
+                assert rpc("build.status")["state"] == "running"
+                rpc("editor.new", error=-32000)
+                click_control("ui.close_cancel")
+                wait_for(lambda:rpc("ui.state"), lambda v:not v["close_prompt"], 10)
+            finally:
+                release.touch()
+            evidence["busy_close"] = {"worker_remained_running":True,"close_cancelled":True}
             built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] == "success", 15)
             assert built["result"]["content"][0]["text"] == "stub result"
             assert rpc("build.status")["job_id"] == 1
@@ -324,7 +358,7 @@ def main():
             observed = connection["host_build"]
             assert observed["mode"] == "app", observed
             assert observed["version"] == independent_host["version"], observed
-            assert observed["commit"] == independent_host["commit"], observed
+            assert observed["commit"] == (independent_host.get("commit") or "unknown"), observed
             assert rpc("app.info")["build_identity"] == identity
             job = rpc("build.start")
             built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
@@ -393,10 +427,62 @@ def main():
                              "authentication": "host-generated token file", "observed_host_build": observed,
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        # Exercise the actual native close event, not an RPC shutdown shortcut.
+        current = rpc("editor.get_source")
+        if not current["dirty"]:
+            rpc("editor.set_source", {"source":current["source"] + "\\n# unsaved close probe",
+                                      "expected_revision":current["revision"],"replace_dirty":True})
+        original = rpc("editor.get_source")
+        if not native_host:
+            # Force an actual local save failure without permissions assumptions:
+            # an existing source file is temporarily replaced by a directory.
+            target = source_workspace / "model.py"
+            backup = source_workspace / "model.py.backup"
+            target.rename(backup)
+            target.mkdir()
+            try:
+                request_close(focus_editor())
+                wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"] and
+                         any(c["command"] == "ui.close_save" for c in v["controls"]), 10)
+                click_control("ui.close_save")
+                wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"] and bool(v["close_error"]), 10)
+                assert process.poll() is None
+                assert rpc("editor.get_source") == original
+                click_control("ui.close_cancel")
+                wait_for(lambda:rpc("ui.state"), lambda v:not v["close_prompt"], 10)
+            finally:
+                target.rmdir()
+                backup.rename(target)
+            evidence["failed_save_close"] = {"unsaved_source_preserved":True,"process_remained_open":True}
+        request_close(focus_editor())
+        wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"], 10)
+        click_control("ui.close_cancel")
+        wait_for(lambda:rpc("ui.state"), lambda v:not v["close_prompt"], 10)
+        assert rpc("editor.get_source") == original
+        request_close(focus_editor())
+        wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"], 10)
+        click_control("ui.close_discard")
+        assert process.wait(timeout=15) == 0
+        # A fresh clean editor must close without confirmation.
+        clean = subprocess.Popen([sys.argv[1]], env=dict(env, FORGE_REMOTE_CONTROL_TOKEN=""))
+        try:
+            def clean_window():
+                result = subprocess.run(["xdotool","search","--onlyvisible","--pid",str(clean.pid),
+                                         "--name","^Forge CAD Remote "], capture_output=True,text=True)
+                return result.stdout.splitlines()
+            windows = wait_for(clean_window, bool, 30)
+            request_close(windows[0])
+            assert clean.wait(timeout=15) == 0
+        finally:
+            if clean.poll() is None:
+                clean.terminate()
+                clean.wait(timeout=10)
+        evidence["native_close"] = {"cancel_preserved_source":True,"discard_exited":True,"clean_exited":True}
         Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         print(json.dumps(evidence, indent=2))
     finally:
-        process.terminate()
+        if process.poll() is None:
+            process.terminate()
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:

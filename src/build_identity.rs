@@ -55,9 +55,11 @@ pub fn about(ui: &mut eframe::egui::Ui, host: Option<&forge_cad_remote::mcp::Hos
         }
         None => { ui.label("Not connected or version unavailable"); }
     }
-    if ui.button("Copy build information").clicked() {
-        ui.ctx().copy_text(serde_json::to_string_pretty(&v).expect("serializable identity"));
-    }
+
+}
+
+pub fn copy_information(ctx: &eframe::egui::Context) {
+    ctx.copy_text(serde_json::to_string_pretty(&metadata()).expect("serializable identity"));
 }
 
 fn field<'a>(value: &'a Value, name: &str) -> &'a str {

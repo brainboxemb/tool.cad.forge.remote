@@ -70,6 +70,24 @@ impl Workspace {
         self.revision+=1;
         Ok(())
     }
+    /// Save dirty tabs explicitly; leave cancelled/failed tabs dirty and restore active selection.
+    pub fn save_all(&mut self, mut choose_path: impl FnMut(u64) -> Option<PathBuf>) -> Result<(),String> {
+        let original = self.active_id();
+        let dirty: Vec<u64> = self.tabs.iter().filter(|(_, d)| d.dirty()).map(|(id, _)| *id).collect();
+        let result = (|| {
+            for id in dirty {
+                self.select(id)?;
+                let (path, overwrite) = match self.path() {
+                    Some(path) => (path.to_owned(), true),
+                    None => (choose_path(id).ok_or("Save cancelled; unsaved tabs remain open.")?, false),
+                };
+                self.save_as(path, overwrite)?;
+            }
+            Ok(())
+        })();
+        self.select(original)?;
+        result
+    }
     pub fn save_as(&mut self,path:PathBuf,overwrite:bool) -> Result<(),String> {
         let parent=path.parent().ok_or("Missing destination directory")?;
         let name=path.file_name().ok_or("Missing file name")?;
@@ -106,6 +124,28 @@ mod tests {
         assert!(w.any_dirty());
         assert!(w.set_source("stale",old,true).is_err());
     }
+    #[test]
+    fn save_all_never_discards_cancelled_or_failed_tabs() {
+        let root = tempfile::tempdir().unwrap();
+        let mut w = Workspace::default();
+        w.set_source("first",0,false).unwrap();
+        w.save_as(root.path().join("first.py"),false).unwrap();
+        w.set_source("updated",w.revision(),false).unwrap();
+        w.new_tab().unwrap();
+        w.set_source("second",w.revision(),false).unwrap();
+        let active = w.active_id();
+        assert!(w.save_all(|_| None).is_err());
+        assert_eq!(std::fs::read_to_string(root.path().join("first.py")).unwrap(),"updated");
+        assert_eq!(w.active_id(),active);
+        assert!(w.dirty());
+        assert!(w.save_all(|_| Some(root.path().join("first.py"))).is_err());
+        assert!(w.any_dirty());
+        w.save_all(|_| Some(root.path().join("second.py"))).unwrap();
+        assert!(!w.any_dirty());
+        assert_eq!(w.active_id(),active);
+        assert_eq!(std::fs::read_to_string(root.path().join("second.py")).unwrap(),"second");
+    }
+
     #[test]
     fn independent_files_and_duplicate_open() {
         let root=tempfile::tempdir().unwrap();
