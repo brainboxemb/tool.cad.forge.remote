@@ -11,3 +11,25 @@ Status: maintainer requested implementation 2026-12-02. Development preview, not
 - Source limit 64 KiB UTF-8. CI: format, clippy, unit tests and native compile on Linux, Windows, macOS. Manual end-to-end desktop verification remains required. Do not mark the editor integrated until the matching plugin exists and the real desktop chain is qualified.
 
 The proposed contract is not yet a published API. Local edits are not saved to the CAD document until the plugin handles a successful explicit Build.
+
+## Inbound remote-control interface (CI acceptance requirement)
+
+The native editor must also be controllable from a separate test process, in addition to its outbound Forge MCP client. Use an opt-in local control server, modeled on SolidCraft's control protocol: newline-delimited JSON-RPC 2.0 on loopback only, with an ephemeral port and per-instance authentication token communicated privately to the launching test process. Disabled by default; no arbitrary process launch, shell, Python evaluation or generic CAD command forwarding. Bound request size and duration; redact credentials. A request to change editor state must be queued onto the actual app/UI controller; button actions and remote actions share the same validation, dirty-state checks and build path. File actions may only use an explicitly approved test workspace; no silent overwrite/discard. No auto-run and no headless fallback.
+
+Proposed stable methods (names are not implemented yet):
+
+| Method | Contract |
+| --- | --- |
+| `app.info` | Protocol version, app version and instance identity |
+| `editor.get_source` | Exact UTF-8 editor buffer and dirty state |
+| `editor.set_source` | Replace buffer explicitly, with revision/dirty guards |
+| `editor.open` / `editor.save_as` | Explicit path within approved workspace; same document controller as GUI |
+| `connection.connect` | Connect configured CLI to explicitly selected SolidCraft desktop session |
+| `connection.status` | Connection state, document identity and revision |
+| `build.start` | Same action as Build; return job identity, no duplicate execution |
+| `build.status` | Poll that job: running, success, failure, or unknown outcome; structured diagnostics |
+| `ui.state` | Semantic handles, enabled state, panel/widget bounds after a real rendered frame |
+| `ui.action` | Activate a named real UI control, not a bypass of its enabled state |
+| `ui.screenshot` | Capture actual native frame, never a synthetic screenshot |
+
+Acceptance layers: (1) controller/transport tests with fake MCP peer and stale tokens, malformed requests, cancellation/timeout and denied operations; (2) native UI scenario tests with a real editor window and assertions on state and screenshots, including actual input/keyboard interactions for editor behavior; (3) end-to-end live desktop CI: launch isolated SolidCraft 0.53 and Forge CAD Remote, install the exact candidate plugin, set source in Remote, invoke its Build, independently inspect native geometry in the target SolidCraft session, verify document/source persistence and rollback, and save both real UI screenshots plus machine-readable evidence. Test Windows, Linux and macOS where GUI runners support it; if a platform has no available display, explicitly report the UI gate as not run rather than substituting a headless pass. Keep test failures and screenshot artifacts visible. This interface is an acceptance requirement, not an implemented feature yet.
