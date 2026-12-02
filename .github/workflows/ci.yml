@@ -65,12 +65,6 @@ jobs:
         env:
           PROFILE: ${{ steps.plan.outputs.profile }}
         run: python -m buildctl --profile "$PROFILE"
-      - name: Export initial lock for maintainer commit
-        if: success()
-        run: |
-          if ! git ls-files --error-unmatch Cargo.lock >/dev/null 2>&1 && [ -f Cargo.lock ]; then
-            python -c "import base64; from pathlib import Path; s=base64.b64encode(Path('Cargo.lock').read_bytes()).decode(); [print('LOCK_CHUNK:'+s[i:i+1500]) for i in range(0,len(s),1500)]"
-          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

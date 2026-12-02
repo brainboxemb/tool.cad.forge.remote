@@ -55,9 +55,8 @@ class Build:
     def dependencies(self):
         lock = ROOT / "Cargo.lock"
         if not lock.exists():
-            self._command("cargo-lock-bootstrap", sys.executable, "scripts/prepare_cargo.py")
-        else:
-            self._command("cargo-lock-check", sys.executable, "scripts/prepare_cargo.py", "--check")
+            raise ValueError("Missing committed Cargo.lock; dependency changes require explicit lock maintenance")
+        self._command("cargo-lock-check", sys.executable, "scripts/prepare_cargo.py", "--check")
         shutil.copyfile(lock, self.output / "Cargo.lock")
         self.report["cargo_lock_sha256"] = hashlib.sha256(lock.read_bytes()).hexdigest()
 
