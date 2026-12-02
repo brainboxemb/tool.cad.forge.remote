@@ -120,3 +120,7 @@ Windows uses the GUI subsystem for the desktop executable. Child CLI and worker 
 The diagnostics dock uses an exact-height egui panel with explicit visible pointer grip, bounded preferred expanded height, collapse/expand toggle and available-space-filling scroll content. The UI acceptance checks actual collapse, restore and pointer resizing. Native title bar remains OS-managed; no duplicate app heading.
 
 The menu uses the existing command dispatcher and egui viewport clipboard requests directed at the source editor. Theme selection shares one style function, including contrast-aware selection colors and consistent spacing. The primary Run button has an accent only while enabled; disabled execution remains visibly disabled.
+
+## SolidCraft-inspired palette
+
+`src/theme.rs` owns the Remote semantic colors, using the shipped SolidCraft v0.53.0 palette at `crates/theme/src/palettes.rs` (blob cf06ecac371da62928b0f16c4770c085840d1e1f). Preserve qualified spacing/layout; no new dependencies or upstream artwork. The light dim text uses the upstream form_dim token, and dark Run uses dark app-bar ink to maintain readable contrast. Unit tests check normal text, field, selected text, primary action and status contrast. Actual desktop acceptance captures native-editor.png and native-editor-dark.png with the same source and preserves clipboard, dock and geometry tests. Native OS title-bar appearance is not controlled by this palette.
