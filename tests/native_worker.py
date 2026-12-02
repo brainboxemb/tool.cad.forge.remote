@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import struct
 from pathlib import Path
 import subprocess
 import sys
@@ -86,6 +87,14 @@ def main():
     report = Path("native-headless-evidence.json")
     failures = []
     try:
+        if sys.platform == "win32" and remote.name.lower() == "forge-cad-remote.exe":
+            binary = remote.read_bytes()
+            assert binary[:2] == b"MZ"
+            offset = struct.unpack_from("<I", binary, 0x3c)[0]
+            assert binary[offset:offset+4] == b"PE\0\0"
+            subsystem = struct.unpack_from("<H", binary, offset + 24 + 68)[0]
+            evidence["windows_subsystem"] = subsystem
+            assert subsystem == 2, "Desktop executable must use Windows GUI subsystem"
         with tempfile.TemporaryDirectory(prefix="native-worker-ci-") as directory:
             root = Path(directory)
             evidence["workspace_input"] = str(root)
