@@ -29,6 +29,7 @@ struct Editor {
     build_status: String,
     build_result: Option<Value>,
     control: Option<Receiver<control::Request>>,
+    ui_controls: Vec<Value>,
 }
 
 impl Default for Editor {
@@ -48,6 +49,7 @@ impl Default for Editor {
             build_status: "idle".into(),
             build_result: None,
             control: None,
+            ui_controls: Vec::new(),
         }
     }
 }
@@ -57,7 +59,7 @@ impl Editor {
         let idle = self.pending.is_none();
         match command {
             Command::Open => idle && self.source == self.saved,
-            Command::SaveAs | Command::SetSource | Command::Connect => idle,
+            Command::SaveAs | Command::SetSource | Command::Connect | Command::Configure => idle,
             Command::Build => idle && self.token.is_some() && !self.source.trim().is_empty()
                 && self.source.len() <= mcp::MAX_SOURCE,
             _ => true,
@@ -108,6 +110,13 @@ impl Editor {
                 Ok(json!({"job_id":self.job_id,"state":self.build_status}))
             }
             Command::BuildStatus => Ok(json!({"job_id":self.job_id,"state":self.build_status,"result":self.build_result})),
+            Command::Configure => {
+                self.cli = params["cli"].as_str().ok_or("Missing CLI")?.to_owned();
+                self.port = params["port"].as_u64().ok_or("Missing port")? as u16;
+                self.token = None;
+                Ok(json!({"port":self.port}))
+            }
+            Command::UiState => Ok(json!({"controls":self.ui_controls})),
             Command::Theme => {
                 self.dark = params["dark"].as_bool().ok_or("Missing theme")?;
                 let mut visuals = if self.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
@@ -121,6 +130,19 @@ impl Editor {
     fn ui_command(&mut self, command: Command, params: Value, ctx: &egui::Context) {
         if let Err(error) = self.execute(command, params, ctx) {
             self.output = error;
+        }
+    }
+
+    fn record_control(&mut self, command: Command, response: &egui::Response) {
+        self.ui_controls.push(json!({"command":command.id(),"enabled":response.enabled(),
+            "rect":{"x":response.rect.min.x,"y":response.rect.min.y,"width":response.rect.width(),"height":response.rect.height()}}));
+    }
+
+    fn command_button(&mut self, ui: &mut egui::Ui, command: Command, ctx: &egui::Context) {
+        let response = ui.push_id(command.id(), |ui| ui.add_enabled(self.enabled(command), egui::Button::new(command.label()))).inner;
+        self.record_control(command, &response);
+        if response.clicked() {
+            self.ui_command(command, json!({}), ctx);
         }
     }
 
@@ -241,37 +263,31 @@ impl eframe::App for Editor {
         let ctx = root.ctx().clone();
         self.poll();
         self.poll_control(&ctx);
+        self.ui_controls.clear();
         let busy = self.pending.is_some();
         egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Forge CAD Remote");
-                if ui.button(if self.dark { "Light" } else { "Dark" }).clicked() {
+                let response = ui.push_id(Command::Theme.id(), |ui| ui.button(if self.dark { "Light" } else { "Dark" })).inner;
+                self.record_control(Command::Theme, &response);
+                if response.clicked() {
                     self.ui_command(Command::Theme, json!({"dark":!self.dark}), &ctx);
                 }
             });
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.add_enabled(self.enabled(Command::Open), egui::Button::new(Command::Open.label())).clicked() {
-                    self.ui_command(Command::Open, json!({}), &ctx);
-                }
-                if ui.add_enabled(self.enabled(Command::SaveAs), egui::Button::new(Command::SaveAs.label())).clicked() {
-                    self.ui_command(Command::SaveAs, json!({}), &ctx);
-                }
+                self.command_button(ui, Command::Open, &ctx);
+                self.command_button(ui, Command::SaveAs, &ctx);
                 ui.separator();
                 ui.label("CLI");
-                if ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.cli).desired_width(180.0)).changed() {
-                    self.token = None;
-                }
+                let mut cli = self.cli.clone();
+                let mut port = self.port;
+                let cli_changed = ui.add_enabled(self.enabled(Command::Configure), egui::TextEdit::singleline(&mut cli).desired_width(180.0)).changed();
                 ui.label("Port");
-                if ui.add_enabled(!busy, egui::DragValue::new(&mut self.port).range(1..=65535)).changed() {
-                    self.token = None;
-                }
-                if ui.add_enabled(self.enabled(Command::Connect), egui::Button::new(Command::Connect.label())).clicked() {
-                    self.ui_command(Command::Connect, json!({}), &ctx);
-                }
-                if ui.add_enabled(self.enabled(Command::Build), egui::Button::new(Command::Build.label())).clicked() {
-                    self.ui_command(Command::Build, json!({}), &ctx);
-                }
+                let port_changed = ui.add_enabled(self.enabled(Command::Configure), egui::DragValue::new(&mut port).range(1..=65535)).changed();
+                if cli_changed || port_changed { self.ui_command(Command::Configure, json!({"cli":cli,"port":port}), &ctx); }
+                self.command_button(ui, Command::Connect, &ctx);
+                self.command_button(ui, Command::Build, &ctx);
                 if busy { ui.spinner(); }
             });
         });
@@ -289,9 +305,11 @@ impl eframe::App for Editor {
             ui.separator();
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
                 let mut draft = self.source.clone();
-                if ui.add_enabled(self.enabled(Command::SetSource), egui::TextEdit::multiline(&mut draft)
+                let response = ui.push_id(Command::SetSource.id(), |ui| ui.add_enabled(self.enabled(Command::SetSource), egui::TextEdit::multiline(&mut draft)
                     .font(egui::TextStyle::Monospace).code_editor()
-                    .desired_width(f32::INFINITY).desired_rows(25)).changed() {
+                    .desired_width(f32::INFINITY).desired_rows(25))).inner;
+                self.record_control(Command::SetSource, &response);
+                if response.changed() {
                     self.ui_command(Command::SetSource, json!({"source":draft,"expected_revision":self.source_revision,"replace_dirty":true}), &ctx);
                 }
             });
