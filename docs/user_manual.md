@@ -44,7 +44,7 @@ Linux: maak na uitpakken het bestand uitvoerbaar indien nodig (`chmod +x forge-c
 | Open en Save As | Python-bron opent zonder uitvoering; wijzigingen kunnen lokaal worden opgeslagen |
 | Thema | Licht/donker werkt; controleer leesbaarheid |
 
-Sla gewijzigde Python-code op met Save As voordat je een volgend bestand opent. De Open-knop is geblokkeerd zolang er onopgeslagen wijzigingen zijn. Gebruik verschillende bestandsnamen voor experimenten. Een geslaagde build opent telkens een nieuw tabblad; een bestaand tabblad live bijwerken is nog niet ondersteund.
+Gebruik New voor een leeg document en Open voor een extra tabblad. Save bewaart het actieve bestand; bij een nieuw bestand volgt Save As. Een ster markeert wijzigingen. Sla gewijzigde tabbladen op voordat je ze sluit. Run voert alleen de actieve bron uit. De titelbalk toont de Cargo-versie en buildrevisie. Gebruik verschillende bestandsnamen voor experimenten. Een geslaagde build opent telkens een nieuw tabblad; een bestaand tabblad live bijwerken is nog niet ondersteund.
 
 ## 5. Problemen en feedback
 

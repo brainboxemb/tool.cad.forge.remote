@@ -122,6 +122,8 @@ class Build:
         self._command(name, *command, env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
 
     def _cargo(self, name, action, *args, env=None):
+        env = dict(os.environ if env is None else env)
+        env["FORGE_REMOTE_BUILD_REVISION"] = subprocess.check_output(["git","rev-parse","--short=12","HEAD"], cwd=ROOT, text=True).strip()
         self._command(name, "cargo", action, "--locked", *args, env=env)
 
     def _executable(self, name):

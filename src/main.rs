@@ -1,7 +1,10 @@
 mod capture;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const REVISION: &str = match option_env!("FORGE_REMOTE_BUILD_REVISION") { Some(value) => value, None => "local build" };
 mod control;
 
-use forge_cad_remote::{commands::Command, document::Document, document_io, execution::{Execution, Mode, NativeBackend, Reply, Work}, native};
+use forge_cad_remote::{commands::Command, workspace::Workspace, document_io, execution::{Execution, Mode, NativeBackend, Reply, Work}, native};
 use serde_json::{Value, json};
 use forge_cad_remote::communication;
 
@@ -10,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 
 struct Editor {
-    document: Document,
+    document: Workspace,
     execution: Execution,
     output: String,
     pending: Option<Receiver<(Reply, Vec<String>)>>,
@@ -32,7 +35,7 @@ enum OutputTab { Output, Communication, Parameters }
 impl Default for Editor {
     fn default() -> Self {
         Self {
-            document: Document::default(),
+            document: Workspace::default(),
             execution: Execution::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
@@ -54,8 +57,8 @@ impl Editor {
     fn enabled(&self, command: Command) -> bool {
         let idle = !self.execution.busy();
         match command {
-            Command::Open => idle && !self.document.dirty(),
-            Command::SaveAs | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle,
+            Command::Open | Command::New | Command::SelectTab | Command::CloseTab => idle,
+            Command::Save | Command::SaveAs | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle,
             Command::Build => idle && self.execution.connected() && self.document.can_build(),
             Command::Screenshot => !self.capture.busy(),
             _ => true,
@@ -74,11 +77,28 @@ impl Editor {
             return Err(format!("Command disabled: {}", command.id()));
         }
         match command {
-            Command::Info => Ok(json!({"name":"Forge CAD Remote","version":env!("CARGO_PKG_VERSION"),"control_version":1,"native_runtime":cfg!(feature="native-runtime"),"instance":std::process::id()})),
+            Command::Info => Ok(json!({"name":"Forge CAD Remote","version":VERSION,"revision":REVISION,"control_version":1,"native_runtime":cfg!(feature="native-runtime"),"instance":std::process::id()})),
             Command::Commands => Ok(json!(Command::ALL.map(|c| json!({
                 "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":self.remote_enabled(c),"input_schema":c.schema()
             })))),
             Command::Source => Ok(self.document.snapshot()),
+            Command::Tabs => Ok(self.document.tab_list()),
+            Command::New | Command::SelectTab | Command::CloseTab => {
+                match command {
+                    Command::New => self.document.new_tab()?,
+                    Command::SelectTab => self.document.select(params["id"].as_u64().ok_or("Missing tab ID")?)?,
+                    Command::CloseTab => self.document.close(params["id"].as_u64().ok_or("Missing tab ID")?)?,
+                    _ => unreachable!(),
+                }
+                self.parameters = None;
+                Ok(self.document.tab_list())
+            }
+            Command::Save => {
+                let path = self.document.path().ok_or("Choose Save As for an untitled file")?.to_owned();
+                self.document.save_as(path, true)?;
+                self.output = "Saved local source.".into();
+                Ok(self.document.snapshot())
+            }
             Command::SetSource => {
                 let source = params["source"].as_str().ok_or("Missing source")?;
                 let revision = params["expected_revision"].as_u64().ok_or("Missing source revision")?;
@@ -169,11 +189,11 @@ impl Editor {
         let response = ui.push_id(command.id(), |ui| ui.add_enabled(self.enabled(command), egui::Button::new(label))).inner;
         self.record_control(command, &response);
         if response.clicked() {
-            if matches!(command, Command::Open | Command::SaveAs) {
+            if matches!(command, Command::Open | Command::SaveAs) || (command == Command::Save && self.document.path().is_none()) {
                 let dialog = rfd::FileDialog::new().add_filter("Python", &["py"]);
                 let path = if command == Command::Open { dialog.pick_file() } else { dialog.set_file_name("model.py").save_file() };
                 if let Some(path) = path {
-                    if let Some(name) = path.to_str() { self.ui_command(command, json!({"path":name}), ctx); }
+                    if let Some(name) = path.to_str() { self.ui_command(if command == Command::Save {Command::SaveAs} else {command}, json!({"path":name}), ctx); }
                     else { self.output = "Non-UTF-8 path is unsupported.".into(); }
                 }
             } else { self.ui_command(command, json!({}), ctx); }
@@ -230,6 +250,10 @@ impl Editor {
 impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
+        if ctx.input(|i| i.viewport().close_requested()) && (self.document.any_dirty() || self.execution.busy()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.output = "Save all modified tabs and finish the current operation before closing.".into();
+        }
         self.capture.poll();
         self.poll_control(ctx);
         // WGPU readback completes asynchronously; keep presenting while a real capture is pending.
@@ -284,7 +308,9 @@ impl eframe::App for Editor {
                 } else { ui.label("Disconnected"); }
             });
             ui.horizontal(|ui| {
+                self.command_button(ui, Command::New, &ctx);
                 self.command_button(ui, Command::Open, &ctx);
+                self.command_button(ui, Command::Save, &ctx);
                 self.command_button(ui, Command::SaveAs, &ctx);
                 ui.separator();
                 ui.label("Execution");
@@ -355,6 +381,25 @@ impl eframe::App for Editor {
             });
         });
         egui::CentralPanel::default().show(root, |ui| {
+            let tabs = self.document.tab_list();
+            let active = self.document.active_id();
+            egui::ScrollArea::horizontal().id_salt("source_tabs").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for row in tabs["tabs"].as_array().expect("tabs") {
+                        let id = row["id"].as_u64().expect("id");
+                        let name = row["name"].as_str().unwrap_or("Untitled");
+                        let dirty = row["dirty"] == true;
+                        ui.push_id(id, |ui| {
+                            let tab = ui.add_enabled(!busy, egui::Button::selectable(id == active, format!("{name}{}", if dirty {" *"} else {""})));
+                            if tab.clicked() { self.ui_command(Command::SelectTab, json!({"id":id}), &ctx); }
+                            if ui.add_enabled(!busy, egui::Button::new("×")).on_hover_text("Close tab (save unsaved changes first)").clicked() {
+                                self.ui_command(Command::CloseTab, json!({"id":id}), &ctx);
+                            }
+                        });
+                    }
+                });
+            });
+            ui.separator();
             let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
             ui.horizontal(|ui| {
                 ui.strong(label);
@@ -364,7 +409,7 @@ impl eframe::App for Editor {
             ui.separator();
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
                 let mut draft = self.document.source().to_owned();
-                let response = ui.push_id(Command::SetSource.id(), |ui| ui.add_enabled(self.enabled(Command::SetSource), egui::TextEdit::multiline(&mut draft)
+                let response = ui.push_id((Command::SetSource.id(), self.document.active_id()), |ui| ui.add_enabled(self.enabled(Command::SetSource), egui::TextEdit::multiline(&mut draft)
                     .font(egui::TextStyle::Monospace).code_editor()
                     .desired_width(f32::INFINITY).desired_rows(25))).inner;
                 self.record_control(Command::SetSource, &response);
@@ -385,7 +430,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default().with_inner_size([1040.0, 700.0]).with_min_inner_size([720.0, 460.0]),
         ..Default::default()
     };
-    eframe::run_native("Forge CAD Remote", options, Box::new(|cc| {
+    eframe::run_native(&format!("Forge CAD Remote {VERSION} · {REVISION}"), options, Box::new(|cc| {
         let mut visuals = egui::Visuals::dark();
         visuals.selection.bg_fill = egui::Color32::from_rgb(44, 83, 115);
         cc.egui_ctx.set_visuals(visuals);
@@ -419,7 +464,7 @@ mod tests {
         assert!(editor.execute(Command::SetSource, set(0, false), &ctx, false).is_ok());
         assert!(editor.execute(Command::SetSource, set(0, true), &ctx, false).is_err());
         assert!(editor.execute(Command::SetSource, set(1, false), &ctx, false).is_err());
-        assert!(!editor.enabled(Command::Open));
+        assert!(editor.enabled(Command::Open));
         let source = editor.execute(Command::Source, json!({}), &ctx, false).unwrap();
         assert_eq!(source["revision"], 1);
         assert_eq!(source["source"], "from forge import Box\n");

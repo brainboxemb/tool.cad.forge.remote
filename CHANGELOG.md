@@ -5,6 +5,8 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Independent source tabs, New/Save/Save As and version/revision in the title bar (#5).
+- External-to-editor system clipboard regression test (#5).
 - Communication panel with bounded MCP method, direction, result and timing metadata, including isolated native staging, and Copy communication.
 - Read-only user parameter snapshot from the generated SolidCraft design (name, expression, value, unit).
 - Copy output action and selectable output text.

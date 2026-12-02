@@ -3,12 +3,12 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    Info, Commands, Source, SetSource, Open, SaveAs, Connect, Connection, Build, BuildStatus, Theme, Configure, UiState, Mode, Screenshot, ScreenshotStatus,
+    Info, Commands, Source, SetSource, Open, SaveAs, New, Save, Tabs, SelectTab, CloseTab, Connect, Connection, Build, BuildStatus, Theme, Configure, UiState, Mode, Screenshot, ScreenshotStatus,
 }
 
 impl Command {
-    pub const ALL: [Self; 16] = [
-        Self::Info, Self::Commands, Self::Source, Self::SetSource, Self::Open, Self::SaveAs,
+    pub const ALL: [Self; 21] = [
+        Self::Info, Self::Commands, Self::Source, Self::SetSource, Self::Open, Self::SaveAs, Self::New, Self::Save, Self::Tabs, Self::SelectTab, Self::CloseTab,
         Self::Connect, Self::Connection, Self::Build, Self::BuildStatus, Self::Theme, Self::Configure, Self::UiState, Self::Mode, Self::Screenshot, Self::ScreenshotStatus,
     ];
 
@@ -20,6 +20,11 @@ impl Command {
             Self::SetSource => "editor.set_source",
             Self::Open => "editor.open",
             Self::SaveAs => "editor.save_as",
+            Self::New => "editor.new",
+            Self::Save => "editor.save",
+            Self::Tabs => "editor.tabs",
+            Self::SelectTab => "editor.select_tab",
+            Self::CloseTab => "editor.close_tab",
             Self::Connect => "connection.connect",
             Self::Connection => "connection.status",
             Self::Build => "build.start",
@@ -37,6 +42,8 @@ impl Command {
         match self {
             Self::Open => "Open…",
             Self::SaveAs => "Save As…",
+            Self::New => "New",
+            Self::Save => "Save",
             Self::Connect => "Connect",
             Self::Build => "Run",
             Self::Theme => "Theme",
@@ -50,7 +57,7 @@ impl Command {
 
     // Executable configuration is local-only; remote file commands also require a workspace grant.
     pub fn remote(self) -> bool {
-        !matches!(self, Self::Configure)
+        !matches!(self, Self::Configure | Self::Save)
     }
 
     pub fn schema(self) -> Value {
@@ -60,6 +67,7 @@ impl Command {
                 "expected_revision":{"type":"integer","minimum":0},
                 "replace_dirty":{"type":"boolean"}
             }), json!(["source","expected_revision","replace_dirty"])),
+            Self::SelectTab | Self::CloseTab => (json!({"id":{"type":"integer","minimum":1}}), json!(["id"])),
             Self::Open | Self::SaveAs => (json!({"path":{"type":"string"}}), json!(["path"])),
             Self::ScreenshotStatus => (json!({"capture_id":{"type":"integer","minimum":1}}), json!(["capture_id"])),
             Self::Theme => (json!({"dark":{"type":"boolean"}}), json!(["dark"])),
