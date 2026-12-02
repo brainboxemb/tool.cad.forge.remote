@@ -22,7 +22,7 @@ Launch with a random 64-hex-character `FORGE_REMOTE_CONTROL_TOKEN` to enable the
 
 UI: original neutral gray/blue light and dark styling, standard egui controls, no borrowed logos or interface artwork. ArtCraft/Craft Anything and SolidCraft are architectural references, not dependencies.
 
-See docs/changes/0001-native-editor.md. The new Native runtime and desktop integration are candidates under CI, not a qualified release.
+See docs/changes/0001-native-editor.md. Linux Native runtime and full desktop integration passed in run 46918635316. Windows platform qualification and manual GUI acceptance are separate gates; this is not a qualified release. See [Windows manual acceptance record](docs/acceptance/windows-preview.md).
 
 ## Development and CI
 
