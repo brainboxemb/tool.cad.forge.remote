@@ -5,7 +5,7 @@ use forge_runtime::{Host, HostError, Request};
 use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -28,20 +28,50 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Val
     drop(desktop);
 
     let stage = tempfile::Builder::new().prefix("forge-cad-remote-").tempdir().map_err(|e| e.to_string())?;
-    let result = run_child(cli, source, stage.path())?;
-    let output = stage.path().join("model.sc");
+    let workspace = canonical_workspace(stage.path())?;
+    let result = run_child(cli, source, &workspace)?;
+    let output = workspace.join("model.sc");
     if !output.is_file() {
         return Err("Native worker did not produce a design file.".into());
     }
-    let mut desktop = Session::desktop(cli, port, Some(stage.path()), &["execute", "open", "documents"])?;
+    let mut desktop = Session::desktop(cli, port, Some(&workspace), &["execute", "open", "documents"])?;
     check_token(&mut desktop, expected)?;
     // From here the desktop may have opened the file even if its reply is lost. Keep it.
-    let directory = stage.keep();
-    let output = directory.join("model.sc");
+    let _retained_directory = stage.keep();
     let path = output.to_str().ok_or("Non-UTF-8 generated design path")?;
     let opened = desktop.tool("open", json!({"path":path,"new_tab":true}))
         .map_err(|e| format!("Build staged at {path}, but desktop open failed or outcome is unknown: {e}"))?;
     Ok(json!({"mode":"native","design_path":path,"build":result,"desktop_open":opened}))
+}
+
+/// Resolve the existing directory itself, never a not-yet-created output file.
+/// SolidCraft rejects DOS short names and Windows device namespaces in agent paths.
+/// Canonicalize first (expands aliases), then express a local disk path in ordinary syntax.
+/// This does not bypass SolidCraft's path authorization or add any other allowed directory.
+fn canonical_workspace(path: &Path) -> Result<PathBuf, String> {
+    let resolved = path.canonicalize().map_err(|e| format!("Cannot resolve staging workspace: {e}"))?;
+    if !resolved.is_dir() {
+        return Err("Staging workspace is not a directory.".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let prefix = match resolved.components().next() {
+            Some(Component::Prefix(prefix)) => prefix.kind(),
+            _ => return Err("Staging workspace has no Windows drive.".into()),
+        };
+        match prefix {
+            Prefix::VerbatimDisk(_) => {
+                let text = resolved.to_str().ok_or("Non-UTF-8 workspace")?;
+                let ordinary = text.strip_prefix(r"\\?\").ok_or("Invalid canonical drive path")?;
+                return Ok(PathBuf::from(ordinary));
+            }
+            Prefix::Disk(_) => return Ok(resolved),
+            _ => return Err("Native staging requires a local Windows drive.".into()),
+        }
+    }
+    #[cfg(not(windows))]
+    Ok(resolved)
 }
 
 fn check_token(session: &mut Session, expected: &Token) -> Result<(), String> {
@@ -121,11 +151,11 @@ fn worker() -> Result<Value, String> {
     let input: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let cli = input["cli"].as_str().ok_or("Missing CLI")?;
     let source = input["source"].as_str().ok_or("Missing source")?;
-    let workspace = Path::new(input["workspace"].as_str().ok_or("Missing workspace")?);
+    let workspace = canonical_workspace(Path::new(input["workspace"].as_str().ok_or("Missing workspace")?))?;
     if source.trim().is_empty() || source.len() > mcp::MAX_SOURCE {
         return Err("Invalid source size".into());
     }
-    let host = Rc::new(StagingHost { session: RefCell::new(Session::headless(cli, workspace)?) });
+    let host = Rc::new(StagingHost { session: RefCell::new(Session::headless(cli, &workspace)?) });
     let request = Request { source, filename: "document://remote/model.py" };
     let result = forge_runtime::execute(&request, host.clone()).map_err(|error| error.0)?;
     if result["ok"] != true { return Ok(result); }
@@ -162,6 +192,26 @@ fn allowed_command(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staging_workspace_resolves_existing_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let nested = root.path().join("Forge staging café");
+        std::fs::create_dir(&nested).unwrap();
+        let resolved = canonical_workspace(&nested.join("..").join("Forge staging café")).unwrap();
+        assert!(resolved.is_absolute());
+        assert_eq!(resolved.canonicalize().unwrap(), nested.canonicalize().unwrap());
+        assert!(canonical_workspace(&nested.join("absent")).is_err());
+        let file = nested.join("file");
+        std::fs::write(&file, b"test").unwrap();
+        assert!(canonical_workspace(&file).is_err());
+        #[cfg(windows)]
+        {
+            assert!(matches!(resolved.components().next(), Some(std::path::Component::Prefix(p))
+                if matches!(p.kind(), std::path::Prefix::Disk(_))));
+            assert!(!resolved.to_string_lossy().starts_with(r"\\?\"));
+        }
+    }
 
     #[test]
     fn staging_adapter_policy() {

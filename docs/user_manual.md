@@ -57,4 +57,4 @@ Vermeld bij een issue het manifest (zonder geheime gegevens), Windows-versie, mo
 
 ## 6. Grenzen van de preview
 
-Eenvoudige editor, geen definitieve installer, syntax highlighting of autocomplete; geen live update van een eerder gegenereerd tabblad. Tijdelijke staging-bestanden blijven bewaard. Plugin mode, WASM en macOS vallen buiten de eerste Windows-preview. Remote Control is standaard uitgeschakeld; voor geavanceerde lokale automatisering zie developer_manual.md. Een Python-installatie is alleen nodig als je zelf ontwikkeltools wilt gebruiken.
+Eenvoudige editor, geen definitieve installer, syntax highlighting of autocomplete; geen live update van een eerder gegenereerd tabblad. Tijdelijke staging-bestanden blijven bewaard. Gebruik een lokale Windows-schijf voor de tijdelijke map; de adapter zet bestaande korte DOS-padnamen om naar volledige paden zonder SolidCraft-toegangscontrole te versoepelen. Plugin mode, WASM en macOS vallen buiten de eerste Windows-preview. Remote Control is standaard uitgeschakeld; voor geavanceerde lokale automatisering zie developer_manual.md. Een Python-installatie is alleen nodig als je zelf ontwikkeltools wilt gebruiken.

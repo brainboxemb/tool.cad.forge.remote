@@ -22,6 +22,9 @@ def worker(remote, cli, source, workspace):
 
 def native_commands(cli, design, commands):
     """Reopen the saved design in a fresh SolidCraft process; no Forge-side measurement."""
+    # Windows temp roots can use DOS aliases. Resolve the actual saved file for
+    # the independent CLI, but keep the original workspace in the worker request.
+    design = design.resolve(strict=True)
     messages = [
         {"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-06-18","capabilities":{},
@@ -85,6 +88,8 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="native-worker-ci-") as directory:
             root = Path(directory)
+            evidence["workspace_input"] = str(root)
+            evidence["workspace_resolved"] = str(root.resolve(strict=True))
             for name, (source, volumes) in cases.items():
                 workspace = root / name
                 workspace.mkdir()
