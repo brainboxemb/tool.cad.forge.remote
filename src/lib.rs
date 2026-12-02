@@ -2,6 +2,7 @@
 pub mod commands;
 pub mod document;
 pub mod document_io;
+pub mod execution;
 pub mod mcp;
 
 #[cfg(feature = "native-runtime")]

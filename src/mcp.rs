@@ -110,18 +110,18 @@ impl Session {
         }
     }
 
-    #[cfg(feature = "native-runtime")]
+    #[cfg(any(feature = "native-runtime", test))]
     pub(crate) fn tool(&mut self, name: &str, arguments: Value) -> Result<Value, String> {
         let reply = self.request("tools/call", json!({"name":name,"arguments":arguments}))?;
         payload(&reply)
     }
 
-    #[cfg(feature = "native-runtime")]
+    #[cfg(any(feature = "native-runtime", test))]
     pub(crate) fn native_call(&mut self, command: &str, params: Value) -> Result<Value, String> {
         self.tool("execute", json!({"command":command,"params":params}))
     }
 
-    #[cfg(feature = "native-runtime")]
+    #[cfg(any(feature = "native-runtime", test))]
     pub(crate) fn native_token(&mut self) -> Result<Token, String> {
         let value = self.native_call("document.revision", json!({}))?;
         let document_id = value["document_id"].as_str().filter(|s| !s.is_empty()).ok_or("Missing desktop document ID")?;
@@ -226,6 +226,24 @@ mod tests {
         let mut rejected = open("reject-build").unwrap();
         let expected = rejected.status().unwrap();
         assert!(rejected.build("from forge import Box", &expected).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires Python stdio fixture; run the stub action"]
+    fn native_stdio_roundtrip() {
+        let python = std::env::var("FORGE_TEST_PYTHON").expect("stub action supplies Python");
+        let peer = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mcp_peer.py");
+        let open = |scenario: &str| Session::start(&python,
+            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &["execute", "open", "documents"]);
+        let mut session = open("native-success").unwrap();
+        let token = session.native_token().unwrap();
+        assert_eq!(token.document_id, "stub-native");
+        assert_eq!(token.revision, "7");
+        assert_eq!(session.native_call("inspect.measure", json!({})).unwrap()["stub"], true);
+        let mut rejected = open("native-error").unwrap();
+        assert!(rejected.native_call("inspect.measure", json!({})).is_err());
+        let mut malformed = open("native-invalid-revision").unwrap();
+        assert!(malformed.native_token().is_err());
     }
 
 }

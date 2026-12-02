@@ -67,7 +67,7 @@ class Build:
     def stub(self):
         env = dict(os.environ, FORGE_TEST_PYTHON=sys.executable)
         self._cargo("stub-stdio", "test", "--no-default-features", "--lib",
-                    "mcp::tests::stub_stdio_roundtrip", "--", "--ignored", "--exact", env=env)
+                    "mcp::tests", "--", "--ignored", env=env)
 
     def prepare_forge(self):
         self._command("forge-source-inventory", sys.executable, "scripts/prepare_forge.py")

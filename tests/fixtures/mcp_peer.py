@@ -11,13 +11,24 @@ for line in sys.stdin:
     if method == "initialize":
         result = {"protocolVersion": "bad" if scenario == "bad-protocol" else "2025-06-18"}
     elif method == "tools/list":
-        names = ["forge-preview.status", "forge-preview.build-source"]
+        names = (["execute", "open", "documents"] if scenario.startswith("native-")
+                 else ["forge-preview.status", "forge-preview.build-source"])
         if scenario == "missing-tool":
             names.pop()
         result = {"tools": [{"name": name} for name in names]}
     elif method == "tools/call":
         args = message["params"]
-        if args["name"] == "forge-preview.status":
+        if args["name"] == "execute":
+            command = args["arguments"]["command"]
+            if command == "document.revision":
+                payload = {"document_id": "stub-native",
+                           "revision": "bad" if scenario == "native-invalid-revision" else 7}
+            elif command == "inspect.measure":
+                payload = {"stub": True}
+            else:
+                raise AssertionError(command)
+            result = {"isError": scenario == "native-error", "structuredContent": {"result": payload}}
+        elif args["name"] == "forge-preview.status":
             result = {"structuredContent": {"document_id": "stub-document", "revision": "stub-revision"}}
         elif args["name"] == "forge-preview.build-source":
             assert args["arguments"]["document_id"] == "stub-document"
