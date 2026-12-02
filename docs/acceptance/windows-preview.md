@@ -45,3 +45,10 @@ Windows CI establishes native geometry, including the exact binary used in this 
 Verify default port 27878, selectable Run output and Copy output, Communication and Copy communication (no credentials), visible Connected state after opening a different source and successful Native Run, and a user parameter snapshot after a parameterized model. Verify failure output after attempting an unavailable port; reconnect only when necessary. Confirm no automatic execution on source open.
 
 Test normal SolidCraft Preferences control enablement and token-file discovery, CLI selection through Browse, and a deliberately unavailable port. Never copy or include token contents in the report.
+
+## Layout acceptance (#6)
+
+- One native application title; interior begins with File/Edit/View/Tools/Help, not a second application heading.
+- In light and dark themes check text contrast, selected tabs, enabled/disabled Run and connection state.
+- Drag the visible diagnostics grip up and down. Collapse and Expand must preserve the preferred expanded height and leave the status bar visible. Check at minimum window size, then maximize and resize again.
+- Check that menu Copy/Paste operate on the source editor and do not execute a model. Run output and Communication retain their own copy actions.

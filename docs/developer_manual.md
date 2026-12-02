@@ -111,3 +111,5 @@ The Linux desktop acceptance uses a host-generated token file in an isolated con
 The portable archive includes the exact checkout CHANGELOG.md alongside both manuals and the qualified binary. The manifest commit identifies the preview; do not infer a production release from the Cargo package version.
 
 The diagnostics dock uses an exact-height egui panel with explicit visible pointer grip, bounded preferred expanded height, collapse/expand toggle and available-space-filling scroll content. The UI acceptance checks actual collapse, restore and pointer resizing. Native title bar remains OS-managed; no duplicate app heading.
+
+The menu uses the existing command dispatcher and egui viewport clipboard requests directed at the source editor. Theme selection shares one style function, including contrast-aware selection colors and consistent spacing. The primary Run button has an accent only while enabled; disabled execution remains visibly disabled.
