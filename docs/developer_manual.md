@@ -144,3 +144,7 @@ Step0050: shared runtime 33f69016bb117672c11a13cebaa797bf83cb382a is tree-identi
 ## Rust cache identity
 
 The CI action creates a deterministic, isolated RUSTUP_HOME under the disposable runner temporary directory, installs the configured Rust compiler, and checks that no unrelated installed toolchain can influence the Rust cache key. Local builds and developer toolchains are unaffected. The cache still uses the normal compiler/host, lock and environment hashes. PR-ref scope remains separate; benchmark reuse on the same ref and after trusted default-branch cache warming. No dependency or consumer pin is changed.
+
+## Observed connected host identity (#23)
+
+SolidCraft v0.53.0 `crates/mcp/src/tools.rs` advertises a read-only `version` tool, delegated to the selected backend's `ui.help`. This reports the actual desktop when `mode == app`; `initialize.serverInfo` identifies the CLI MCP server and cannot prove the desktop version. Record bounded optional version/commit values in the verified connection token, refresh after publication before final revision confirmation, clear on failure or configuration changes. Do not query on each frame, gate model execution on version equality, persist live values in the package manifest, or expose diagnostics/credentials. Missing or malformed optional version responses remain unavailable. Core/stdio tests cover missing/headless/malformed tool responses. The full actual GUI gate compares the observed value with direct `ui.help` independently before and after runs. Windows visual acceptance remains manual.

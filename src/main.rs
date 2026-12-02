@@ -299,8 +299,9 @@ impl eframe::App for Editor {
         let ctx = root.ctx().clone();
         self.rendered_frames += 1;
         self.ui_controls.clear();
+        let host = self.execution.host_build();
         egui::Window::new("About Forge CAD Remote").open(&mut self.about_open)
-            .default_width(510.0).vscroll(true).show(&ctx, build_identity::about);
+            .default_width(510.0).vscroll(true).show(&ctx, |ui| build_identity::about(ui, host));
         let busy = self.execution.busy();
         if !busy {
             for (key, modifiers, command) in [

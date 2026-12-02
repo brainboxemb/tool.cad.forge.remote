@@ -320,11 +320,18 @@ def main():
             connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
             assert connection["state"] == "connected", connection
             assert connection["document"]["document_id"] == initial["document_id"]
+            independent_host = cad("ui.help")
+            observed = connection["host_build"]
+            assert observed["mode"] == "app", observed
+            assert observed["version"] == independent_host["version"], observed
+            assert observed["commit"] == independent_host["commit"], observed
+            assert rpc("app.info")["build_identity"] == identity
             job = rpc("build.start")
             built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert built["job_id"] == job["job_id"] and built["state"] == "success", built
             assert built["result"]["mode"] == "native", built
             assert rpc("connection.status")["state"] == "connected", built
+            assert rpc("connection.status")["host_build"] == observed
             assert "solid.box" in rpc("ui.state")["communication"]
             assert "parameters.list" in rpc("ui.state")["communication"]
             assert cad_token not in rpc("ui.state")["communication"]
@@ -355,6 +362,7 @@ def main():
             assert second["state"] == "success", second
             assert second["job_id"] == 2
             assert rpc("connection.status")["state"] == "connected"
+            assert rpc("connection.status")["host_build"] == observed
             rows = rpc("ui.state")["parameters"]
             assert any(row["name"] == "width_mm" and row["display_value"] == 60 for row in rows), rows
             independent_parameters = cad("engine.execute", {"command":"parameters.list","params":{"filter":"user"}})
@@ -372,6 +380,7 @@ def main():
             rpc("build.start")
             failed = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert failed["state"] == "unknown_or_failed", failed
+            assert rpc("connection.status")["host_build"] is None
             assert cad("document.revision") == after, "Invalid source changed the desktop design"
             cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})
             preserved = cad("engine.execute", {"command":"inspect.measure","params":{}})
@@ -381,7 +390,7 @@ def main():
                              "open_tabs": tabs, "second_run": second, "parameter_snapshot": rows, "invalid_build": failed,
                              "copied_trace": copied_trace, "parameter_screenshot": parameter_screenshot,
                              "second_measure": second_measure, "connection_failure": connect_error,
-                             "authentication": "host-generated token file",
+                             "authentication": "host-generated token file", "observed_host_build": observed,
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")

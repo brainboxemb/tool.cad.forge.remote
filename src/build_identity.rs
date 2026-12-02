@@ -27,7 +27,7 @@ pub fn summary() -> String {
         field(&v["forge"], "step"), field(&v, "solidcraft_target"))
 }
 
-pub fn about(ui: &mut eframe::egui::Ui) {
+pub fn about(ui: &mut eframe::egui::Ui, host: Option<&forge_cad_remote::mcp::HostBuild>) {
     let v = metadata();
     ui.strong("Forge CAD Remote — development preview");
     for (name, value) in [
@@ -47,7 +47,14 @@ pub fn about(ui: &mut eframe::egui::Ui) {
         ui.label(name);
         ui.add(eframe::egui::Label::new(value).selectable(true).wrap());
     }
-    ui.label("Connected SolidCraft version: not reported by the current connection protocol.");
+    ui.label("Connected SolidCraft (observed app)");
+    match host {
+        Some(host) => {
+            ui.label(&host.version);
+            ui.label(host.commit.as_deref().unwrap_or("Commit not reported"));
+        }
+        None => { ui.label("Not connected or version unavailable"); }
+    }
     if ui.button("Copy build information").clicked() {
         ui.ctx().copy_text(serde_json::to_string_pretty(&v).expect("serializable identity"));
     }

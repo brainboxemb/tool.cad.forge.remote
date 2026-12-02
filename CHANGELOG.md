@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Report the actual connected SolidCraft desktop version and commit in About and connection status, independently of the immutable target version (#23).
 - Help > About, copyable immutable development build identity, --version-json and portable manifest provenance (#19).
 - Independent source tabs, multi-select Open, New/Save/Save As and keyboard shortcuts; version/revision in the title bar and version in manifest (#5).
 - External-to-editor system clipboard regression test (#5).
