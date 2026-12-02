@@ -70,3 +70,7 @@ Open ondersteunt meerdere geselecteerde Python-bestanden. Sneltoetsen: Ctrl+N, C
 Diagnostics is een echt onderpaneel met Run output, Communication en Parameters. Gebruik de zichtbare bovenrand om de hoogte aan te passen of Collapse/Expand om de inhoud tijdelijk te verbergen. De statusbalk blijft zichtbaar. De native titelbalk is de enige applicatietitel; de toolbar is voor werkruimtecommando's.
 
 De menubalk bevat File, Edit, View, Tools en Help. Edit gebruikt het echte systeemclipboard voor de broneditor. De Run-knop is de primaire actie; de verbindings- en versiestatus staan in een aparte statusbalk.
+
+## Afsluiten
+
+Het kruisje of File → Exit sluit een schoon document direct. Bij gewijzigde tabbladen verschijnt een dialoog: Save all and close, Discard and close of Cancel. Bij een lopende CAD-bewerking blijft het venster open totdat deze klaar is; je kunt de afsluitvraag annuleren. Een geannuleerde of mislukte opslag laat de nog niet opgeslagen tabbladen open.

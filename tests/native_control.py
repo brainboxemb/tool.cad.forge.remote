@@ -13,6 +13,7 @@ import threading
 import time
 import tempfile
 from pathlib import Path
+from x11_close import request_close
 
 
 def main():
@@ -373,10 +374,41 @@ def main():
                              "authentication": "host-generated token file",
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        # Exercise the actual native close event, not an RPC shutdown shortcut.
+        current = rpc("editor.get_source")
+        if not current["dirty"]:
+            rpc("editor.set_source", {"source":current["source"] + "\\n# unsaved close probe",
+                                      "expected_revision":current["revision"],"replace_dirty":True})
+        original = rpc("editor.get_source")
+        request_close(focus_editor())
+        wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"], 10)
+        click_control("ui.close_cancel")
+        wait_for(lambda:rpc("ui.state"), lambda v:not v["close_prompt"], 10)
+        assert rpc("editor.get_source") == original
+        request_close(focus_editor())
+        wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"], 10)
+        click_control("ui.close_discard")
+        assert process.wait(timeout=15) == 0
+        # A fresh clean editor must close without confirmation.
+        clean = subprocess.Popen([sys.argv[1]], env=dict(env, FORGE_REMOTE_CONTROL_TOKEN=""))
+        try:
+            def clean_window():
+                result = subprocess.run(["xdotool","search","--onlyvisible","--pid",str(clean.pid),
+                                         "--name","^Forge CAD Remote "], capture_output=True,text=True)
+                return result.stdout.splitlines()
+            windows = wait_for(clean_window, bool, 30)
+            request_close(windows[0])
+            assert clean.wait(timeout=15) == 0
+        finally:
+            if clean.poll() is None:
+                clean.terminate()
+                clean.wait(timeout=10)
+        evidence["native_close"] = {"cancel_preserved_source":True,"discard_exited":True,"clean_exited":True}
         Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         print(json.dumps(evidence, indent=2))
     finally:
-        process.terminate()
+        if process.poll() is None:
+            process.terminate()
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:

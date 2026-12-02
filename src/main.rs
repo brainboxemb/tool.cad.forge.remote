@@ -26,6 +26,9 @@ struct Editor {
     dock_height: f32,
     dock_preferred_height: f32,
     dark: bool,
+    close_prompt: bool,
+    close_approved: bool,
+    close_error: Option<String>,
     source_widget_id: Option<egui::Id>,
 
     control: Option<Receiver<control::Request>>,
@@ -52,6 +55,9 @@ impl Default for Editor {
             dock_height: 210.0,
             dock_preferred_height: 210.0,
             dark: true,
+            close_prompt: false,
+            close_approved: false,
+            close_error: None,
             source_widget_id: None,
 
             control: None,
@@ -65,7 +71,7 @@ impl Default for Editor {
 
 impl Editor {
     fn enabled(&self, command: Command) -> bool {
-        let idle = !self.execution.busy();
+        let idle = !self.execution.busy() && !self.close_prompt && !self.close_approved;
         match command {
             Command::Open | Command::New | Command::SelectTab | Command::CloseTab => idle,
             Command::Save | Command::SaveAs | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle,
@@ -170,7 +176,7 @@ impl Editor {
             }
             Command::UiState => Ok(json!({"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"parameters":self.parameters,
-                "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,
+                "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
@@ -228,6 +234,64 @@ impl Editor {
         }
     }
 
+    fn show_close_prompt(&mut self, ctx: &egui::Context) {
+        if !self.close_prompt { return; }
+        let busy = self.execution.busy();
+        let dirty = self.document.any_dirty();
+        let response = egui::Modal::new(egui::Id::new("close-application")).show(ctx, |ui| {
+            ui.heading("Close Forge CAD Remote?");
+            if busy {
+                ui.label("An operation is still running. Finish it before closing; the CAD worker will not be abandoned.");
+            } else if dirty {
+                ui.label("One or more Python tabs contain unsaved changes.");
+            } else {
+                ui.label("The operation has finished. Close the application?");
+            }
+            if let Some(error) = &self.close_error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            let mut action = 0;
+            ui.horizontal(|ui| {
+                let cancel = ui.button("Cancel");
+                self.ui_controls.push(json!({"command":"ui.close_cancel","enabled":true,
+                    "rect":{"x":cancel.rect.min.x,"y":cancel.rect.min.y,"width":cancel.rect.width(),"height":cancel.rect.height()}}));
+                if cancel.clicked() { action = 1; }
+                if !busy {
+                    if dirty {
+                        let save = ui.button("Save all and close");
+                        self.ui_controls.push(json!({"command":"ui.close_save","enabled":true,
+                            "rect":{"x":save.rect.min.x,"y":save.rect.min.y,"width":save.rect.width(),"height":save.rect.height()}}));
+                        if save.clicked() { action = 2; }
+                    }
+                    let discard = ui.button(if dirty {"Discard and close"} else {"Close"});
+                    self.ui_controls.push(json!({"command":"ui.close_discard","enabled":true,
+                        "rect":{"x":discard.rect.min.x,"y":discard.rect.min.y,"width":discard.rect.width(),"height":discard.rect.height()}}));
+                    if discard.clicked() { action = 3; }
+                }
+            });
+            action
+        });
+        match response.inner {
+            1 => { self.close_prompt = false; self.close_error = None; }
+            2 => {
+                match self.document.save_all(|id| rfd::FileDialog::new()
+                    .add_filter("Python", &["py"]).set_file_name(format!("model-{id}.py")).save_file()) {
+                    Ok(()) => self.approve_close(ctx),
+                    Err(error) => self.close_error = Some(error),
+                }
+            }
+            3 => self.approve_close(ctx),
+            _ if response.should_close() => { self.close_prompt = false; self.close_error = None; }
+            _ => {}
+        }
+    }
+
+    fn approve_close(&mut self, ctx: &egui::Context) {
+        self.close_approved = true;
+        self.close_prompt = false;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
     fn poll_control(&mut self, ctx: &egui::Context) {
         // Queue is bounded; avoid starving the actual frame.
         for _ in 0..8 {
@@ -278,9 +342,12 @@ impl Editor {
 impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
-        if ctx.input(|i| i.viewport().close_requested()) && (self.document.any_dirty() || self.execution.busy()) {
+        if ctx.input(|i| i.viewport().close_requested()) {
+            if self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.execution.busy()) {
+                return;
+            }
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.output = "Save all modified tabs and finish the current operation before closing.".into();
+            self.close_prompt = true;
         }
         self.capture.poll();
         self.poll_control(ctx);
@@ -295,7 +362,7 @@ impl eframe::App for Editor {
         self.rendered_frames += 1;
         self.ui_controls.clear();
         let busy = self.execution.busy();
-        if !busy {
+        if !busy && !self.close_prompt && !self.close_approved {
             for (key, modifiers, command) in [
                 (egui::Key::N, egui::Modifiers::COMMAND, Command::New),
                 (egui::Key::O, egui::Modifiers::COMMAND, Command::Open),
@@ -314,6 +381,8 @@ impl eframe::App for Editor {
                     self.command_button(ui, Command::Open, &ctx);
                     self.command_button(ui, Command::Save, &ctx);
                     self.command_button(ui, Command::SaveAs, &ctx);
+                    ui.separator();
+                    if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
                 ui.menu_button("Edit", |ui| {
                     for (label, action) in [
@@ -546,6 +615,7 @@ impl eframe::App for Editor {
                 }
             });
         });
+        self.show_close_prompt(&ctx);
     }
 }
 
