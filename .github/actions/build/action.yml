@@ -1,0 +1,63 @@
+name: Run configured build
+description: Resolve repository build selection, prepare runner, execute and retain evidence.
+inputs:
+  profile:
+    description: Optional profile override
+    default: ""
+outputs:
+  matrix:
+    description: Secondary runners selected by the build plan
+    value: ${{ steps.plan.outputs.matrix }}
+  secondary_profile:
+    description: Profile for secondary runners
+    value: ${{ steps.plan.outputs.secondary_profile }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - run: python -m pip install -r requirements-build.txt
+      shell: bash
+    - id: plan
+      name: Resolve build plan
+      shell: bash
+      env:
+        BUILD_PROFILE: ${{ inputs.profile }}
+      run: python modules/ci/run.py --dry-run --github-output "$GITHUB_OUTPUT"
+    - if: steps.plan.outputs.rust_enabled == 'true'
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ steps.plan.outputs.rust }}
+    - if: steps.plan.outputs.rust_enabled == 'true'
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ steps.plan.outputs.cache_lane }}
+        cache-on-failure: true
+    - if: steps.plan.outputs.cache_paths != ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.plan.outputs.cache_paths }}
+        key: inputs-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-${{ steps.plan.outputs.input_key }}
+    - name: Prepare configured runner dependencies
+      shell: bash
+      env:
+        BUILD_PROFILE: ${{ steps.plan.outputs.profile }}
+      run: python modules/ci/run.py --prepare-runner
+    - name: Execute selected build
+      shell: bash
+      env:
+        BUILD_PROFILE: ${{ steps.plan.outputs.profile }}
+      run: python modules/ci/run.py
+    - if: always() && steps.plan.outcome == 'success'
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ runner.os }}-${{ runner.arch }}
+        path: ${{ steps.plan.outputs.evidence_paths }}
+        if-no-files-found: warn
+    - if: success() && steps.plan.outputs.artifact_paths != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.plan.outputs.artifact_name }}-${{ runner.os }}-${{ runner.arch }}
+        path: ${{ steps.plan.outputs.artifact_paths }}
+        if-no-files-found: error

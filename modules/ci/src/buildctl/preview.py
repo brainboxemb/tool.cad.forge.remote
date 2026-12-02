@@ -1,0 +1,46 @@
+"""Package only the exact binary that passed real independent CAD geometry."""
+import hashlib
+import json
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+
+
+REQUIRED_NATIVE_CASES = frozenset({
+    "box", "parametric_box", "sketch_plate", "component",
+    "invalid_dimension", "syntax_error",
+})
+
+
+def package(root: Path, binary: Path, config: dict) -> dict:
+    evidence = json.loads((root / "native-headless-evidence.json").read_text(encoding="utf-8"))
+    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    if evidence.get("result") != "passed" or evidence.get("binary_sha256") != digest:
+        raise ValueError("Preview binary does not match successful native acceptance evidence")
+    cases = evidence.get("cases", {})
+    if set(cases) != REQUIRED_NATIVE_CASES or any(case.get("result") != "passed" for case in cases.values()):
+        raise ValueError("Incomplete native geometry acceptance")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    output = root / "build/preview"
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True)
+    shutil.copy2(binary, output / binary.name)
+    shutil.copy2(root / "docs/preview/README.md", output / "README.md")
+    for manual in ("user_manual.md", "developer_manual.md"):
+        shutil.copy2(root / "docs" / manual, output / manual)
+    examples = output / "examples"
+    shutil.copytree(root / "tests/fixtures/models", examples, ignore=shutil.ignore_patterns("README.md", "__pycache__", "*.pyc"))
+    (examples / "box.py").write_text("from forge import Box\nmodel = Box(20, 10, 5)\n", encoding="utf-8")
+    (examples / "syntax_error.py").write_text("from forge import Box\nmodel = Box(\n", encoding="utf-8")
+    (examples / "invalid_box.py").write_text("from forge import Box\nmodel = Box(0, 10, 5)\n", encoding="utf-8")
+    manifest = {"status": "experimental-native-preview", "platform": platform.system(),
+                "remote_commit": revision, "shared_runtime": config["shared_runtime"],
+                "solidcraft": config["toolchain"]["solidcraft"],
+                "binary": binary.name, "binary_sha256": digest,
+                "native_cases": sorted(cases),
+                "gui_qualification": "linux-only; Windows UI is manual preview acceptance"}
+    (output / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    shutil.copy2(root / "native-headless-evidence.json", output / "native-headless-evidence.json")
+    return manifest

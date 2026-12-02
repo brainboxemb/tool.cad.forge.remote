@@ -1,0 +1,39 @@
+[package]
+name = "forge-cad-remote"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[features]
+default = ["desktop", "native-runtime"]
+desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
+native-runtime = ["dep:forge-runtime"]
+
+[[bin]]
+name = "forge-cad-remote"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[example]]
+name = "native_worker"
+path = "examples/native_worker.rs"
+required-features = ["native-runtime"]
+
+[dependencies]
+eframe = { optional = true, version = "0.37", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
+serde_json = "1"
+rfd = { version = "0.17", optional = true }
+tempfile = "3"
+base64 = { version = "0.22", optional = true }
+png = { version = "0.18", optional = true }
+forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"], optional = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

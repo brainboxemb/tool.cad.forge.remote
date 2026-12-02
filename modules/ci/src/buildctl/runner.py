@@ -1,0 +1,159 @@
+"""Run identical local/CI actions with per-action timing and logs."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+from . import preview, runtime_dependency
+
+
+ROOT = Path(__file__).resolve().parents[4]
+SYSTEM = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}
+
+
+class Build:
+    def __init__(self, config, profile, actions):
+        self.config = config
+        self.actions = actions
+        self.runtime_path = ROOT / '.deps/forge-runtime'
+        self.output = ROOT / "build"
+        self.logs = self.output / "logs"
+        self.logs.mkdir(parents=True, exist_ok=True)
+        self.report = {"profile": profile, "platform": SYSTEM[platform.system()],
+                       "toolchain": config["toolchain"], "result": "failed", "actions": []}
+
+    def run(self):
+        try:
+            for name in self.actions:
+                started = time.monotonic()
+                entry = {"name": name, "result": "failed"}
+                self.report["actions"].append(entry)
+                print(f"\n=== {name} ===", flush=True)
+                try:
+                    getattr(self, name.replace("-", "_"))()
+                    entry["result"] = "passed"
+                finally:
+                    entry["seconds"] = round(time.monotonic() - started, 3)
+                    self._write_report()
+            self.report["result"] = "passed"
+            return 0
+        except Exception as error:
+            self.report["error"] = str(error)
+            print(f"Build failed: {error}", flush=True)
+            return 1
+        finally:
+            self._write_report()
+
+    def validate(self):
+        self._command("build-plan-tests", sys.executable, "-m", "unittest", "discover",
+                      "-s", "tests", "-p", "test_build_*.py")
+
+    def prepare_runtime(self):
+        self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
+        self.report["shared_runtime_revision"] = self.config["shared_runtime"]["revision"]
+
+    def dependencies(self):
+        lock = ROOT / "Cargo.lock"
+        if not lock.exists():
+            raise ValueError("Missing committed Cargo.lock; dependency changes require explicit lock maintenance")
+        self.report["cargo_lock_sha256"] = runtime_dependency.check_lock(ROOT, self.runtime_path)
+        shutil.copyfile(lock, self.output / "Cargo.lock")
+
+    def unit(self):
+        self._cargo("core-unit", "test", "--no-default-features", "--lib")
+
+    def stub(self):
+        env = dict(os.environ, FORGE_TEST_PYTHON=sys.executable)
+        self._cargo("stub-stdio", "test", "--no-default-features", "--lib",
+                    "mcp::tests", "--", "--ignored", env=env)
+
+    def prepare_forge(self):
+        runtime_dependency.prepare_sources(ROOT, self.runtime_path, self._command)
+
+    def runtime(self):
+        self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
+
+    def worker_build(self):
+        self._cargo("worker-build", "build", "--no-default-features", "--features", "native-runtime", "--example", "native_worker")
+
+    def host(self):
+        self._command("host-download", sys.executable, "tests/solidcraft_host.py")
+
+    def native_test(self):
+        self._native_test(self._executable("examples/native_worker"))
+
+    def ui_build(self):
+        self._cargo("ui-unit", "test", "--no-default-features", "--features", "desktop", "--bin", "forge-cad-remote")
+        self._cargo("ui-build", "build", "--no-default-features", "--features", "desktop", "--bin", "forge-cad-remote")
+
+    def ui_test(self):
+        self._gui("ui-test", self._executable("forge-cad-remote"))
+
+    def desktop_build(self):
+        self._cargo("desktop-unit", "test", "--bin", "forge-cad-remote")
+        self._cargo("desktop-build", "build", "--bin", "forge-cad-remote")
+        self.report["artifact_sha256"] = hashlib.sha256(self._executable("forge-cad-remote").read_bytes()).hexdigest()
+
+    def desktop_native(self):
+        self._native_test(self._executable("forge-cad-remote"))
+
+    def desktop_e2e(self):
+        self._gui("desktop-e2e", self._executable("forge-cad-remote"), "--solidcraft", ".host")
+
+    def package_preview(self):
+        manifest = preview.package(ROOT, self._executable("forge-cad-remote"), self.config)
+        self.report["preview"] = manifest
+
+    def _native_test(self, exe):
+        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host")
+
+    def _gui(self, name, exe, *args):
+        if platform.system() != "Linux":
+            raise ValueError("GUI gate is currently defined for Linux only")
+        command = [sys.executable, "tests/native_control.py", exe, *args]
+        if not os.environ.get("DISPLAY"):
+            command = ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24", *command]
+        self._command(name, *command, env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
+
+    def _cargo(self, name, action, *args, env=None):
+        self._command(name, "cargo", action, "--locked", *args, env=env)
+
+    def _executable(self, name):
+        return ROOT / "target/debug" / (name + (".exe" if os.name == "nt" else ""))
+
+    def _write_report(self):
+        (self.output / "report.json").write_text(json.dumps(self.report, indent=2), encoding="utf-8")
+
+    def _command(self, label, *args, env=None):
+        command = [str(arg) for arg in args]
+        env = dict(os.environ if env is None else env)
+        env["PYTHONPATH"] = str(ROOT / "modules/ci/src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        print("+", command, flush=True)
+        log_path = self.logs / f"{label}.log"
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+            def drain():
+                for line in process.stdout:
+                    log.write(line)
+                    log.flush()
+                    print(line, end="", flush=True)
+            reader = threading.Thread(target=drain, daemon=True)
+            reader.start()
+            try:
+                status = process.wait(timeout=1800)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise
+            finally:
+                reader.join(timeout=10)
+            if status:
+                raise RuntimeError(f"{label} exited with {status}; see {log_path}")
+

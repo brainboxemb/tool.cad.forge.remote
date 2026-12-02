@@ -1,0 +1,3 @@
+# Forge CAD Remote — portable developer preview
+
+Geen installer. Start met [user_manual.md](user_manual.md) voor de eerste Windows-test. Gebruik [developer_manual.md](developer_manual.md) voor bouwen uit broncode, CI, architectuur en lokale Remote Control API. De exacte versie en hash staan in manifest.json; native-headless-evidence.json bevat het geometriebewijs. Windows GUI-acceptatie is handmatig.

@@ -1,0 +1,41 @@
+# Windows portable preview — acceptance record
+
+This is a recording template for the maintainer's first test, not a claim that Windows GUI acceptance has passed. Use the exact artifact of a green Linux + Windows preview run. Do not replace a failed test with a different binary.
+
+## Identity
+
+| Field | Observation |
+| --- | --- |
+| CI run and artifact link | |
+| Remote commit (manifest.json) | |
+| Shared runtime revision | |
+| Executable SHA-256 (matches manifest) | |
+| Windows version / architecture | |
+| SolidCraft and CLI versions | |
+| Date and tester | |
+
+## Manual acceptance
+
+Prepare a temporary folder, save existing work in SolidCraft, and use only trusted source. Follow the packaged user_manual.md. No Rust, Python or Forge plugin is required.
+
+| ID | Action | Expected observation | Result / notes |
+| --- | --- | --- | --- |
+| W01 | Extract the ZIP and verify the hash | Executable, both manuals, manifest, native evidence and six examples present | |
+| W02 | Start Remote with no control token | Native editor opens; no installer or system Python required; Remote Control disabled | |
+| W03 | Open examples/box.py and edit/save a copy | Local file round trip; no automatic CAD build | |
+| W04 | Start SolidCraft 0.53.0 with control and connect | Correct desktop connected; Build available | |
+| W05 | Build box.py | New design tab, one closed 20×10×5 mm box (1000 mm³); previous design preserved | |
+| W06 | Connect and build parameter_box.py | Parametric body; change width_mm to 80 and rebuild, or change native parameter in the generated design | |
+| W07 | Connect and build parameter_plate.py | Plate with sketch-based feature, visually valid | |
+| W08 | Connect and build component_context.py | Component structure and multiple bodies | |
+| W09 | Connect and build invalid_box.py | INVALID_DIMENSION; no new tab or change to selected design | |
+| W10 | Connect and build syntax_error.py | MODEL_SYNTAX_ERROR and line location; no new tab or change | |
+| W11 | Toggle light/dark; resize editor | UI remains usable; source and output readable | |
+| W12 | Stop SolidCraft and attempt connection | Clear connection failure; no headless fallback | |
+| W13 | Close Remote and reopen the saved source | Source file preserved; no automatic execution | |
+
+Each row: pass, fail or not run. Report failed steps with Build output, model source, manifest identity and optional screenshots. Do not include authentication tokens. A failed manual row is a defect to analyze, not a reason to weaken the Linux or native geometry gates.
+
+## Scope
+
+Windows CI establishes native geometry, including the exact binary used in this package, but not Windows window behavior. Live update of an existing SolidCraft tab, production installer, automatic updates, plugin mode and richer editing features are deferred. Record usability wishes separately from defects in the accepted preview behavior.

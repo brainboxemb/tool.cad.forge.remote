@@ -1,0 +1,287 @@
+"""Smoke test of the actual native editor's shared command dispatcher."""
+import base64
+import json
+import struct
+import os
+import queue
+import secrets
+import shlex
+import socket
+import subprocess
+import sys
+import threading
+import time
+import tempfile
+from pathlib import Path
+
+
+def main():
+    token = secrets.token_hex(32)
+    env = dict(os.environ, FORGE_REMOTE_CONTROL_TOKEN=token)
+    host = None
+    workspace = tempfile.TemporaryDirectory(prefix='remote-ci-')
+    source_workspace = Path(workspace.name) / 'source'
+    source_workspace.mkdir()
+    env['FORGE_REMOTE_WORKSPACE'] = str(source_workspace)
+    cad_port = None
+    cad_token = None
+    native_host = '--solidcraft' in sys.argv
+    if native_host:
+        root = Path(sys.argv[sys.argv.index('--solidcraft') + 1])
+        cli, desktop = (next(root.rglob(name)).resolve() for name in ('solidcraft-cli', 'solidcraft'))
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            cad_port = sock.getsockname()[1]
+        cad_token = secrets.token_hex(32)
+        env.update(FORGE_REMOTE_CLI=str(cli), FORGE_REMOTE_CAD_PORT=str(cad_port),
+                   SOLIDCRAFT_CONTROL_TOKEN=cad_token,
+                   SOLIDCRAFT_CONTROL_DIR=str(Path(workspace.name) / 'control'),
+                   XDG_CONFIG_HOME=str(Path(workspace.name) / "config"),
+                   XDG_DATA_HOME=str(Path(workspace.name) / "data"),
+                   XDG_CACHE_HOME=str(Path(workspace.name) / "cache"))
+    if not native_host:
+        # The real MCP client talks to the same deterministic stdio peer as the core tests.
+        # This is explicitly a stub scenario, not native geometry acceptance.
+        peer = Path(__file__).resolve().parent / "fixtures" / "mcp_peer.py"
+        fake_cli = Path(workspace.name) / "stub-cli"
+        fake_cli.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) +
+                            " -u " + shlex.quote(str(peer)) + " success\n", encoding="utf-8")
+        fake_cli.chmod(0o700)
+        env["FORGE_REMOTE_CLI"] = str(fake_cli)
+    process = subprocess.Popen([sys.argv[1]], env=env, stdout=subprocess.PIPE,
+                               text=True, bufsize=1)
+    lines = queue.Queue()
+
+    def read_stdout():
+        for line in process.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=read_stdout, daemon=True).start()
+    try:
+        deadline = time.monotonic() + 60
+        while True:
+            line = lines.get(timeout=max(0.1, deadline - time.monotonic()))
+            if line is None:
+                raise RuntimeError("Editor exited before control startup")
+            if line.startswith("FORGE_REMOTE_CONTROL_PORT="):
+                port = int(line.partition("=")[2])
+                break
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Control startup")
+        request_id = 0
+
+        def rpc(method, params=None, *, credential=token, error=None):
+            nonlocal request_id
+            request_id += 1
+            request = {"jsonrpc": "2.0", "id": request_id, "method": method,
+                       "params": params or {}, "token": credential}
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+                sock.sendall(json.dumps(request).encode() + b"\n")
+                with sock.makefile("rb") as stream:
+                    response = json.loads(stream.readline(9 * 1024 * 1024))
+            assert response["id"] == request_id, response
+            if error is not None:
+                assert response["error"]["code"] == error, response
+                return None
+            assert "error" not in response, response
+            return response["result"]
+
+        info = rpc("app.info")
+        assert info["instance"] == process.pid
+        assert info["native_runtime"] is native_host
+        rpc("app.info", credential="wrong", error=-32001)
+        rpc("does.not.exist", error=-32601)
+        commands = {entry["id"]: entry for entry in rpc("app.commands")}
+        assert commands["build.start"]["enabled"] is False
+        assert commands["editor.set_source"]["remote"] is True
+        assert commands["connection.configure"]["remote"] is False
+        assert commands["editor.open"]["remote"] is True
+        assert commands["editor.save_as"]["remote"] is True
+        rpc("connection.configure", error=-32002)
+        rpc("build.start", error=-32000)
+        source = "from forge import Box\n# café\n\ndef build():\n    return Box(20, 10, 5)\n"
+        assert rpc("editor.set_source", {"source": source, "expected_revision": 0,
+                                         "replace_dirty": False})["revision"] == 1
+        assert rpc("editor.get_source") == {"source": source, "revision": 1, "dirty": True}
+        rpc("editor.set_source", {"source": "", "expected_revision": 0,
+                                  "replace_dirty": True}, error=-32000)
+        rpc("editor.open", {"path":"existing.py"}, error=-32000)  # dirty guard
+        rpc("editor.save_as", {"path":"../escape.py"}, error=-32000)
+        assert rpc("editor.save_as", {"path":"model.py"})["dirty"] is False
+        assert (source_workspace / "model.py").read_bytes() == source.encode()
+        rpc("editor.save_as", {"path":"model.py"}, error=-32000)
+        rpc("editor.open", {"path":"model.py"})
+        assert rpc("editor.get_source") == {"source":source,"revision":2,"dirty":False}
+        rpc("ui.set_theme", {"dark": False})
+        # The controls must have been observed in a real window frame, not synthesized.
+        state = rpc("ui.state")
+        controls = {entry["command"]: entry for entry in state["controls"]}
+        for name in ("build.start", "editor.set_source", "connection.connect"):
+            assert controls[name]["rect"]["width"] > 0, controls
+            assert controls[name]["rect"]["height"] > 0, controls
+        assert not controls["build.start"]["enabled"], controls
+        assert rpc("build.status")["state"] == "idle"
+        def wait_for(action, predicate, seconds=120):
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                value = action()
+                if predicate(value):
+                    return value
+                time.sleep(.2)
+            raise TimeoutError("Expected state not reached")
+
+        def focus_editor():
+            # Xvfb has no window manager; ensure our actual window is visible and raised.
+            window = subprocess.check_output(
+                ["xdotool", "search", "--onlyvisible", "--pid", str(process.pid),
+                 "--name", "^Forge CAD Remote$"], text=True).splitlines()[0]
+            subprocess.run(["xdotool", "windowraise", window, "windowfocus", window], check=True)
+            return window
+
+        def screenshot(filename):
+            focus_editor()
+            ticket = rpc("ui.screenshot")
+            result = wait_for(lambda: rpc("ui.screenshot_status", {"capture_id":ticket["capture_id"]}),
+                              lambda v: v["state"] != "running", 25)
+            assert result["state"] == "success", result
+            image = result["image"]
+            data = base64.b64decode(image["base64"], validate=True)
+            assert data[:8] == b"\x89PNG\r\n\x1a\n"
+            assert struct.unpack(">II", data[16:24]) == (image["width"], image["height"])
+            assert image["width"] > 100 and image["height"] > 100
+            Path(filename).write_bytes(data)
+            return {"width":image["width"],"height":image["height"],"file":filename}
+
+        evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state,
+                    "editor_screenshot": screenshot("native-editor.png")}
+        if not native_host:
+            # Exercise real pointer and keyboard input against the rendered controls.
+            window = focus_editor()
+
+            def click(name):
+                rect = next(c["rect"] for c in rpc("ui.state")["controls"] if c["command"] == name)
+                x = int(rect["x"] + rect["width"] / 2)
+                y = int(rect["y"] + min(rect["height"] / 2, 15))
+                subprocess.run(["xdotool", "mousemove", "--window", window, str(x), str(y), "click", "1"],
+                               check=True)
+
+            subprocess.run(["xdotool", "windowfocus", window], check=True)
+            click("ui.set_theme")
+            wait_for(lambda: rpc("ui.state"), lambda v: v["dark"], 10)
+            click("editor.set_source")
+            subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+End"], check=True)
+            subprocess.run(["xdotool", "type", "--clearmodifiers", "# typed"], check=True)
+            typed = wait_for(lambda: rpc("editor.get_source"), lambda v: v["source"].endswith("# typed"), 10)
+            assert typed["dirty"], typed
+            # The UI-only binary must refuse Native execution rather than simulate a successful CAD build.
+            click("connection.connect")
+            wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
+            assert rpc("connection.status")["state"] == "disconnected"
+            rpc("execution.set_mode", {"mode": "plugin"})
+            rpc("connection.connect")
+            connected = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] == "connected", 15)
+            assert connected["document"]["document_id"] == "stub-document"
+            wait_for(lambda: rpc("ui.state"), lambda v: any(
+                c["command"] == "build.start" and c["enabled"] for c in v["controls"]), 10)
+            click("build.start")
+            built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] == "success", 15)
+            assert built["result"]["content"][0]["text"] == "stub result"
+            assert rpc("build.status")["job_id"] == 1
+            assert rpc("connection.status")["state"] == "disconnected"
+            evidence.update({"keyboard_source":typed, "stub_build":built,
+                             "stub_screenshot":screenshot("native-stub-build.png")})
+        if native_host:
+            # Start the second GPU application only after proving editor rendering.
+            # Keep its actual startup diagnostics in the CI evidence.
+            with Path("build/logs/solidcraft-desktop.log").open("w", encoding="utf-8") as host_log:
+                host = subprocess.Popen([str(desktop), "--control", str(cad_port)], env=env,
+                                        stdout=host_log, stderr=subprocess.STDOUT)
+            def cad(method, params=None):
+                with socket.create_connection(("127.0.0.1", cad_port), timeout=10) as sock:
+                    sock.sendall(json.dumps({"id": 1, "method": method, "params": params or {},
+                                              "token": cad_token}).encode() + b"\n")
+                    with sock.makefile("rb") as stream:
+                        reply = json.loads(stream.readline(16 * 1024 * 1024))
+                assert reply.get("ok"), reply
+                return reply["result"]
+
+            deadline = time.monotonic() + 60
+            while True:
+                if host.poll() is not None:
+                    raise RuntimeError("SolidCraft desktop exited before control startup")
+                try:
+                    initial = cad("document.revision")
+                    break
+                except (OSError, ValueError, AssertionError):
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(.2)
+            sentinel = cad("engine.execute", {"command":"file.new",
+                                              "params":{"name":"Remote preview sentinel", "new_tab":True}})
+            cad("engine.execute", {"command":"solid.box","params":{"length":7,"width":8,"height":9}})
+            initial = cad("document.revision")
+            assert initial["document_id"] == sentinel["document_id"]
+            original = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert original["body_count"] == 1
+            assert abs(original["bodies"][0]["volume_mm3"] - 504) < .001
+            assert rpc("connection.status")["mode"] == "native"
+            model = "from forge import Box\nmodel = Box(20,10,5)\n"
+            rpc("editor.set_source", {"source": model, "expected_revision": 2, "replace_dirty": True})
+            rpc("connection.connect")
+            connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
+            assert connection["state"] == "connected", connection
+            assert connection["document"]["document_id"] == initial["document_id"]
+            job = rpc("build.start")
+            built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
+            assert built["job_id"] == job["job_id"] and built["state"] == "success", built
+            assert built["result"]["mode"] == "native", built
+            assert abs(built["result"]["build"]["volumes_mm3"][0] - 1000) < .001, built
+            after = cad("document.revision")
+            assert after["document_id"] != initial["document_id"], after
+            measured = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            # Native result is a separate observation of the running desktop, not the worker reply.
+            assert measured["body_count"] == 1, measured
+            assert abs(measured["bodies"][0]["volume_mm3"] - 1000) < .001, measured
+            tabs = cad("engine.execute", {"command":"document.list", "params":{}})
+            ids = {doc["document_id"] for doc in tabs["documents"]}
+            assert {initial["document_id"], after["document_id"]} <= ids, tabs
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})
+            preserved = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert preserved["body_count"] == 1 and abs(preserved["bodies"][0]["volume_mm3"] - 504) < .001
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":after["document_id"]}})
+            after = cad("document.revision")
+            rpc("connection.connect")
+            connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
+            assert connection["state"] == "connected", connection
+            rpc("editor.set_source", {"source": "from forge import Box\nmodel = Box(0,10,5)\n",
+                                      "expected_revision": 3, "replace_dirty": True})
+            rpc("build.start")
+            failed = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
+            assert failed["state"] == "unknown_or_failed", failed
+            assert cad("document.revision") == after, "Invalid source changed the desktop design"
+            evidence.update({"native_build": built, "desktop_measure": measured, "original_measure": preserved,
+                             "open_tabs": tabs, "invalid_build": failed,
+                             "build_screenshot": screenshot("native-build.png")})
+            Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        print(json.dumps(evidence, indent=2))
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        if host is not None:
+            host.terminate()
+            try:
+                host.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                host.kill()
+                host.wait()
+        workspace.cleanup()
+
+
+if __name__ == "__main__":
+    main()

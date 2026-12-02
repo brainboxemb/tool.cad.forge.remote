@@ -1,0 +1,156 @@
+"""Qualify the exact embedded runtime executable against independent native geometry."""
+import hashlib
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from solidcraft_host import executable
+
+
+def worker(remote, cli, source, workspace):
+    request = json.dumps({"cli": str(cli), "source": source, "workspace": str(workspace)})
+    run = subprocess.run([str(remote), "--native-worker"], input=request, capture_output=True,
+                         encoding="utf-8", timeout=140, check=True)
+    try:
+        return json.loads(run.stdout)
+    except ValueError as exc:
+        raise AssertionError(f"Worker did not return JSON: {run.stdout!r}; {run.stderr!r}") from exc
+
+
+def native_commands(cli, design, commands):
+    """Reopen the saved design in a fresh SolidCraft process; no Forge-side measurement."""
+    # Windows temp roots can use DOS aliases. Resolve the actual saved file for
+    # the independent CLI, but keep the original workspace in the worker request.
+    design = design.resolve(strict=True)
+    messages = [
+        {"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-06-18","capabilities":{},
+            "clientInfo":{"name":"native-worker-ci","version":"1"}}},
+        {"jsonrpc":"2.0","method":"notifications/initialized"},
+    ]
+    for request_id, (command, params) in enumerate(commands, 2):
+        messages.append({"jsonrpc":"2.0","id":request_id,"method":"tools/call","params":{
+            "name":"execute","arguments":{"command":command,"params":params}}})
+    args = [str(cli), "mcp", "--headless", "--structured", "--all-tools", "--in", str(design),
+            "--allow-path", str(design.parent)]
+    run = subprocess.run(args, input="".join(json.dumps(m)+"\n" for m in messages),
+                         capture_output=True, encoding="utf-8", timeout=60, check=True)
+    replies = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
+    results = []
+    for request_id in range(2, 2 + len(commands)):
+        matching = [r for r in replies if r.get("id") == request_id]
+        assert len(matching) == 1, (replies, run.stderr)
+        reply = matching[0]["result"]
+        assert not reply.get("isError"), reply
+        result = (reply["structuredContent"]["result"] if "structuredContent" in reply
+                  else json.loads(reply["content"][0]["text"]))
+        results.append(result)
+    return results
+
+
+def check_volumes(actual, expected):
+    actual, expected = sorted(actual), sorted(expected)
+    assert len(actual) == len(expected), (actual, expected)
+    assert all(math.isclose(a, b, rel_tol=1e-6, abs_tol=.001)
+               for a, b in zip(actual, expected)), (actual, expected)
+
+
+def check_measure(native, expected):
+    assert native["body_count"] == len(expected), native
+    assert len(native["bodies"]) == len(expected), native
+    assert all(body["closed"] for body in native["bodies"]), native
+    check_volumes([body["volume_mm3"] for body in native["bodies"]], expected)
+
+
+def main():
+    remote = Path(sys.argv[1]).resolve()
+    cli = executable(Path(sys.argv[2]), "solidcraft-cli")
+    fixtures = Path(__file__).parent / "fixtures" / "models"
+    cases = {
+        "box": ("from forge import Box\nprint('hello from model')\nmodel = Box(20,10,5)\n", [1000]),
+        "parametric_box": ((fixtures / "parameter_box.py").read_text(encoding="utf-8"), [30780]),
+        "sketch_plate": ((fixtures / "parameter_plate.py").read_text(encoding="utf-8"),
+                         [24000 - 160 * math.pi]),
+        "component": ((fixtures / "component_context.py").read_text(encoding="utf-8"),
+                      [1000, 500 * math.pi, 24000]),
+    }
+    negative = {
+        "invalid_dimension": ("from forge import Box\nmodel = Box(0,10,5)\n", "INVALID_DIMENSION"),
+        "syntax_error": ("from forge import Box\nmodel = Box(\n", "MODEL_SYNTAX_ERROR"),
+    }
+    evidence = {"binary_sha256": hashlib.sha256(remote.read_bytes()).hexdigest(),
+                "cases": {}, "result": "failed"}
+    report = Path("native-headless-evidence.json")
+    failures = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="native-worker-ci-") as directory:
+            root = Path(directory)
+            evidence["workspace_input"] = str(root)
+            evidence["workspace_resolved"] = str(root.resolve(strict=True))
+            for name, (source, volumes) in cases.items():
+                workspace = root / name
+                workspace.mkdir()
+                entry = {"expected_volumes_mm3":volumes, "result":"failed"}
+                evidence["cases"][name] = entry
+                try:
+                    reply = worker(remote, cli, source, workspace)
+                    entry["worker"] = reply
+                    assert reply["ok"] is True, reply
+                    assert reply["result"]["native_calls"] > 0, reply
+                    if name == "box":
+                        assert "hello from model" in reply["result"]["log"]["text"], reply
+                    check_volumes(reply["result"]["volumes_mm3"], volumes)
+                    design = workspace / "model.sc"
+                    assert design.is_file()
+                    entry["design_sha256"] = hashlib.sha256(design.read_bytes()).hexdigest()
+                    commands = [("inspect.measure", {})]
+                    if name == "parametric_box":
+                        commands += [("parameters.change", {"name":"width_mm","expression":80}),
+                                     ("inspect.measure", {})]
+                    results = native_commands(cli, design, commands)
+                    entry["independent_measure"] = results[0]
+                    check_measure(results[0], volumes)
+                    if name == "parametric_box":
+                        entry["parameter_change"] = results[1]
+                        entry["after_change_measure"] = results[2]
+                        assert not results[1]["errors"] and results[1]["recomputed"] >= 1, results[1]
+                        check_measure(results[2], [74 * 77 * 10])
+                    entry["result"] = "passed"
+                except Exception as exc:
+                    entry["error"] = str(exc)
+                    print(f"{name}: {exc}", flush=True)
+                    failures.append(name)
+                finally:
+                    report.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+                print(name, entry["result"], flush=True)
+            for name, (source, code) in negative.items():
+                workspace = root / name
+                workspace.mkdir()
+                entry = {"expected_code":code, "result":"failed"}
+                evidence["cases"][name] = entry
+                try:
+                    reply = worker(remote, cli, source, workspace)
+                    entry["worker"] = reply
+                    assert reply["ok"] is False, reply
+                    assert isinstance(reply["error"], dict), reply
+                    assert reply["error"]["code"] == code, reply
+                    assert not (workspace / "model.sc").exists(), reply
+                    entry["result"] = "passed"
+                except Exception as exc:
+                    entry["error"] = str(exc)
+                    print(f"{name}: {exc}", flush=True)
+                    failures.append(name)
+                finally:
+                    report.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+                print(name, entry["result"], flush=True)
+        assert not failures, f"Native cases failed: {failures}; see {report}"
+        evidence["result"] = "passed"
+    finally:
+        report.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

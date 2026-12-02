@@ -1,0 +1,259 @@
+//! Native execution: frozen Forge + embedded RustPython in a bounded child of this app.
+//! Geometry is staged in a separate SolidCraft session and only a finished file is opened.
+use crate::mcp::{self, Session, Token};
+use forge_runtime::{Host, HostError, Request};
+use serde_json::{Value, json};
+use std::{cell::RefCell, rc::Rc};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+const MAX_REPLY: u64 = 1024 * 1024;
+// RustPython's unoptimized native import frames exceed ordinary Rust test-thread stacks.
+// Keep its native stack guard and Python recursion limit enabled.
+const VM_STACK_BYTES: usize = 32 * 1024 * 1024;
+
+pub fn connect(cli: &str, port: u16) -> Result<Token, String> {
+    Session::desktop(cli, port, None, &["execute", "open", "documents"])?.native_token()
+}
+
+pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Value, String> {
+    if source.trim().is_empty() || source.len() > mcp::MAX_SOURCE {
+        return Err("Source must contain 1–65536 UTF-8 bytes.".into());
+    }
+    let mut desktop = Session::desktop(cli, port, None, &["execute", "open", "documents"])?;
+    check_token(&mut desktop, expected)?;
+    drop(desktop);
+
+    let stage = tempfile::Builder::new().prefix("forge-cad-remote-").tempdir().map_err(|e| e.to_string())?;
+    let workspace = canonical_workspace(stage.path())?;
+    let result = run_child(cli, source, &workspace)?;
+    let output = workspace.join("model.sc");
+    if !output.is_file() {
+        return Err("Native worker did not produce a design file.".into());
+    }
+    let mut desktop = Session::desktop(cli, port, Some(&workspace), &["execute", "open", "documents"])?;
+    check_token(&mut desktop, expected)?;
+    // From here the desktop may have opened the file even if its reply is lost. Keep it.
+    let _retained_directory = stage.keep();
+    let path = output.to_str().ok_or("Non-UTF-8 generated design path")?;
+    let opened = desktop.tool("open", json!({"path":path,"new_tab":true}))
+        .map_err(|e| format!("Build staged at {path}, but desktop open failed or outcome is unknown: {e}"))?;
+    Ok(json!({"mode":"native","design_path":path,"build":result,"desktop_open":opened}))
+}
+
+/// Resolve the existing directory itself, never a not-yet-created output file.
+/// SolidCraft rejects DOS short names and Windows device namespaces in agent paths.
+/// Canonicalize first (expands aliases), then express a local disk path in ordinary syntax.
+/// This does not bypass SolidCraft's path authorization or add any other allowed directory.
+fn canonical_workspace(path: &Path) -> Result<PathBuf, String> {
+    let resolved = path.canonicalize().map_err(|e| format!("Cannot resolve staging workspace: {e}"))?;
+    if !resolved.is_dir() {
+        return Err("Staging workspace is not a directory.".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let prefix = match resolved.components().next() {
+            Some(Component::Prefix(prefix)) => prefix.kind(),
+            _ => return Err("Staging workspace has no Windows drive.".into()),
+        };
+        match prefix {
+            Prefix::VerbatimDisk(_) => {
+                let text = resolved.to_str().ok_or("Non-UTF-8 workspace")?;
+                let ordinary = text.strip_prefix(r"\\?\").ok_or("Invalid canonical drive path")?;
+                return Ok(PathBuf::from(ordinary));
+            }
+            Prefix::Disk(_) => return Ok(resolved),
+            _ => return Err("Native staging requires a local Windows drive.".into()),
+        }
+    }
+    #[cfg(not(windows))]
+    Ok(resolved)
+}
+
+fn check_token(session: &mut Session, expected: &Token) -> Result<(), String> {
+    let actual = session.native_token()?;
+    if actual.document_id != expected.document_id || actual.revision != expected.revision {
+        return Err("Desktop design changed; reconnect before building. No design replaced.".into());
+    }
+    Ok(())
+}
+
+fn run_child(cli: &str, source: &str, workspace: &Path) -> Result<Value, String> {
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut child = Command::new(executable)
+        .arg("--native-worker")
+        .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn().map_err(|e| e.to_string())?;
+    let input = json!({"cli":cli,"source":source,"workspace":workspace.to_str().ok_or("Non-UTF-8 workspace")?});
+    let sent = child.stdin.take().ok_or("Missing worker input").and_then(|mut pipe| {
+        writeln!(pipe, "{input}").map_err(|_| "Cannot write worker input")
+    });
+    if let Err(e) = sent {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(e.into());
+    }
+    let output = child.stdout.take().ok_or("Missing worker stdout")?;
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let reply = output.take(MAX_REPLY + 1).read_to_end(&mut bytes).map(|_| bytes);
+        let _ = tx.send(reply);
+    });
+    let bytes = match rx.recv_timeout(Duration::from_secs(120)) {
+        Ok(Ok(bytes)) if bytes.len() as u64 <= MAX_REPLY => bytes,
+        _ => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Native worker timed out or produced invalid output. Nothing published.".into());
+        }
+    };
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("Native worker exited with {status}. Nothing published."));
+    }
+    let result: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid worker reply: {e}"))?;
+    if result["ok"] != true {
+        return Err(json!({"error":result["error"],"log":result["log"]}).to_string());
+    }
+    Ok(result["result"].clone())
+}
+
+pub fn worker_main() {
+    let result = on_vm_stack(worker);
+    let response = match result {
+        Ok(value) if value["ok"] == true => json!({"ok":true,"result":value}),
+        Ok(value) => json!({"ok":false,"error":value["diagnostic"],"log":value["log"]}),
+        Err(error) => json!({"ok":false,"error":error}),
+    };
+    println!("{response}");
+}
+
+fn on_vm_stack(work: impl FnOnce() -> Result<Value, String> + Send + 'static) -> Result<Value, String> {
+    std::thread::Builder::new()
+        .name("forge-python-vm".into())
+        .stack_size(VM_STACK_BYTES)
+        .spawn(work)
+        .map_err(|error| format!("Cannot start embedded interpreter: {error}"))?
+        .join()
+        .map_err(|_| "Embedded interpreter thread panicked".to_owned())?
+}
+
+fn worker() -> Result<Value, String> {
+    let mut bytes = Vec::new();
+    std::io::stdin().take(512 * 1024 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() > 512 * 1024 { return Err("Worker input too large".into()); }
+    let input: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let cli = input["cli"].as_str().ok_or("Missing CLI")?;
+    let source = input["source"].as_str().ok_or("Missing source")?;
+    let workspace = canonical_workspace(Path::new(input["workspace"].as_str().ok_or("Missing workspace")?))?;
+    if source.trim().is_empty() || source.len() > mcp::MAX_SOURCE {
+        return Err("Invalid source size".into());
+    }
+    let host = Rc::new(StagingHost { session: RefCell::new(Session::headless(cli, &workspace)?) });
+    let request = Request { source, filename: "document://remote/model.py" };
+    let result = forge_runtime::execute(&request, host.clone()).map_err(|error| error.0)?;
+    if result["ok"] != true { return Ok(result); }
+    let path = workspace.join("model.sc");
+    host.session.borrow_mut().tool("save", json!({
+        "path":path.to_str().ok_or("Non-UTF-8 output path")?, "overwrite":false
+    }))?;
+    Ok(result)
+}
+
+struct StagingHost {
+    session: RefCell<Session>,
+}
+
+impl Host for StagingHost {
+    fn call(&self, name: &str, params: Value) -> Result<Value, HostError> {
+        if !allowed_command(name) {
+            return Err(HostError::PermissionDenied(format!("Unsupported staging command {name}")));
+        }
+        let mut session = self.session.try_borrow_mut()
+            .map_err(|_| HostError::CommandFailed("Staging session already in use".into()))?;
+        session.native_call(name, params).map_err(HostError::CommandFailed)
+    }
+}
+
+fn allowed_command(name: &str) -> bool {
+    // Only the isolated staging session is accessible to Python. It does not own the desktop.
+    ["solid.", "sketch.", "parameters.", "component.", "occurrence.", "model.", "inspect.", "timeline."]
+        .iter().any(|prefix| name.starts_with(prefix))
+        && !matches!(name, "parameters.export" | "parameters.import" | "timeline.export_script"
+            | "component.insert_design" | "component.relink" | "component.update_links" | "component.replace_with_link")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staging_workspace_resolves_existing_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let nested = root.path().join("Forge staging café");
+        std::fs::create_dir(&nested).unwrap();
+        let resolved = canonical_workspace(&nested.join("..").join("Forge staging café")).unwrap();
+        assert!(resolved.is_absolute());
+        assert_eq!(resolved.canonicalize().unwrap(), nested.canonicalize().unwrap());
+        assert!(canonical_workspace(&nested.join("absent")).is_err());
+        let file = nested.join("file");
+        std::fs::write(&file, b"test").unwrap();
+        assert!(canonical_workspace(&file).is_err());
+        #[cfg(windows)]
+        {
+            assert!(matches!(resolved.components().next(), Some(std::path::Component::Prefix(p))
+                if matches!(p.kind(), std::path::Prefix::Disk(_))));
+            assert!(!resolved.to_string_lossy().starts_with(r"\\?\"));
+        }
+    }
+
+    #[test]
+    fn staging_adapter_policy() {
+        for name in ["solid.box", "sketch.create", "parameters.change", "inspect.measure"] {
+            assert!(allowed_command(name), "{name}");
+        }
+        for name in ["document.revision", "app.info", "save", "open", "plugin.install",
+                     "parameters.export", "component.insert_design", "timeline.export_script"] {
+            assert!(!allowed_command(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn actual_shared_runtime_compiles_source() {
+        let result = on_vm_stack(|| {
+            forge_runtime::compile(&Request {
+                source:"from forge import Box\nprint('café')\nwidth_mm=20\nmodel=Box(width_mm,10,5)\n",
+                filename:"document://remote/model.py",
+            }).map_err(|error| error.0)
+        }).unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        assert!(result["log"]["text"].as_str().unwrap().contains("café"));
+        assert!(result["ir"]["parameters"].as_array().unwrap().iter().any(|p| p["name"] == "width_mm"));
+    }
+
+    #[test]
+    fn shared_runtime_preserves_structured_diagnostics() {
+        let cases = [
+            ("from forge import Box\nmodel = Box(\n", "MODEL_SYNTAX_ERROR", 2),
+            ("from forge import MissingSymbol\n", "API_SYMBOL_UNAVAILABLE", 1),
+            ("raise RuntimeError('failed')\n", "MODEL_EXECUTION_ERROR", 1),
+            ("from forge import Box\nmodel = Box(0,2,3)\n", "INVALID_DIMENSION", 2),
+            ("from forge import Box\nwidth_mm=60\nwidth_mm=40\nmodel=Box(width_mm,40,10)\n", "PARAMETER_REASSIGNMENT", 3),
+        ];
+        for (source, code, line) in cases {
+            let result = on_vm_stack(move || forge_runtime::compile(&Request {
+                source,filename:"document://remote/model.py"
+            }).map_err(|error| error.0)).unwrap();
+            assert_eq!(result["ok"], false, "{result}");
+            assert_eq!(result["diagnostic"]["code"], code, "{result}");
+            assert_eq!(result["diagnostic"]["location"]["path"], "document://remote/model.py", "{result}");
+            assert_eq!(result["diagnostic"]["location"]["line"], line, "{result}");
+        }
+    }
+}
