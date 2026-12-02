@@ -181,7 +181,7 @@ def main():
         expanded = wait_for(lambda:rpc("ui.state"),lambda v:v["dock_expanded"] and v["dock_height"] >= 145,10)
         window = focus_editor()
         grip = next(c["rect"] for c in expanded["controls"] if c["command"] == "ui.dock_grip")
-        x, y = int(grip["x"]+grip["width"]/2), int(grip["y"])-2
+        x, y = int(grip["x"]+grip["width"]/2), int(grip["y"]+grip["height"]/2)
         subprocess.run(["xdotool","mousemove","--window",window,str(x),str(y),"mousedown","1",
                         "sleep","0.2","mousemove","--window",window,str(x),str(y-80),
                         "sleep","0.2","mouseup","1"],check=True)

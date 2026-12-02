@@ -19,6 +19,7 @@ struct Editor {
     output_tab: OutputTab,
     dock_expanded: bool,
     dock_height: f32,
+    dock_preferred_height: f32,
     dark: bool,
 
     control: Option<Receiver<control::Request>>,
@@ -43,6 +44,7 @@ impl Default for Editor {
             output_tab: OutputTab::Output,
             dock_expanded: true,
             dock_height: 210.0,
+            dock_preferred_height: 210.0,
             dark: true,
 
             control: None,
@@ -249,8 +251,26 @@ impl eframe::App for Editor {
         self.ui_controls.clear();
         let busy = self.execution.busy();
         egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Workspace").strong());
+            egui::MenuBar::new().ui(ui, |ui| {
+                ui.menu_button("File", |ui| {
+                    self.command_button(ui, Command::Open, &ctx);
+                    self.command_button(ui, Command::SaveAs, &ctx);
+                });
+                ui.menu_button("View", |ui| {
+                    if ui.button(if self.dock_expanded {"Collapse diagnostics"} else {"Expand diagnostics"}).clicked() {
+                        self.dock_expanded = !self.dock_expanded;
+                        ui.close();
+                    }
+                });
+                ui.menu_button("Tools", |ui| {
+                    self.command_button(ui, Command::Connect, &ctx);
+                    self.command_button(ui, Command::Build, &ctx);
+                });
+                ui.menu_button("Help", |ui| {
+                    ui.strong("Forge CAD Remote");
+                    ui.label(format!("Version {} · Native preview", env!("CARGO_PKG_VERSION")));
+                    ui.label("See user_manual.md and developer_manual.md in the portable folder.");
+                });
                 ui.separator();
                 let response = ui.push_id(Command::Theme.id(), |ui| ui.button(if self.dark { "Light" } else { "Dark" })).inner;
                 self.record_control(Command::Theme, &response);
@@ -325,15 +345,21 @@ impl eframe::App for Editor {
                 });
             });
         });
-        let mut expanded = self.dock_expanded;
+        let showing = self.dock_expanded;
         let mut toggle = false;
         let maximum = (root.available_height() - 150.0).max(155.0);
-        let panel = egui::Panel::show_switched(
-            root, &mut expanded,
-            egui::Panel::bottom("output_collapsed").resizable(true).exact_size(42.0),
-            egui::Panel::bottom("output_expanded").resizable(true).default_size(210.0).size_range(155.0..=maximum),
-            |ui, showing| {
-            let (grip, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::hover());
+        let height = if showing {self.dock_preferred_height.clamp(155.0,maximum)} else {54.0};
+        let panel = egui::Panel::bottom("diagnostics").resizable(false).exact_size(height).show(root, |ui| {
+            let (grip, drag) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 12.0), egui::Sense::click_and_drag());
+            let drag = drag.on_hover_cursor(egui::CursorIcon::ResizeVertical).on_hover_text("Drag to resize diagnostics; double-click to collapse or expand");
+            if drag.double_clicked() { toggle = true; }
+            if drag.dragged() {
+                let delta = drag.drag_delta().y;
+                if showing {
+                    self.dock_preferred_height = (height-delta).clamp(155.0,maximum);
+                } else if delta < -3.0 { toggle = true; }
+                ctx.request_repaint();
+            }
             let center = grip.center();
             for offset in [-2.0, 2.0] {
                 ui.painter().line_segment([center+egui::vec2(-20.0,offset),center+egui::vec2(20.0,offset)],
@@ -404,7 +430,7 @@ impl eframe::App for Editor {
             }
         });
         self.dock_height = panel.response.rect.height();
-        self.dock_expanded = if toggle {!expanded} else {expanded};
+        self.dock_expanded = if toggle {!showing} else {showing};
         egui::CentralPanel::default().show(root, |ui| {
             let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
             ui.horizontal(|ui| {
