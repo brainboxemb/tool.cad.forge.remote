@@ -9,6 +9,9 @@ publish = false
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
 serde_json = "1"
 rfd = "0.17"
+rustpython = { version = "=0.5.0", default-features = false, features = ["freeze-stdlib", "importlib"] }
+rustpython-vm = { version = "=0.5.0", default-features = false, features = ["compiler", "gc", "encodings"] }
+tempfile = "3"
 
 [lints.rust]
 unsafe_code = "forbid"
