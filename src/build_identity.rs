@@ -27,7 +27,7 @@ pub fn summary() -> String {
         field(&v["forge"], "step"), field(&v, "solidcraft_target"))
 }
 
-pub fn about(ui: &mut eframe::egui::Ui) -> eframe::egui::Response {
+pub fn about(ui: &mut eframe::egui::Ui) {
     let v = metadata();
     ui.strong("Forge CAD Remote — development preview");
     for (name, value) in [
@@ -48,11 +48,11 @@ pub fn about(ui: &mut eframe::egui::Ui) -> eframe::egui::Response {
         ui.add(eframe::egui::Label::new(value).selectable(true).wrap());
     }
     ui.label("Connected SolidCraft version: not reported by the current connection protocol.");
-    let copy = ui.button("Copy build information");
-    if copy.clicked() {
-        ui.ctx().copy_text(serde_json::to_string_pretty(&v).expect("serializable identity"));
-    }
-    copy
+
+}
+
+pub fn copy_information(ctx: &eframe::egui::Context) {
+    ctx.copy_text(serde_json::to_string_pretty(&metadata()).expect("serializable identity"));
 }
 
 fn field<'a>(value: &'a Value, name: &str) -> &'a str {

@@ -243,7 +243,7 @@ impl Editor {
         if !self.close_prompt { return; }
         let busy = self.execution.busy();
         let dirty = self.document.any_dirty();
-        let response = egui::Modal::new(egui::Id::new("close-application")).show(ctx, |ui| {
+        let response = egui::Modal::new(egui::Id::unique("close-application")).show(ctx, |ui| {
             ui.heading("Close Forge CAD Remote?");
             if busy {
                 ui.label("An operation is still running. Finish it before closing; the CAD worker will not be abandoned.");
@@ -369,15 +369,25 @@ impl eframe::App for Editor {
         let mut close_about = false;
         let controls = &mut self.ui_controls;
         egui::Window::new("About Forge CAD Remote").open(&mut self.about_open)
-            .default_width(510.0).vscroll(true).show(&ctx, |ui| {
-                let copy = build_identity::about(ui);
-                let close = ui.button("Close");
-                for (id, response) in [("ui.about_copy", &copy), ("ui.about_close", &close)] {
-                    controls.push(json!({"command":id,"enabled":response.enabled(),
-                        "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
-                            "width":response.rect.width(),"height":response.rect.height()}}));
-                }
-                close_about = close.clicked();
+            .default_width(510.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .resizable(false).show(&ctx, |ui| {
+                // Scroll only the metadata. The action buttons remain visible even on a short viewport.
+                let height = (ctx.content_rect().height() - 150.0).clamp(100.0, 360.0);
+                egui::ScrollArea::vertical().max_height(height).show(ui, build_identity::about);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    let copy = ui.button("Copy build information");
+                    let close = ui.button("Close");
+                    for (id, response) in [("ui.about_copy", &copy), ("ui.about_close", &close)] {
+                        if ui.is_rect_visible(response.rect) {
+                            controls.push(json!({"command":id,"enabled":response.enabled(),
+                                "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                                    "width":response.rect.width(),"height":response.rect.height()}}));
+                        }
+                    }
+                    if copy.clicked() { build_identity::copy_information(&ctx); }
+                    close_about = close.clicked();
+                });
             });
         if close_about { self.about_open = false; }
         let busy = self.execution.busy();

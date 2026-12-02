@@ -191,6 +191,8 @@ def main():
         wait_for(lambda:rpc("ui.state"), lambda v:v["about_open"] and
                  any(c["command"] == "ui.about_copy" for c in v["controls"]), 10)
         about_screenshot = screenshot("native-about.png")
+        print("About controls:", json.dumps([c for c in rpc("ui.state")["controls"]
+              if c["command"].startswith("ui.about")]), flush=True)
         click_control("ui.about_copy")
         about_clipboard = wait_for(clipboard_text, lambda v:identity["remote_commit"] in v and
                                    identity["archive_id"] in v, 10)
