@@ -68,6 +68,8 @@ impl ProposalOwner{
 
     pub fn revoke(&mut self){ self.active=None; }
 
+    pub fn pending(&self)->bool{self.active.as_ref().is_some_and(|active|active.pending.is_some())}
+
     pub fn granted(&self,current:SourceContext)->bool{
         self.active.as_ref().is_some_and(|active|valid(active,current))
     }

@@ -1,18 +1,19 @@
 //! Independent source tabs with a workspace-wide active revision.
 use crate::document::Document;
 use serde_json::{Value,json};
-use std::path::{Path,PathBuf};
+use std::{path::{Path,PathBuf},collections::HashSet};
 
 pub struct Workspace {
     tabs: Vec<(u64,Document)>,
     active: usize,
     next_id: u64,
     revision: u64,
+    ai_saved_paths:HashSet<PathBuf>,
 }
 
 impl Default for Workspace {
     fn default() -> Self {
-        Self { tabs: vec![(1,Document::default())], active:0,next_id:2,revision:0 }
+        Self { tabs: vec![(1,Document::default())], active:0,next_id:2,revision:0,ai_saved_paths:HashSet::new() }
     }
 }
 
@@ -22,6 +23,8 @@ impl Workspace {
     pub fn revision(&self) -> u64 { self.revision }
     pub fn dirty(&self) -> bool { self.current().dirty() }
     pub fn can_build(&self) -> bool { self.current().can_build() }
+    pub fn ai_origin(&self)->bool{self.current().ai_origin()}
+    pub fn mark_ai_origin(&mut self){self.current_mut().mark_ai_origin();}
     pub fn any_dirty(&self) -> bool { self.tabs.iter().any(|(_,d)| d.dirty()) }
     pub fn active_id(&self) -> u64 { self.tabs[self.active].0 }
     pub fn snapshot(&self) -> Value {
@@ -47,7 +50,9 @@ impl Workspace {
             return self.select(self.tabs[index].0);
         }
         let mut doc=Document::default();
+        let ai_origin=self.ai_saved_paths.contains(&path);
         doc.open(path)?;
+        if ai_origin {doc.mark_ai_origin();}
         if self.tabs.len()==1 && self.path().is_none() && self.source().is_empty() && !self.dirty() {
             self.tabs[0].1=doc;
             self.revision+=1;
@@ -96,7 +101,9 @@ impl Workspace {
         if self.tabs.iter().enumerate().any(|(i,(_,d))|i!=self.active && d.path()==Some(identity.as_path())) {
             return Err("Destination is already open in another tab".into());
         }
-        self.current_mut().save_as(destination,overwrite)
+        self.current_mut().save_as(destination.clone(),overwrite)?;
+        if self.ai_origin(){self.ai_saved_paths.insert(destination.canonicalize().unwrap_or(destination));}
+        Ok(())
     }
     fn current(&self)->&Document { &self.tabs[self.active].1 }
     fn current_mut(&mut self)->&mut Document { &mut self.tabs[self.active].1 }
@@ -165,4 +172,26 @@ mod tests {
         w.close(2).unwrap();
         assert_eq!(w.source(),"modified");
     }
+    #[test]
+    fn ai_origin_blocks_live_tab_and_session_saved_path(){
+        let root=tempfile::tempdir().unwrap();
+        let path=root.path().join("proposal.py");
+        let mut w=Workspace::default();
+        w.set_source("from forge import Box",0,false).unwrap();
+        assert!(w.can_build());
+        w.mark_ai_origin();
+        assert!(!w.can_build());
+        w.set_source("# locally edited",w.revision(),true).unwrap();
+        assert!(w.ai_origin() && !w.can_build());
+        w.save_as(path.clone(),false).unwrap();
+        assert!(!w.can_build());
+        let id=w.active_id();
+        w.new_tab().unwrap();
+        w.set_source("# local source",w.revision(),false).unwrap();
+        assert!(w.can_build());
+        w.close(id).unwrap();
+        w.open(path).unwrap();
+        assert!(w.ai_origin() && !w.can_build());
+    }
+
 }

@@ -151,6 +151,12 @@ impl ReadOwner {
         }
     }
 
+    pub fn enabled(&self)->bool{
+        self.state.lock().is_ok_and(|state|state.enabled && !state.closed)
+    }
+
+    pub fn proposal_pending(&self)->bool{self.proposals.pending()}
+
     pub fn catalogue(&self) -> ReadResult {
         let mut catalogue=self.access.catalogue().map_err(|_|BridgeError::Disabled)?;
         if self.proposal_grant.is_some(){
