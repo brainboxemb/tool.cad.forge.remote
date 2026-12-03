@@ -285,7 +285,7 @@ struct StagingHost {
 
 impl Host for StagingHost {
     fn call(&self, name: &str, params: Value) -> Result<Value, HostError> {
-        if !allowed_command(name) {
+        if !allowed_command(name) || (name == "view.pick" && !allowed_ray_pick(&params)) {
             return Err(HostError::PermissionDenied(format!("Unsupported staging command {name}")));
         }
         let mut session = self.session.try_borrow_mut()
@@ -296,10 +296,29 @@ impl Host for StagingHost {
 
 fn allowed_command(name: &str) -> bool {
     // Only the isolated staging session is accessible to Python. It does not own the desktop.
-    ["solid.", "sketch.", "parameters.", "component.", "occurrence.", "model.", "inspect.", "timeline."]
-        .iter().any(|prefix| name.starts_with(prefix))
+    (name == "view.pick" || ["solid.", "sketch.", "parameters.", "component.", "occurrence.", "model.", "inspect.", "timeline."]
+        .iter().any(|prefix| name.starts_with(prefix)))
         && !matches!(name, "parameters.export" | "parameters.import" | "timeline.export_script"
             | "component.insert_design" | "component.relink" | "component.update_links" | "component.replace_with_link")
+}
+
+fn allowed_ray_pick(params: &Value) -> bool {
+    // Step0056 absolute hole entry needs only read-only world rays on named staged bodies.
+    // No camera, pixel, point-cloud or other view commands are exposed.
+    let Some(object) = params.as_object() else { return false; };
+    if object.keys().any(|key| !matches!(key.as_str(), "rays" | "bodies" | "clouds"))
+        || params["clouds"] != false {
+        return false;
+    }
+    let Some(bodies) = params["bodies"].as_array() else { return false; };
+    let Some(rays) = params["rays"].as_array() else { return false; };
+    !bodies.is_empty() && bodies.iter().all(|body| body.as_str().is_some_and(|s| !s.is_empty()))
+        && !rays.is_empty() && rays.len() <= 1024 && rays.iter().all(|ray| {
+            let triple = |key| ray[key].as_array().is_some_and(|v| v.len() == 3 &&
+                v.iter().all(|n| n.as_f64().is_some_and(f64::is_finite)));
+            ray.as_object().is_some_and(|o| o.len() == 2) && triple("origin") && triple("dir")
+                && ray["dir"].as_array().is_some_and(|v| v.iter().any(|n| n.as_f64().is_some_and(|x| x != 0.0)))
+        })
 }
 
 #[cfg(test)]
@@ -340,12 +359,26 @@ mod tests {
 
     #[test]
     fn staging_adapter_policy() {
-        for name in ["solid.box", "sketch.create", "parameters.change", "inspect.measure"] {
+        for name in ["solid.box", "sketch.create", "parameters.change", "inspect.measure", "view.pick"] {
             assert!(allowed_command(name), "{name}");
         }
         for name in ["document.revision", "app.info", "save", "open", "plugin.install",
-                     "parameters.export", "component.insert_design", "timeline.export_script"] {
+                     "parameters.export", "component.insert_design", "timeline.export_script", "view.set", "view.screenshot", "view.other"] {
             assert!(!allowed_command(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn staging_pick_accepts_only_named_body_world_rays() {
+        let good = json!({"bodies":["Body1"],"clouds":false,
+            "rays":[{"origin":[25.0,-15.0,0.001],"dir":[0.0,0.0,-1.0]}]});
+        assert!(allowed_ray_pick(&good));
+        for (key, value) in [("pixels", json!([[1,2]])), ("clouds", json!(true)),
+            ("bodies", json!([])), ("rays", json!([])), ("all", json!(true)),
+            ("rays", json!([{"origin":[0,0,0],"dir":[0,0,0]}]))] {
+            let mut bad = good.clone();
+            bad[key] = value;
+            assert!(!allowed_ray_pick(&bad), "{bad}");
         }
     }
 
