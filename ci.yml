@@ -18,7 +18,7 @@ toolchain:
       sha256: 447eb6fd9fd2a4df44682a64aee8d5ec7191cc817c38e9c2d150d04ace2142c4
 shared_runtime:
   repository: brainboxemb/lib.rs.cad.forge.runtime
-  revision: 9113cb30720af935860181e5ec84c4dcdd0e6d45
+  revision: 96556af76362ed37a7d806cd69fad5302affde1c
 actions:
   validate: {needs: []}
   mcp-dependency-refresh: {needs: [prepare-runtime]}

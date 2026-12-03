@@ -1,20 +1,20 @@
 //! Direct Rust consumer: actual shared Wasmtime guest -> typed CAD adapter.
-use forge_cad_remote::wasm_stage::{FixedStage,StageFailure};
-use forge_wasmtime_probe::{staging::{FixedPythonHost,StagePeer},staged_box::{DesktopBinding,Failure,ReopenedBox,StageCommand}};
+use forge_cad_remote::wasm_stage::{BoxInput,BoxStage,StageFailure};
+use forge_wasmtime_probe::{staging::{FixedPythonHost,SourcePythonHost,StagePeer},staged_box::{DesktopBinding,Failure,ReopenedBox,StageCommand}};
 use serde_json::{Value,json};
 use std::{fs,path::Path,time::{Duration,Instant}};
 
-struct RealPeer{stage:FixedStage}
+struct RealPeer{stage:BoxStage}
 impl StagePeer for RealPeer{
     fn call(&mut self,command:StageCommand,remaining:Duration)->Result<Vec<u8>,Failure>{
         let value=match command{
-            StageCommand::Box(spec) if spec.length==60.0&&spec.width==40.0&&spec.height==10.0
-                &&spec.corner==[-30.0,-20.0,-5.0]&&spec.body_name=="FixtureBody"=>self.stage.create_box(remaining),
-            StageCommand::Box(_)=>return Err(Failure::Policy),
+            StageCommand::Box(spec)=>self.stage.create_box(BoxInput{
+                dimensions:[spec.length,spec.width,spec.height],corner:spec.corner,name:spec.body_name,
+            },remaining),
             StageCommand::Measure=>self.stage.measure(remaining),
         }.map_err(|error|match error{
             StageFailure::Timeout=>Failure::Timeout,StageFailure::Quota=>Failure::Quota,
-            StageFailure::Sequence=>Failure::Sequence,_=>Failure::Host,
+            StageFailure::Sequence=>Failure::Sequence,StageFailure::Policy=>Failure::Policy,_=>Failure::Host,
         })?;
         serde_json::to_vec(&value).map_err(|_|Failure::Host)
     }
@@ -22,12 +22,13 @@ impl StagePeer for RealPeer{
 
 fn main(){
     let args:Vec<_>=std::env::args_os().skip(1).collect();
-    assert_eq!(args.len(),3,"qualified shared module, CLI, evidence path");
+    assert_eq!(args.len(),4,"fixed module, dynamic module, CLI, evidence path");
     let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
-        let mut report=json!({"result":"failed","scope":"real shared fixed WASM guest and private CAD staging; no desktop publication","cases":[]});
-        let result=qualify(Path::new(&args[0]),Path::new(&args[1]),&mut report);
+        let mut report=json!({"result":"failed","scope":"real shared fixed and dynamic WASM guests and private CAD staging; no desktop publication","cases":[]});
+        let result=qualify(Path::new(&args[0]),Path::new(&args[2]),&mut report)
+            .and_then(|_|qualify_source(Path::new(&args[1]),Path::new(&args[2]),&mut report));
         if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
-        fs::write(Path::new(&args[2]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+        fs::write(Path::new(&args[3]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
         result
     }).unwrap().join().unwrap();
     if let Err(error)=result{eprintln!("{error}");std::process::exit(1);}
@@ -45,7 +46,7 @@ fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         ("stale-binding",0,2,2,Some(Failure::Stale),true),
         ("fresh-recovery",8,2,2,None,false),
     ]{
-        let stage=FixedStage::start(cli).map_err(debug)?;
+        let stage=BoxStage::start(cli).map_err(debug)?;
         let deadline=Instant::now()+Duration::from_secs(15);
         let run=host.run(index,binding.clone(),RealPeer{stage})?;
         let guest=run.guest?;
@@ -78,6 +79,60 @@ fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
             "authorized":authorized,"failure":expected.map(|f|format!("{f:?}")),"fuel_used":run.fuel_used,
             "native":evidence,"published":false}));
         println!("Actual shared WASM CAD verified: {name}");
+    }
+    Ok(())
+}
+
+fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+    let bytes=fs::read(module).map_err(string)?;
+    let mut host=SourcePythonHost::new(&bytes)?;
+    let binding=DesktopBinding{document_id:"source-original".into(),revision:9};
+    // These sources arrive at runtime in the same compiled guest. The second
+    // model has a different name and dimensions, not a precompiled fixture.
+    let first="from forge import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let second="from forge import Box\nw = 17\nd = 21\nh = 3\nmodel = Box(w,d,h,name='OtherBody')\n";
+    let denial="from forge import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    for (name,source,body,volume,expected,stale) in [
+        ("source-a",first,"FixtureBody",24000.0,None,false),
+        ("source-b",second,"OtherBody",1071.0,None,false),
+        ("source-syntax-error","from forge import Box\nmodel = Box(\n","",0.0,Some(Failure::Guest),false),
+        ("source-caught-denial",denial,"",0.0,Some(Failure::Policy),false),
+        ("source-stale",second,"OtherBody",1071.0,Some(Failure::Stale),true),
+        ("source-fresh-recovery",second,"OtherBody",1071.0,None,false),
+    ]{
+        let stage=BoxStage::start(cli).map_err(debug)?;
+        let deadline=Instant::now()+Duration::from_secs(15);
+        let run=host.run(source.as_bytes(),binding.clone(),RealPeer{stage})?;
+        let guest=run.guest?;
+        let state=run.state;
+        let calls=if volume>0.0{2}else{0};
+        if state.peer_calls!=calls||state.policy.calls()!=calls{return Err(format!("{name}: callback counts mismatch"));}
+        let mut policy=state.policy;
+        let evidence;
+        let authorized;
+        if policy.failure().is_some(){
+            evidence=state.peer.stage.discard().map_err(debug)?;
+            authorized=false;
+        }else{
+            evidence=state.peer.stage.finish(deadline).map_err(debug)?;
+            let reopened=observed(&evidence["geometry"])?;
+            if reopened.body_name!=body||(reopened.volume_mm3-volume).abs()>1e-6{
+                return Err(format!("{name}: wrong actual reopened model"));
+            }
+            if guest["ok"]!=true||guest["bodies"]!=json!([body])||guest["volumes_mm3"][0].as_f64().is_none_or(|v|(v-volume).abs()>1e-6){
+                return Err(format!("{name}: unexpected guest result"));
+            }
+            let mut current=binding.clone();
+            if stale{current.revision+=1;}
+            authorized=policy.authorize(&current,&reopened).is_ok();
+        }
+        if policy.failure()!=expected||authorized!=expected.is_none(){
+            return Err(format!("{name}: failure {:?}, authorized {authorized}",policy.failure()));
+        }
+        report["cases"].as_array_mut().unwrap().push(json!({"name":name,"calls":calls,
+            "authorized":authorized,"failure":expected.map(|f|format!("{f:?}")),"fuel_used":run.fuel_used,
+            "native":evidence,"published":false}));
+        println!("Actual dynamic WASM CAD verified: {name}");
     }
     Ok(())
 }

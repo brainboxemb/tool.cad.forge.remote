@@ -163,6 +163,9 @@ class Build:
         self._command("wasm-cad-shared-guest", sys.executable,
                       self.runtime_path / "modules/ci/run.py",
                       "--profile", "wasmtime-staged-python", "--action", "wasmtime-staged-python-build")
+        self._command("wasm-cad-shared-source", sys.executable,
+                      self.runtime_path / "modules/ci/run.py",
+                      "--profile", "wasmtime-staged-source", "--action", "wasmtime-staged-source-build")
         self._command("wasm-cad", sys.executable, "-m", "buildctl.wasm_cad", "test",
                       str(candidates[0].resolve()))
 

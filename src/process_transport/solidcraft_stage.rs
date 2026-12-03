@@ -10,7 +10,23 @@ const CALLBACK_TOTAL:usize=128*1024;
 const MAX_NOTIFICATIONS:usize=8;
 const CALL:Duration=Duration::from_secs(5);
 const RUN:Duration=Duration::from_secs(25);
+#[cfg(test)]
 const BODY:&str="FixtureBody";
+
+/// Private staging accepts a typed box only; it is not a command proxy.
+#[derive(Clone,Debug)]
+pub struct BoxInput{
+    pub dimensions:[f64;3],
+    pub corner:[f64;3],
+    pub name:String,
+}
+impl BoxInput{
+    fn valid(&self)->bool{
+        !self.name.is_empty()&&self.name.len()<=64&&self.name.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')
+            &&self.dimensions.iter().all(|d|d.is_finite()&&*d>0.0&&*d<=1000.0)
+            &&self.corner.iter().zip(self.dimensions).all(|(c,d)|c.is_finite()&&c.abs()<=10000.0&&(c+d).abs()<=10000.0)
+    }
+}
 
 #[derive(Clone,Copy)]
 enum Budget{Handshake,Callback,HostOnly}
@@ -51,22 +67,23 @@ impl Session{
         Ok(session)
     }
 
-    fn fixed_box(&mut self,deadline:Instant)->Result<Value,Failure>{
+    fn box_body(&mut self,spec:&BoxInput,deadline:Instant)->Result<Value,Failure>{
+        let [length,width,height]=spec.dimensions;
         let value=self.tool("execute",json!({"command":"solid.box","params":{
-            "length":60,"width":40,"height":10,"corner":[-30,-20,-5],
-            "body_name":BODY,"operation":"new"}}),Budget::Callback,deadline)?;
-        if value["created_bodies"]!=json!([BODY])||
+            "length":length,"width":width,"height":height,"corner":spec.corner,
+            "body_name":spec.name,"operation":"new"}}),Budget::Callback,deadline)?;
+        if value["created_bodies"]!=json!([spec.name])||
             value["changed_bodies"]!=json!([])||value["removed_bodies"]!=json!([])||
-            value["bodies"]!=json!([BODY]){
+            value["bodies"]!=json!([spec.name]){
             return Err(self.peer.abort(Failure::Protocol));
         }
         Ok(json!({"created_bodies":value["created_bodies"],"changed_bodies":value["changed_bodies"],
             "removed_bodies":value["removed_bodies"],"bodies":value["bodies"]}))
     }
 
-    fn measure(&mut self,deadline:Instant)->Result<Value,Failure>{
+    fn measure(&mut self,spec:&BoxInput,deadline:Instant)->Result<Value,Failure>{
         let value=self.tool("execute",json!({"command":"inspect.measure","params":{}}),Budget::Callback,deadline)?;
-        match verified_box(&value){
+        match verified_box(&value,spec){
             Some(value)=>Ok(value),None=>Err(self.peer.abort(Failure::Protocol)),
         }
     }
@@ -141,7 +158,7 @@ impl Session{
 
 /// Narrow typed failure mapping for the shared host. No raw transport error or path.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum StageFailure{Timeout,Quota,Backend,Cleanup,Sequence}
+pub enum StageFailure{Timeout,Quota,Backend,Cleanup,Sequence,Policy}
 impl From<Failure> for StageFailure{
     fn from(value:Failure)->Self{
         match value{
@@ -154,35 +171,37 @@ impl From<Failure> for StageFailure{
 }
 
 /// One private headless staging transaction. The caller is the shared WASM host,
-/// not the guest. The current qualified CAD scope is the literal Box fixture.
+/// not the guest. The current CAD scope is a single bounded Box.
 /// No command name, file path or target document can be provided by the guest.
-pub struct FixedStage{
+pub struct BoxStage{
     session:Option<Session>,
     workspace:tempfile::TempDir,
     cli:std::path::PathBuf,
-    box_done:bool,
+    spec:Option<BoxInput>,
     first:Option<Value>,
 }
 
-impl FixedStage{
+impl BoxStage{
     pub fn start(cli:&Path)->Result<Self,StageFailure>{
         if !cli.is_absolute()||!cli.is_file(){return Err(StageFailure::Backend);}
         let workspace=tempfile::tempdir().map_err(|_|StageFailure::Backend)?;
         let root=workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
         let session=Session::start(cli,&root,None,Instant::now()+RUN)?;
-        Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),box_done:false,first:None})
+        Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),spec:None,first:None})
     }
 
-    pub fn create_box(&mut self,remaining:Duration)->Result<Value,StageFailure>{
-        if self.box_done{return Err(StageFailure::Sequence);}
-        let value=self.session.as_mut().ok_or(StageFailure::Sequence)?.fixed_box(Instant::now()+remaining.min(CALL))?;
-        self.box_done=true;
+    pub fn create_box(&mut self,spec:BoxInput,remaining:Duration)->Result<Value,StageFailure>{
+        if self.spec.is_some(){return Err(StageFailure::Sequence);}
+        if !spec.valid(){return Err(StageFailure::Policy);}
+        let value=self.session.as_mut().ok_or(StageFailure::Sequence)?.box_body(&spec,Instant::now()+remaining.min(CALL))?;
+        self.spec=Some(spec);
         Ok(value)
     }
 
     pub fn measure(&mut self,remaining:Duration)->Result<Value,StageFailure>{
-        if !self.box_done||self.first.is_some(){return Err(StageFailure::Sequence);}
-        let value=self.session.as_mut().ok_or(StageFailure::Sequence)?.measure(Instant::now()+remaining.min(CALL))?;
+        let spec=self.spec.as_ref().ok_or(StageFailure::Sequence)?;
+        if self.first.is_some(){return Err(StageFailure::Sequence);}
+        let value=self.session.as_mut().ok_or(StageFailure::Sequence)?.measure(spec,Instant::now()+remaining.min(CALL))?;
         self.first=Some(value.clone());
         Ok(value)
     }
@@ -200,7 +219,7 @@ impl FixedStage{
         let stage=session.finish()?;
         let before=read_saved(&path).map_err(|_|StageFailure::Backend)?;
         let mut reopen=Session::start(&self.cli,&root,Some(&path),deadline)?;
-        let second=reopen.measure(deadline)?;
+        let second=reopen.measure(self.spec.as_ref().ok_or(StageFailure::Sequence)?,deadline)?;
         let reopened=reopen.finish()?;
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
         if first!=second||read_saved(&path).map_err(|_|StageFailure::Backend)?!=before{return Err(StageFailure::Backend);}
@@ -274,21 +293,23 @@ fn unwrapped(value:&Value)->Option<&Value>{
     else{Some(value)}
 }
 
-fn verified_box(value:&Value)->Option<Value>{
+fn verified_box(value:&Value,spec:&BoxInput)->Option<Value>{
     let bodies=value["bodies"].as_array()?;
     if value["body_count"].as_u64()!=Some(1)||bodies.len()!=1{return None;}
     let body=&bodies[0];
-    if body["name"]!=BODY||body["closed"]!=true{return None;}
+    if body["name"]!=spec.name||body["closed"]!=true{return None;}
     let volume=body["volume_mm3"].as_f64()?;
-    if !volume.is_finite()||(volume-24000.0).abs()>1e-3{return None;}
-    for (key,expected) in [("min",[-30.0,-20.0,-5.0]),("max",[30.0,20.0,5.0])]{
+    let close=|actual:f64,expected:f64|actual.is_finite()&&(actual-expected).abs()<=1e-6_f64.max(expected.abs()*1e-8);
+    if !close(volume,spec.dimensions.iter().product()){return None;}
+    let max=std::array::from_fn(|i|spec.corner[i]+spec.dimensions[i]);
+    for (key,expected) in [("min",spec.corner),("max",max)]{
         let row=body["bbox"][key].as_array()?;
         if row.len()!=3||row.iter().zip(expected).any(|(actual,target)|
-            !actual.as_f64().is_some_and(|n|n.is_finite()&&(n-target).abs()<=1e-6)){
+            !actual.as_f64().is_some_and(|n|close(n,target))){
             return None;
         }
     }
-    Some(json!({"body_count":1,"bodies":[{"name":BODY,"closed":true,
+    Some(json!({"body_count":1,"bodies":[{"name":spec.name,"closed":true,
         "volume_mm3":volume,"bbox":{"min":body["bbox"]["min"],"max":body["bbox"]["max"]}}]}))
 }
 
@@ -333,14 +354,15 @@ fn actual_host(){
     let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
     assert!(cli.is_absolute()&&cli.is_file());
     let started=Instant::now();
-    let mut stage=FixedStage::start(&cli).expect("initialize real bounded stage");
-    let body=stage.create_box(CALL).expect("fixed box callback");
+    let mut stage=BoxStage::start(&cli).expect("initialize real bounded stage");
+    let spec=BoxInput{dimensions:[60.0,40.0,10.0],corner:[-30.0,-20.0,-5.0],name:BODY.into()};
+    let body=stage.create_box(spec.clone(),CALL).expect("fixed box callback");
     assert_eq!(body["created_bodies"],json!([BODY]));
     let measured=stage.measure(CALL).expect("fixed measurement callback");
     let mut evidence=stage.finish(started+RUN).expect("stage and reopened cleanup");
     assert_eq!(evidence["geometry"],measured);
-    let mut negative=FixedStage::start(&cli).unwrap();
-    negative.create_box(CALL).unwrap();
+    let mut negative=BoxStage::start(&cli).unwrap();
+    negative.create_box(spec,CALL).unwrap();
     assert_eq!(negative.discard().unwrap()["saved"],false);
     assert!(!super::QUARANTINED.load(std::sync::atomic::Ordering::Acquire));
     evidence["result"]=json!("passed");
@@ -350,4 +372,19 @@ fn actual_host(){
     std::fs::create_dir_all("build").unwrap();
     std::fs::write("build/staging-adapter-evidence.json",evidence.to_string()).unwrap();
     println!("{evidence}");
+}
+
+#[test]
+fn typed_box_checks_dimensions_names_and_actual_measurement(){
+    let mut spec=BoxInput{dimensions:[17.0,21.0,3.0],corner:[-8.5,-10.5,-1.5],name:"OtherBody".into()};
+    assert!(spec.valid());
+    let mut data=json!({"body_count":1,"bodies":[{"name":"OtherBody","closed":true,"volume_mm3":1071,
+        "bbox":{"min":[-8.5,-10.5,-1.5],"max":[8.5,10.5,1.5]}}]});
+    assert!(verified_box(&data,&spec).is_some());
+    data["bodies"][0]["volume_mm3"]=json!(24000);
+    assert!(verified_box(&data,&spec).is_none());
+    spec.name="../invalid".into();assert!(!spec.valid());
+    spec.name="Valid".into();spec.dimensions[1]=0.0;assert!(!spec.valid());
+    spec.dimensions[1]=21.0;spec.corner[0]=10000.0;assert!(!spec.valid());
+    spec.corner[0]=0.0;spec.dimensions[2]=f64::NAN;assert!(!spec.valid());
 }

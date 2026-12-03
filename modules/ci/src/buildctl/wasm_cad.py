@@ -67,26 +67,32 @@ def test(cli):
     if (proof["result"], proof["wat_cases"], proof["python_cases"], proof["guest_sha256"]) != (
             "passed", 18, 9, digest(module)):
         raise ValueError("Shared guest qualification mismatch")
+    dynamic = RUNTIME / "build/forge_staged_source.wasm"
+    dynamic_proof = json.loads((RUNTIME / "build/staged-source-verification.json").read_text())
+    if (dynamic_proof["result"] != "passed" or dynamic_proof["guest_sha256"] != digest(dynamic)
+            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]):
+        raise ValueError("Shared dynamic guest qualification mismatch")
     target = ROOT / ".cache/wasm-cad-target"
     command("cargo", "build", "--locked", "--manifest-path", EXPERIMENT / "Cargo.toml",
             env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
     binary = target / "debug/forge-wasm-cad-qualification"
     report = OUTPUT / "wasm-cad-results.json"
     report.unlink(missing_ok=True)
-    command(binary, module, cli, report, timeout=180)
+    command(binary, module, dynamic, cli, report, timeout=180)
     actual = json.loads(report.read_text())
     rows = actual["cases"]
-    expected = ["actual-box", "caught-denial", "caught-excess", "syntax-error", "stale-binding", "fresh-recovery"]
+    expected = ["actual-box", "caught-denial", "caught-excess", "syntax-error", "stale-binding", "fresh-recovery",
+                "source-a", "source-b", "source-syntax-error", "source-caught-denial", "source-stale", "source-fresh-recovery"]
     if actual["result"] != "passed" or [r["name"] for r in rows] != expected:
         raise ValueError("Incomplete real CAD gate")
     if any(r["published"] is not False for r in rows):
         raise ValueError("Experimental gate must not publish")
-    if [r["authorized"] for r in rows] != [True, False, False, False, False, True]:
+    if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True]:
         raise ValueError("Unexpected authorization")
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
-        "result": "passed", "cases": expected, "shared_guest": proof,
+        "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
         "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
 
