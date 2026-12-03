@@ -49,4 +49,6 @@ pub mod native {
 }
 
 pub mod validation;
+#[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
+pub mod validation_worker;
 pub mod workspace;
