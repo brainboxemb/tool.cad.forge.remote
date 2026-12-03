@@ -10,7 +10,7 @@ def qualify(cad):
     identity=initial["document_id"]
     def observe():
         before=cad("document.revision")
-        table=execute("parameters.list",{"filter":"user"})
+        table=execute("parameters.list",{"filter":"all"})
         measure=execute("inspect.measure")
         after=cad("document.revision")
         assert before==after and after["document_id"]==identity
@@ -22,7 +22,14 @@ def qualify(cad):
         rows=state["rows"]
         assert rows["width_mm"]["display_value"]==width
         assert rows["wall_mm"]["display_value"]==wall
-        assert rows["inner_mm"]["display_value"]==width-2*wall
+        # Forge inlines derived expressions; native model inputs are d1/d2/d3,
+        # not a fabricated user parameter named inner_mm.
+        assert {name for name,row in rows.items() if row["source"]=="user"}=={"width_mm","wall_mm","height_mm","scale_ratio"}
+        assert rows["d1"]["display_value"]==width-2*wall
+        assert rows["d2"]["display_value"]==width-wall
+        assert rows["d3"]["display_value"]==10
+        assert {"d1","d2"}<=set(rows["width_mm"]["used_by"])
+        assert {"d1","d2"}<=set(rows["wall_mm"]["used_by"])
         assert math.isclose(state["volume_mm3"],volume,rel_tol=0,abs_tol=.001),state
     before=observe()
     verify(before,60,3,30780)
@@ -31,7 +38,8 @@ def qualify(cad):
     literal=observe()
     verify(literal,80,3,56980)
     assert literal["binding"]["revision"]!=before["binding"]["revision"]
-    assert literal["rows"]["inner_mm"]["expression"]==before["rows"]["inner_mm"]["expression"]
+    for name in ("d1","d2","d3"):
+        assert literal["rows"][name]["expression"]==before["rows"][name]["expression"]
     formula_result=execute("parameters.change",{"changes":{"wall_mm":"width_mm / 10"}})
     assert formula_result["errors"]==[],formula_result
     formula=observe()
