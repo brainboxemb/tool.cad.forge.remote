@@ -274,12 +274,14 @@ impl Editor {
     fn show_close_prompt(&mut self, ctx: &egui::Context) {
         if !self.close_prompt { return; }
         let busy = self.execution.busy();
+        #[cfg(feature="incoming-mcp")]
+        let busy = busy || self.incoming.assistant_busy();
         let dirty = self.document.any_dirty();
         let parameter_dirty = self.draft_dirty();
         let response = egui::Modal::new(egui::Id::new("close-application")).show(ctx, |ui| {
             ui.heading("Close Forge CAD Remote?");
             if busy {
-                ui.label("An operation is still running. Finish it before closing; the CAD worker will not be abandoned.");
+                ui.label("An operation is still running. The CAD or Assistant worker must finish before closing.");
             } else if dirty {
                 ui.label("One or more Python tabs contain unsaved changes.");
             } else {
@@ -470,7 +472,11 @@ impl eframe::App for Editor {
         if ctx.input(|i| i.viewport().close_requested()) {
             #[cfg(feature="incoming-mcp")]
             self.incoming.close_requested();
-            if self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy()) {
+            #[cfg(feature="incoming-mcp")]
+            let assistant_busy=self.incoming.assistant_busy();
+            #[cfg(not(feature="incoming-mcp"))]
+            let assistant_busy=false;
+            if !assistant_busy && (self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy())) {
                 return;
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
