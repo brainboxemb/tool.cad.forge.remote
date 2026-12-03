@@ -2,6 +2,9 @@
 //! Inspired by SolidCraft's ChatBackend/event and AcpBackend separation.
 pub mod wire;
 
+#[cfg(all(test, target_os = "linux"))]
+mod process_group;
+
 use serde_json::{Value, json};
 
 const MAX_TEXT: usize = 64 * 1024;
