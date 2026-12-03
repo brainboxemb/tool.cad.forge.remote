@@ -60,7 +60,7 @@ impl Server {
     pub fn running(&self)->bool{self.worker.as_ref().is_some_and(|w|!w.is_finished())}
     pub fn url(&self)->String{format!("http://{}/mcp",self.address)}
 
-    #[cfg(target_os="linux")]
+    #[cfg(any(target_os="linux",windows))]
     pub fn assistant_grant(&self)->Option<forge_cad_remote::assistant::grant::McpGrant>{
         forge_cad_remote::assistant::grant::McpGrant::new(self.address.port(),self.endpoint.bearer_token().to_string())
     }

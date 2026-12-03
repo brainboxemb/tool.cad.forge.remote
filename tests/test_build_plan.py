@@ -43,8 +43,12 @@ class PlanTests(unittest.TestCase):
     def test_incoming_mcp_is_opt_in(self):
         self.assertEqual(self.actions("mcp-dependency-refresh"), ["validate", "prepare-runtime", "mcp-dependency-refresh"])
         self.assertEqual(self.actions("mcp-ui"), ["validate", "prepare-runtime", "dependencies", "unit", "stub", "mcp-ui-build", "mcp-ui-test"])
+        self.assertEqual(self.config["profiles"]["mcp-cross"]["platforms"], ["linux", "windows"])
+        self.assertEqual(self.config["profiles"]["mcp-cross"]["secondary_profile"], "mcp-win")
+        self.assertEqual(self.actions("mcp-win")[-2:], ["mcp-ui-build", "mcp-windows-test"])
         for profile in ("fast", "ui", "runtime", "preview", "qualify"):
             self.assertNotIn("mcp-ui-build", self.actions(profile))
+            self.assertNotIn("mcp-windows-test", self.actions(profile))
 
     def test_staging_host_observation_isolated(self):
         self.assertEqual(self.actions("staging-host-observe"), ["validate", "host", "staging-host-observe"])
