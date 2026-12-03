@@ -1,8 +1,9 @@
 //! Isolated Assistant conversation state. No process, network, file or MCP authority.
 //! Inspired by SolidCraft's ChatBackend/event and AcpBackend separation.
-#[cfg(all(target_os="linux",feature="incoming-mcp"))]
+#[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
 pub mod connection;
 pub mod attachments;
+pub mod grant;
 pub mod discovery;
 pub mod wire;
 
@@ -49,6 +50,7 @@ pub enum ConfigStatus { #[default] Idle, Pending, Confirmed, Rejected }
 #[derive(Default)]
 pub struct Session {
     phase: Phase,
+    mcp_http:bool,
     next_id: u64,
     pending: Option<u64>,
     session: Option<String>,
@@ -97,13 +99,20 @@ impl Session {
         self.send(Phase::Initializing, "initialize", wire::initialize_params(version))
     }
 
-    /// No MCP servers, file/terminal APIs or implicit design context in this milestone.
+    /// Default is no MCP servers and no implicit design context.
     pub fn new_session(&mut self, cwd: &str) -> Result<Value, Error> {
+        self.new_session_with_mcp(cwd,None)
+    }
+
+    /// Only an explicit local owner grant may supply a loopback MCP endpoint.
+    pub fn new_session_with_mcp(&mut self,cwd:&str,grant:Option<&grant::McpGrant>)->Result<Value,Error>{
         if self.phase != Phase::CreatingSession || self.pending.is_some() {
             return Err(Error::State);
         }
         if cwd.is_empty() || cwd.len() > 4096 { return Err(Error::Limit); }
-        self.send(Phase::CreatingSession, "session/new", json!({"cwd":cwd,"mcpServers":[]}))
+        if grant.is_some()&&!self.mcp_http{return Err(Error::Unsupported);}
+        let servers=grant.map(|g|vec![g.server()]).unwrap_or_default();
+        self.send(Phase::CreatingSession, "session/new", json!({"cwd":cwd,"mcpServers":servers}))
     }
 
     pub fn prompt(&mut self, text: &str) -> Result<Value, Error> {
@@ -199,6 +208,7 @@ impl Session {
     fn accept_result(&mut self, result: &Value) -> Result<(), Error> {
         match self.phase {
             Phase::Initializing if result["protocolVersion"].as_u64() == Some(wire::PROTOCOL_VERSION) => {
+                self.mcp_http=wire::supports_http(result);
                 self.phase = Phase::CreatingSession;
             }
             Phase::CreatingSession => {
