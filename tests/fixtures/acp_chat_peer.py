@@ -135,7 +135,25 @@ def qualify_mcp(server,path):
         def continue_model():
             # The GUI has now selected a different, ungranted model. The same grant survives.
             assert tool("model_read",{"model_id":shared["model_id"]})==shared
-            args={"model_id":created["model_id"],"revision":created["revision"],"source":"# agent-updated fixture\nfrom forge import Box\nmodel = Box(4,5,6)\n"}
+            original_revision=created["revision"]
+            if path.with_suffix(".validation_enabled").exists():
+                def validate(revision):
+                    deadline=time.monotonic()+120
+                    while True:
+                        observed=tool("model_validate",{"model_id":created["model_id"],"revision":revision})
+                        assert observed["revision"]==revision and observed["cad_executed"] is False
+                        if observed["status"] not in ("pending","checking"):
+                            return observed
+                        assert time.monotonic()<deadline, observed
+                        time.sleep(.15)
+                bad=tool("model_update",{"model_id":created["model_id"],"revision":original_revision,
+                    "source":"from forge import MissingSymbol\n"})
+                invalid=validate(bad["revision"])
+                assert invalid["status"]=="invalid" and invalid["stage"]=="model",invalid
+                assert invalid["diagnostics"][0]["code"]=="API_SYMBOL_UNAVAILABLE",invalid
+                call("tools/call",{"name":"model_validate","arguments":{"model_id":created["model_id"],"revision":original_revision}},"model_validate",denied=True)
+                original_revision=bad["revision"]
+            args={"model_id":created["model_id"],"revision":original_revision,"source":"# agent-updated fixture\nfrom forge import Box\nmodel = Box(4,5,6)\n"}
             updated=tool("model_update",args)
             assert updated["revision"]>created["revision"]
             call("tools/call",{"name":"model_update","arguments":args},"model_update",denied=True)
@@ -143,6 +161,11 @@ def qualify_mcp(server,path):
             assert len(tool("model_list")["models"])==2
             assert tool("run_list",{"model_id":created["model_id"]})=={"runs":[]}
             call("tools/call",{"name":"model_run","arguments":{"model_id":created["model_id"]}},"model_run",denied=True)
+            if path.with_suffix(".validation_enabled").exists():
+                valid=validate(updated["revision"])
+                assert valid["status"]=="valid" and valid["stage"]=="model",valid
+                assert valid["diagnostics"]==[]
+                path.with_suffix(".validation_done").write_text(json.dumps(valid),encoding="utf-8")
             path.with_suffix(".models_done").write_text(json.dumps({"model_id":created["model_id"],"revision":updated["revision"]}),encoding="utf-8")
         return continue_model
     assert tools=={"app_info","connection_status","editor_tabs","editor_read"}

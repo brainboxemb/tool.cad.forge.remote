@@ -26,9 +26,74 @@ pub fn spawn_packaged()->Result<ValidationService,String>{
     })
 }
 
+pub fn packaged_identity()->Option<Value>{
+    option_env!("FORGE_REMOTE_VALIDATION_IDENTITY").and_then(|raw|serde_json::from_str(raw).ok())
+}
+
+/// Fixed, noninteractive qualification of the actual Remote binary and its
+/// packaged sibling. It accepts no authored input and grants no CAD access.
+pub fn self_test()->Result<Value,String>{
+    use crate::{workspace::Workspace,forge_model::Origin,execution::Execution,mcp_bridge::ReadOwner};
+    let mut service=spawn_packaged()?;
+    let mut workspace=Workspace::default();
+    let execution=Execution::default();
+    let active=workspace.active_model().summary.id;
+    let mut owner=ReadOwner::default();
+    let peer=owner.enable_models(active).map_err(|e|format!("{e:?}"))?;
+    let mut cases=Vec::new();
+    let id=workspace.create_model("Private validation fixture","model = Box(1,2,3)",Origin::Local)?;
+    let private=workspace.model(id).ok_or("Missing fixture")?;
+    let denied=peer.call("model_validate",json!({"model_id":id.to_string(),"revision":private.summary.revision}),Duration::from_secs(2)).map_err(|e|format!("{e:?}"))?;
+    owner.poll_models_with_validation(&mut workspace,&execution,false,Some(&mut service));
+    if denied.wait()!=Err(crate::mcp_bridge::BridgeError::Rejected){return Err("Private model validation grant leaked".into());}
+    cases.push("private-denied");
+    let source_cases=[
+        ("syntax-error","from forge import Box\nmodel = Box(\n","syntax","invalid",Some("PYTHON_SYNTAX")),
+        ("guessed-api","from forge import MissingSymbol\n","model","invalid",Some("API_SYMBOL_UNAVAILABLE")),
+        ("valid-model","from forge import Box\nmodel = Box(1,2,3)\n","model","valid",None),
+    ];
+    for (name,source,stage,status,code) in source_cases{
+        let revision=workspace.active_model().summary.revision;
+        workspace.update_model(active,revision,source,Origin::Assistant)?;
+        let current=workspace.active_model();
+        let args=json!({"model_id":active.to_string(),"revision":current.summary.revision});
+        let deadline=Instant::now()+Duration::from_secs(120);
+        loop {
+            let request=peer.call("model_validate",args.clone(),Duration::from_secs(2)).map_err(|e|format!("{e:?}"))?;
+            owner.poll_models_with_validation(&mut workspace,&execution,false,Some(&mut service));
+            let reply=request.wait().map_err(|e|format!("{e:?}"))?;
+            if !matches!(reply["status"].as_str(),Some("pending"|"checking")){
+                if reply["status"]!=status||reply["stage"]!=stage||reply["cad_executed"]!=false||
+                    reply["model_id"]!=active.to_string()||reply["revision"]!=current.summary.revision{
+                    return Err(format!("Unexpected isolated validation: {name}: {reply}"));
+                }
+                if let Some(expected)=code{
+                    let actual=&reply["diagnostics"][0];
+                    let matched=actual["code"]==expected || (name=="syntax-error"&&actual["code"]=="PYTHON_COMPILE");
+                    if !matched||actual["line"].as_u64().is_none(){return Err(format!("Missing diagnostic: {name}"));}
+                }
+                cases.push(name);
+                break;
+            }
+            if Instant::now()>=deadline{return Err(format!("Validation deadline: {name}"));}
+            service.poll(&workspace,Instant::now());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let final_model=workspace.active_model();
+    if final_model.can_run()||execution.model_runs(active).next().is_some(){
+        return Err("Validation unexpectedly authorized CAD execution".into());
+    }
+    let stale=peer.call("model_validate",json!({"model_id":active.to_string(),"revision":0}),Duration::from_secs(2)).map_err(|e|format!("{e:?}"))?;
+    owner.poll_models_with_validation(&mut workspace,&execution,false,Some(&mut service));
+    if stale.wait()!=Err(crate::mcp_bridge::BridgeError::Rejected){return Err("Stale validation accepted".into());}
+    cases.push("stale-denied");
+    cases.push("no-cad-run");
+    Ok(json!({"result":"passed","identity":packaged_identity(),"cases":cases}))
+}
+
 fn installed_spec()->Result<Spec,String>{
-    let expected=option_env!("FORGE_REMOTE_VALIDATION_IDENTITY").ok_or("Validation worker is not packaged in this build")?;
-    let identity:Value=serde_json::from_str(expected).map_err(|_|"Invalid validation build identity")?;
+    let identity=packaged_identity().ok_or("Validation worker is not packaged in this build")?;
     let raw=option_env!("FORGE_REMOTE_BUILD_IDENTITY").ok_or("Untracked Remote build")?;
     let build:Value=serde_json::from_str(raw).map_err(|_|"Invalid Remote build identity")?;
     check_identity(&identity,&build)?;

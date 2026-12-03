@@ -563,16 +563,20 @@ impl Editor {
         });
         ui.separator();
         let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
+        // Keep the Problems entry visible even when the Assistant narrows
+        // the editor or long model metadata occupies the header.
         ui.horizontal(|ui| {
+            let status=validation_ui::snapshot(self.validation.as_ref(), &self.document);
+            let r=ui.button(validation_ui::label(&status)).on_hover_text("Open Problems for this exact source revision; validation never runs CAD.");
+            self.ui_controls.push(json!({"command":"ui.editor_validation_status","enabled":true,
+                "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+            if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
+        });
+        ui.horizontal_wrapped(|ui| {
             ui.strong(label);
             if self.document.dirty() { ui.label("Modified"); }
             if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
             ui.label(format!("{} bytes", self.document.source().len()));
-            let status=validation_ui::snapshot(self.validation.as_ref(), &self.document);
-            let r=ui.button(validation_ui::label(&status)).on_hover_text("Open Problems for this exact source revision; validation never runs CAD.");
-            self.ui_controls.push(json!({"command":"ui.validation_status","enabled":true,
-                "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
-            if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
         });
         let mut line_action = None;
         ui.horizontal(|ui| {
@@ -878,6 +882,15 @@ impl eframe::App for Editor {
                 ui.label(label);
                 ui.separator();
                 ui.label(format!("127.0.0.1:{}", self.execution.port()));
+                ui.separator();
+                // The floating Assistant can cover the editor header. Keep
+                // revision-specific Problems reachable from the global status.
+                let validation=validation_ui::snapshot(self.validation.as_ref(), &self.document);
+                let r=ui.button(validation_ui::label(&validation))
+                    .on_hover_text("Open Problems for the active model revision; validation never runs CAD.");
+                self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),
+                    "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+                if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
                 if self.draft_dirty(){
                     let count=self.parameter_draft.as_ref().map_or(0,|d|d.pending().len());
                     ui.separator();
@@ -1024,6 +1037,19 @@ fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--features-json") {
         println!("{}",json!({"native_runtime":cfg!(feature="native-runtime"),"incoming_mcp":cfg!(feature="incoming-mcp"),
             "assistant_connect":cfg!(all(feature="incoming-mcp",any(target_os="linux",windows)))}));
+        return Ok(());
+    }
+    #[cfg(all(feature="incoming-mcp",any(target_os="linux",windows)))]
+    if std::env::args().nth(1).as_deref() == Some("--validation-identity-json") {
+        println!("{}",json!(forge_cad_remote::validation_worker::packaged_identity()));
+        return Ok(());
+    }
+    #[cfg(all(feature="incoming-mcp",any(target_os="linux",windows)))]
+    if std::env::args().nth(1).as_deref() == Some("--validation-self-test") {
+        match forge_cad_remote::validation_worker::self_test(){
+            Ok(proof)=>println!("{proof}"),
+            Err(error)=>{eprintln!("{error}");std::process::exit(1);}
+        }
         return Ok(());
     }
     if std::env::args().nth(1).as_deref() == Some("--native-worker") {

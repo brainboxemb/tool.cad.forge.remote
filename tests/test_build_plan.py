@@ -52,10 +52,19 @@ class PlanTests(unittest.TestCase):
 
     def test_assistant_preview_isolated_and_ordered(self):
         self.assertEqual(self.config["profiles"]["assistant-preview"]["platforms"],["linux","windows"])
-        self.assertEqual(self.actions("assistant-preview")[-3:],["desktop-e2e","assistant-preview-linux","package-assistant-preview"])
-        self.assertEqual(self.actions("assistant-preview-win")[-3:],["desktop-native","assistant-preview-windows","package-assistant-preview"])
+        self.assertEqual(self.actions("assistant-preview")[-4:],["desktop-e2e","assistant-preview-linux","validation-acceptance","package-assistant-preview"])
+        self.assertEqual(self.actions("assistant-preview-win")[-4:],["desktop-native","assistant-preview-windows","validation-acceptance","package-assistant-preview"])
         for profile in ("fast","consumer","preview","qualify"):
             self.assertNotIn("package-assistant-preview",self.actions(profile))
+
+    def test_validation_profile_avoids_native_geometry(self):
+        for profile in ("validation-cross","validation-win"):
+            actions=self.actions(profile)
+            self.assertLess(actions.index("prepare-validation"),actions.index("mcp-ui-build"))
+            self.assertLess(actions.index("mcp-ui-build"),actions.index("validation-acceptance"))
+            self.assertNotIn("desktop-native",actions)
+        for profile in ("fast","mcp-cross","native"):
+            self.assertNotIn("prepare-validation",self.actions(profile))
 
     def test_staging_host_observation_isolated(self):
         self.assertEqual(self.actions("staging-host-observe"), ["validate", "host", "staging-host-observe"])
