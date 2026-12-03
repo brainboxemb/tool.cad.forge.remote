@@ -105,6 +105,7 @@ def main():
                 pass
             return {}
         def enable(share=False,proposal=False):
+            wait(status,lambda v:v["lifecycle"]=="off")
             dialog()
             if share:
                 click("ui.mcp_share")

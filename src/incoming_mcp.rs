@@ -20,54 +20,81 @@ const WAIT:Duration=Duration::from_secs(4);
 const CONNECTION_LIMIT:usize=4;
 const CONNECTION_TIMEOUT:Duration=Duration::from_secs(10);
 
+/// UI handle: startup and teardown are worker-owned. Dropping signals stop only.
 pub struct Server {
-    endpoint:Arc<policy::LocalEndpoint>,
-    address:SocketAddr,
+    ready:Option<mpsc::Receiver<Result<Arc<policy::LocalEndpoint>,String>>>,
+    endpoint:Option<Arc<policy::LocalEndpoint>>,
     stop:Option<oneshot::Sender<()>>,
-    worker:Option<thread::JoinHandle<()>>,
+    worker:thread::JoinHandle<()>,
 }
 
 impl Server {
     pub fn start(client:ReadClient,catalogue:Value,ctx:egui::Context)->Result<Self,String>{
-        let tools:ListToolsResult=serde_json::from_value(catalogue).map_err(|_|"Invalid tool catalogue")?;
-        let listener=TcpListener::bind((Ipv4Addr::LOCALHOST,0)).map_err(|_|"Could not bind local MCP")?;
-        listener.set_nonblocking(true).map_err(|_|"Could not configure local MCP")?;
-        let address=listener.local_addr().map_err(|_|"Could not resolve MCP address")?;
-        let mut random=[0;32];
-        getrandom::fill(&mut random).map_err(|_|"Could not generate MCP credential")?;
-        let endpoint=Arc::new(policy::LocalEndpoint::new(address,random).map_err(|_|"Invalid local endpoint")?);
-        let handler=Handler{client,tools:tools.tools.into(),ctx};
-        let (stop,shutdown)=oneshot::channel();
-        let (ready,started)=mpsc::sync_channel(1);
-        let gate=endpoint.clone();
-        let worker=thread::Builder::new().name("incoming-mcp".into()).spawn(move||{
-            let Ok(runtime)=tokio::runtime::Builder::new_current_thread().enable_all().build() else{return};
+        let wake=ctx.clone();
+        Self::spawn(move|ready,shutdown|{
+            let startup=(||{
+                let tools:ListToolsResult=serde_json::from_value(catalogue).map_err(|_|"Invalid tool catalogue")?;
+                let listener=TcpListener::bind((Ipv4Addr::LOCALHOST,0)).map_err(|_|"Could not bind local MCP")?;
+                listener.set_nonblocking(true).map_err(|_|"Could not configure local MCP")?;
+                let address=listener.local_addr().map_err(|_|"Could not resolve MCP address")?;
+                let mut random=[0;32];
+                getrandom::fill(&mut random).map_err(|_|"Could not generate MCP credential")?;
+                let endpoint=Arc::new(policy::LocalEndpoint::new(address,random).map_err(|_|"Invalid local endpoint")?);
+                let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_|"Could not start MCP runtime")?;
+                Ok::<_,&str>((runtime,listener,endpoint,tools))
+            })();
+            let (runtime,listener,endpoint,tools)=match startup{
+                Ok(value)=>value,
+                Err(error)=>{let _=ready.send(Err(error.into()));wake.request_repaint();return;}
+            };
+            let handler=Handler{client,tools:tools.tools.into(),ctx};
             runtime.block_on(async move{
-                let Ok(listener)=tokio::net::TcpListener::from_std(listener) else{return};
-                let router=router(handler,gate);
-                if ready.send(()).is_err(){return;}
+                let Ok(listener)=tokio::net::TcpListener::from_std(listener) else{
+                    let _=ready.send(Err("Could not register MCP listener".into()));wake.request_repaint();return;
+                };
+                let router=router(handler,endpoint.clone());
+                if ready.send(Ok(endpoint)).is_err(){return;}
+                wake.request_repaint();
                 serve(listener,router,shutdown).await;
             });
-        }).map_err(|_|"Could not start MCP worker")?;
-        let mut server=Self{endpoint,address,stop:Some(stop),worker:Some(worker)};
-        if started.recv_timeout(Duration::from_secs(3)).is_err(){
-            server.shutdown();
-            return Err("MCP listener failed to start".into());
-        }
-        Ok(server)
+        })
     }
 
-    pub fn running(&self)->bool{self.worker.as_ref().is_some_and(|w|!w.is_finished())}
-    pub fn url(&self)->String{format!("http://{}/mcp",self.address)}
+    fn spawn(run:impl FnOnce(mpsc::SyncSender<Result<Arc<policy::LocalEndpoint>,String>>,oneshot::Receiver<()>)+Send+'static)->Result<Self,String>{
+        let (stop,shutdown)=oneshot::channel();
+        let (ready,started)=mpsc::sync_channel(1);
+        let worker=thread::Builder::new().name("incoming-mcp".into())
+            .spawn(move||run(ready,shutdown)).map_err(|_|"Could not start MCP worker")?;
+        Ok(Self{ready:Some(started),endpoint:None,stop:Some(stop),worker})
+    }
 
-    #[cfg(target_os="linux")]
+    /// Consume a startup result without waiting. A stopped handle cannot become ready.
+    pub fn poll(&mut self)->Result<(),String>{
+        if self.stopping(){return Ok(());}
+        if let Some(rx)=&self.ready{
+            match rx.try_recv(){
+                Ok(result)=>{self.ready=None;self.endpoint=Some(result?);}
+                Err(mpsc::TryRecvError::Empty)=>{}
+                Err(mpsc::TryRecvError::Disconnected)=>return Err("MCP listener failed to start".into()),
+            }
+        }
+        Ok(())
+    }
+    pub fn ready(&self)->bool{self.endpoint.is_some()&&!self.stopping()&&!self.finished()}
+    pub fn stopping(&self)->bool{self.stop.is_none()}
+    pub fn finished(&self)->bool{self.worker.is_finished()}
+    pub fn running(&self)->bool{!self.finished()}
+    fn endpoint(&self)->&policy::LocalEndpoint{self.endpoint.as_deref().expect("ready endpoint")}
+    pub fn url(&self)->String{format!("http://{}/mcp",self.endpoint().address())}
+
+    #[cfg(any(target_os="linux",windows))]
     pub fn assistant_grant(&self)->Option<forge_cad_remote::assistant::grant::McpGrant>{
-        forge_cad_remote::assistant::grant::McpGrant::new(self.address.port(),self.endpoint.bearer_token().to_string())
+        forge_cad_remote::assistant::grant::McpGrant::new(self.endpoint().address().port(),self.endpoint().bearer_token().to_string())
     }
 
     /// Deliberate UI clipboard action only. Never include in logs or control state.
     pub fn connection_details(&self)->String{
-        json!({"url":self.url(),"headers":{"Authorization":format!("Bearer {}",self.endpoint.bearer_token())}}).to_string()
+        json!({"url":self.url(),"headers":{"Authorization":format!("Bearer {}",self.endpoint().bearer_token())}}).to_string()
     }
 
     /// Configuration templates never contain the credential itself.
@@ -81,11 +108,12 @@ impl Server {
     }
 
     /// Explicit local clipboard action only, never persisted or logged.
-    pub fn copy_token(&self)->String{self.endpoint.bearer_token().to_string()}
+    pub fn copy_token(&self)->String{self.endpoint().bearer_token().to_string()}
 
     pub fn shutdown(&mut self){
         if let Some(stop)=self.stop.take(){let _=stop.send(());}
-        if let Some(worker)=self.worker.take(){let _=worker.join();}
+        self.ready=None;
+        self.endpoint=None;
     }
 }
 impl Drop for Server{fn drop(&mut self){self.shutdown();}}
@@ -193,5 +221,61 @@ async fn admit(State(endpoint):State<Arc<policy::LocalEndpoint>>,req:Request,nex
     match tokio::time::timeout(Duration::from_secs(5),next.run(Request::from_parts(parts,Body::from(bytes)))).await{
         Ok(response)=>response,
         Err(_)=>StatusCode::GATEWAY_TIMEOUT.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests{
+    use super::*;
+    #[test]
+    fn delayed_start_and_stop_do_not_wait_or_accept_late_ready(){
+        let (release_start,wait_start)=mpsc::channel();
+        let (release_exit,wait_exit)=mpsc::channel();
+        let (entered,wait_entered)=mpsc::channel();
+        let mut server=Server::spawn(move|ready,mut shutdown|{
+            wait_start.recv_timeout(Duration::from_secs(5)).unwrap();
+            let endpoint=Arc::new(policy::LocalEndpoint::new("127.0.0.1:12345".parse().unwrap(),[1;32]).unwrap());
+            let _=ready.send(Ok(endpoint));
+            entered.send(shutdown.try_recv().is_ok()).unwrap();
+            wait_exit.recv_timeout(Duration::from_secs(5)).unwrap();
+        }).unwrap();
+        server.poll().unwrap();
+        assert!(!server.ready()&&!server.finished());
+        // The worker is deliberately blocked, so shutdown must return without join.
+        server.shutdown();
+        assert!(server.stopping()&&!server.finished());
+        release_start.send(()).unwrap();
+        assert!(wait_entered.recv_timeout(Duration::from_secs(2)).unwrap());
+        server.poll().unwrap();
+        assert!(!server.ready()&&!server.finished());
+        release_exit.send(()).unwrap();
+        let deadline=std::time::Instant::now()+Duration::from_secs(2);
+        while !server.finished(){
+            assert!(std::time::Instant::now()<deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn ready_is_published_only_after_worker_startup_result(){
+        let (release,wait)=mpsc::channel();
+        let mut server=Server::spawn(move|ready,shutdown|{
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            let endpoint=Arc::new(policy::LocalEndpoint::new("127.0.0.1:12345".parse().unwrap(),[1;32]).unwrap());
+            ready.send(Ok(endpoint)).unwrap();
+            let _=shutdown.blocking_recv();
+        }).unwrap();
+        server.poll().unwrap();
+        assert!(!server.ready());
+        release.send(()).unwrap();
+        let deadline=std::time::Instant::now()+Duration::from_secs(2);
+        while !server.ready(){
+            server.poll().unwrap();
+            assert!(std::time::Instant::now()<deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(server.url(),"http://127.0.0.1:12345/mcp");
+        server.shutdown();
+        assert!(!server.ready());
     }
 }

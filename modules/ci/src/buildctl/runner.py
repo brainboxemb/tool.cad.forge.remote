@@ -83,8 +83,15 @@ class Build:
         print("MCP_PRODUCT_LOCK_BASE64_END")
 
     def mcp_ui_build(self):
+        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--lib")
         self._cargo("mcp-ui-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
         self._cargo("mcp-ui-build", "build", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
+
+    def mcp_windows_test(self):
+        if platform.system() != "Windows":
+            raise ValueError("Windows ACP gate requires Windows")
+        env=dict(os.environ,FORGE_TEST_PYTHON=sys.executable)
+        self._cargo("mcp-windows-acp", "test", "--no-default-features", "--features", "incoming-mcp", "--lib", "windows_tests", "--", "--ignored", "--test-threads=1", "--nocapture", env=env)
 
     def mcp_ui_test(self):
         self._gui("ui-regression", self._executable("forge-cad-remote"))
