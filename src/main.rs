@@ -563,16 +563,20 @@ impl Editor {
         });
         ui.separator();
         let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
+        // Keep the Problems entry visible even when the Assistant narrows
+        // the editor or long model metadata occupies the header.
         ui.horizontal(|ui| {
-            ui.strong(label);
-            if self.document.dirty() { ui.label("Modified"); }
-            if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
-            ui.label(format!("{} bytes", self.document.source().len()));
             let status=validation_ui::snapshot(self.validation.as_ref(), &self.document);
             let r=ui.button(validation_ui::label(&status)).on_hover_text("Open Problems for this exact source revision; validation never runs CAD.");
             self.ui_controls.push(json!({"command":"ui.validation_status","enabled":true,
                 "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
             if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(label);
+            if self.document.dirty() { ui.label("Modified"); }
+            if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
+            ui.label(format!("{} bytes", self.document.source().len()));
         });
         let mut line_action = None;
         ui.horizontal(|ui| {
