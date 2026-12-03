@@ -3,6 +3,7 @@
 All notable changes to Forge CAD Remote are recorded here. Entries under Unreleased are candidates until their linked PR is accepted. No versioned release has been published.
 
 ## [Unreleased]
+- Upgrade the shared runtime and its exact generated modeling contract together to Forge DEV Step0077; all 105 public modeling operations discoverable (#134).
 - Assistant authoring: version-bound Forge DEV API index and lookup from the existing qualified modeling contract (#132).
 
 ### Added
