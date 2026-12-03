@@ -34,6 +34,7 @@ actions:
   runtime: {needs: [stub, prepare-forge]}
   worker-build: {needs: [runtime]}
   host: {needs: [validate]}
+  staging-host-observe: {needs: [host]}
   native-test: {needs: [worker-build, host]}
   ui-build: {needs: [stub]}
   ui-test: {needs: [ui-build]}
@@ -51,6 +52,7 @@ profiles:
   ui: {actions: [ui-test], platforms: [linux], gui: true}
   runtime: {actions: [runtime], platforms: [linux]}
   native: {actions: [native-test], platforms: [linux]}
+  staging-host-observe: {actions: [staging-host-observe], platforms: [linux]}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
   platform: {actions: [package-preview], platforms: [linux]}
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
