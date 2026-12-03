@@ -68,7 +68,13 @@ def qualify_mcp(server,path):
         return json.loads(call("tools/call",{"name":name,"arguments":arguments or {}},name)["content"][0]["text"])
 
     tools={t["name"] for t in call("tools/list")["tools"]}
-    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure"}:
+    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure","forge_reference"}:
+        reference=tool("forge_reference",{"topic":"index"})
+        assert reference["status"]=="matched" and reference["forge"]["step"]=="step0063"
+        assert len(reference["topics"])==14 and "consumer_plate" in reference["topics"]
+        example=tool("forge_reference",{"topic":"consumer_plate"})
+        assert example["status"]=="matched" and "rectangular_pattern" in example["example"]["source"]
+        call("tools/call",{"name":"forge_reference","arguments":{"topic":"../private"}},"forge_reference",denied=True)
         models=tool("model_list")["models"]
         assert len(models)==1
         shared=tool("model_read",{"model_id":models[0]["model_id"]})

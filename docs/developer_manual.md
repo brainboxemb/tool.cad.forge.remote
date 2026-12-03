@@ -244,3 +244,5 @@ All ForgeModel source runs, whether authored locally or via Assistant, will use 
 
 ## Assistant default CAD connection (#127)
 Connect requests the existing session-scoped model grant, automatically; advanced read-only/chat-only are distinct actions. Host scope and revocation remain unchanged. The system prompt is sent only if advertised in ACP sessionCapabilities; otherwise the first real user prompt has a separate context text block. It contains no token or model source. No extra inference turn. HTTP MCP transport retained for this slice; actual Codex discovery is a separate acceptance requirement, not established by handshake alone.
+
+forge_reference (#132) is an immutable, scoped read-only tool. Build preparation verifies the selected upstream fixture bytes against the exact runtime manifest Git blob hashes and build identity. A mismatched installed snapshot withholds examples; an untracked local build identifies them as snapshot_only. Refresh the embedded references explicitly when changing Forge pins. No external lookup at invocation.

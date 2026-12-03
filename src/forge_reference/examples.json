@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "forge": {
+    "repository": "brainboxemb/lib.py.cad.forge.DEV",
+    "revision": "cd047683336d2860706256b99c048f342fed2e74",
+    "step": "step0063",
+    "package_version": "0.1.0"
+  },
+  "examples": [
+    {
+      "name": "absolute_box",
+      "path": "step0063/examples/absolute_box/model.py",
+      "blob": "14f5f7b29790150e32b655e4994b45f9e3f4465d",
+      "bytes": 96,
+      "source": "from forge import Anchor, Box\n\nmodel = Box(60, 40, 10, anchor=Anchor.BOTTOM).move(z=5).at(z=20)\n"
+    },
+    {
+      "name": "bolted_flange",
+      "path": "step0063/tests/fixtures/bolted_flange.py",
+      "blob": "94227a9952efc294301d19f8b0bc72605773b44d",
+      "bytes": 670,
+      "source": "from forge import Anchor, Axis, Cylinder, Hole, half\n\nflange_diameter_mm = 100\nflange_thickness_mm = 10\n\nhub_diameter_mm = 44\nhub_height_mm = 16\n\nbore_diameter_mm = 24\nbolt_diameter_mm = 9\nbolt_circle_mm = 70\nbolt_count = 6\n\nflange = Cylinder(d=flange_diameter_mm, h=flange_thickness_mm, anchor=Anchor.BOTTOM)\n\nbolt_hole = Hole(d=bolt_diameter_mm, through_all=True).on(\n    flange.top, x=half(bolt_circle_mm)\n)\nflange = flange + bolt_hole\nflange = flange.circular_pattern(bolt_hole, count=bolt_count, axis=Axis.Z)\n\nflange = flange + Cylinder(d=hub_diameter_mm, h=hub_height_mm).on(flange.top)\n\nflange = flange + Hole(d=bore_diameter_mm, through_all=True).on(flange.top)\n"
+    },
+    {
+      "name": "component_parameter_model",
+      "path": "step0063/examples/component_parameter_model/model.py",
+      "blob": "fd54b9a64433ae8c47ce156373ee185cf76cd14a",
+      "bytes": 230,
+      "source": "from forge import Box, component\n\n\n@component\nclass Plate:\n    width_mm = 60\n    depth_mm = 40\n    height_mm = 10\n\n    def build(self):\n        return Box(self.width_mm, self.depth_mm, self.height_mm)\n\n\nmodel = Plate(width_mm=80)\n"
+    },
+    {
+      "name": "consumer_plate",
+      "path": "step0063/examples/consumer_plate/model.py",
+      "blob": "d6e70e69dedad3639d104e2bf75394afbfafc6e8",
+      "bytes": 570,
+      "source": "from forge import Anchor, Box, Edges, Hole, half\n\nlength_mm = 100\nwidth_mm = 60\nthickness_mm = 10\nfillet_mm = 2\n\nhole_diameter_mm = 8\nhole_spacing_x_mm = 70\nhole_spacing_y_mm = 30\n\nbody = Box(length_mm, width_mm, thickness_mm, anchor=Anchor.BOTTOM)\nbody = body.fillet(fillet_mm, edges=Edges.VERTICAL)\n\nhole = Hole(d=hole_diameter_mm, through_all=True).on(\n    body.top,\n    x=-half(hole_spacing_x_mm),\n    y=-half(hole_spacing_y_mm),\n)\nbody = body + hole\nbody = body.rectangular_pattern(\n    hole,\n    count=(2, 2),\n    spacing=(hole_spacing_x_mm, hole_spacing_y_mm),\n)\n"
+    },
+    {
+      "name": "extrude_cut",
+      "path": "step0063/examples/extrude_cut/model.py",
+      "blob": "8a2c79dc3bcd67da26cbbca9d3ecd687077d37cc",
+      "bytes": 100,
+      "source": "from forge import Circle2D, Rectangle2D\n\nmodel = (Rectangle2D(60, 40) - Circle2D(d=20)).extrude(40)\n"
+    },
+    {
+      "name": "fillet_hole",
+      "path": "step0063/examples/fillet_hole/model.py",
+      "blob": "2a5e70b7b990d4488648d6acb1b683e178caa5c1",
+      "bytes": 175,
+      "source": "from forge import Box, Cylinder\n\nradius_mm = 2\nplate = Box(80, 50, 15, name=\"Plate\")\nplate = plate - Cylinder(d=12, h=30)\nmodel = plate.fillet(radius_mm, edges=[(6, 0, 7.5)])\n"
+    },
+    {
+      "name": "hole_countersink",
+      "path": "step0063/examples/hole_countersink/model.py",
+      "blob": "3ffa74083cfc148e9d40580b7c9068fb736579cc",
+      "bytes": 173,
+      "source": "from forge import Box, CountersinkHole, Vector\n\nmodel = Box(60, 40, 10, name=\"Plate\") + CountersinkHole(\n    d=6, countersink_d=12, direction=Vector(0, 0, -1)\n).at(0, 0, 5)\n"
+    },
+    {
+      "name": "hole_face",
+      "path": "step0063/examples/hole_face/model.py",
+      "blob": "59a42e1c8e5b475be006cd5cacf015425f677e9a",
+      "bytes": 118,
+      "source": "from forge import Box, Hole\n\nplate = Box(60, 40, 10, name=\"Plate\")\nmodel = plate + Hole(d=6).on(plate.top, x=10, y=5)\n"
+    },
+    {
+      "name": "parameter_box",
+      "path": "step0063/examples/parameter_box/model.py",
+      "blob": "6948d9055b9eaae0cab83d35ec4341db5aa11404",
+      "bytes": 310,
+      "source": "from forge import Box, Parameter, half, midpoint, num\n\nwidth_mm = 60\nwall_mm = 3\ninner_mm = Parameter(\"inner_mm\", width_mm - 2 * wall_mm)\nheight_mm = Parameter(\"height_mm\", 10)\nscale_ratio = 2\nunused_mm = 99\n_count = num(scale_ratio)\n\nBox(inner_mm, midpoint(width_mm, inner_mm), half(height_mm) * scale_ratio)\n"
+    },
+    {
+      "name": "parameter_plate_function",
+      "path": "step0063/examples/parameter_plate_function/model.py",
+      "blob": "d06f2e99583cf49604da5fe470568b9183864095",
+      "bytes": 304,
+      "source": "from forge import Circle2D, Rectangle2D, Sketch\n\n\ndef plate(width_mm=60, depth_mm=40, height_mm=10, hole_mm=8, offset_mm=-10):\n    with Sketch(\"Plate\") as sketch:\n        Rectangle2D(width_mm, depth_mm)\n        Circle2D(d=hole_mm).move(x=offset_mm)\n    return sketch.extrude(height_mm)\n\n\nmodel = plate()\n"
+    },
+    {
+      "name": "parameter_plate",
+      "path": "step0063/examples/parameter_plate/model.py",
+      "blob": "8be76d113285ac78d637e6595cfb8178c0d0cfdd",
+      "bytes": 258,
+      "source": "from forge import Circle2D, Rectangle2D, Sketch\n\nwidth_mm = 60\ndepth_mm = 40\nheight_mm = 10\nhole_mm = 8\noffset_mm = -10\n\nwith Sketch(\"Plate\") as sketch:\n    Rectangle2D(width_mm, depth_mm)\n    Circle2D(d=hole_mm).move(x=offset_mm)\n\nsketch.extrude(height_mm)\n"
+    },
+    {
+      "name": "parametric_bottom_box",
+      "path": "step0063/examples/parametric_bottom_box/model.py",
+      "blob": "8b245f653c47b0a3432c3234ad8e36c6e2ea3aa8",
+      "bytes": 132,
+      "source": "from forge import BOTTOM, Box\n\nlength_mm = 40.0\nwidth_mm = 30.0\nheight_mm = 10.0\nBox(length_mm, width_mm, height_mm, anchor=BOTTOM)\n"
+    },
+    {
+      "name": "shape_pattern_rectangular",
+      "path": "step0063/examples/shape_pattern_rectangular/model.py",
+      "blob": "b7a4a769271c8502c394545f479cfdec5c2dfec6",
+      "bytes": 185,
+      "source": "from forge import Box, Plane\n\ncount_count = 4\npitch_mm = 30\n\nseed = Box(10, 6, 4)\nmodel = seed.rectangular_pattern(\n    count=(count_count, 2), spacing=(pitch_mm, 20), plane=Plane.XY\n)\n"
+    },
+    {
+      "name": "sketch_plate",
+      "path": "step0063/examples/sketch_plate/model.py",
+      "blob": "502508307070197d1bcfd2c21b436b3b07c24f85",
+      "bytes": 208,
+      "source": "from forge import Circle2D, Plane, Rectangle2D, Sketch\n\nwith Sketch(name=\"Plate\", plane=Plane.XY) as sketch:\n    Rectangle2D(60, 40)\n    Circle2D(d=8).move(x=-20)\n    Circle2D(d=8).move(x=20)\n\nmodel = sketch\n"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+# Embedded version-bound ForgeScript reference (#132)
+
+Expose forge_reference in the existing model grant, with index and 14 selected exact source examples from the pinned Step0063 fixture inventory. No user source, filesystem access, arbitrary path or native operation. Build preparation verifies source bytes via the manifest Git blob IDs and exact Forge identity. Known mismatch withholds examples; local untracked build reports snapshot_only. Context tells the agent to consult the reference instead of guessing syntax or scanning directories. Examples are not an exhaustive reference or production Run permission. No dependency change. Actual ACP fixture checks catalogue, index, example and unknown-topic denial.

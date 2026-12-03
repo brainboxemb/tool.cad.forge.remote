@@ -6,7 +6,7 @@ use std::collections::{HashSet,HashMap};
 
 pub(crate) const MAX_MODEL_JSON:usize=60*1024;
 const MAX_CREATED:usize=32;
-pub(crate) const NAMES:[&str;8]=["model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure"];
+pub(crate) const NAMES:[&str;9]=["model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure","forge_reference"];
 
 pub(crate) struct ModelGrant{
     allowed:HashSet<ModelId>,
@@ -26,6 +26,8 @@ impl ModelGrant{
             json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,
                 "required":required,"additionalProperties":false}});
         json!({"tools":[
+            spec("forge_reference","Read the exact ForgeScript API examples for the embedded Forge snapshot. Use topic=index to discover examples; no model data or filesystem access.",
+                json!({"topic":{"type":"string","maxLength":64}}),json!(["topic"])),
             spec("model_list","List only models authorized in this session. No file or GUI state.",json!({}),json!([])),
             spec("model_create","Create an unsaved in-memory ForgeScript model. A request_id identifies this creation; repeating it never creates another model. No execution.",
                 json!({"name":{"type":"string","maxLength":128},"source":source,"request_id":{"type":"string","maxLength":64}}),json!(["name","source","request_id"])),
@@ -41,6 +43,10 @@ impl ModelGrant{
     pub fn call(&mut self,name:&str,args:&Value,workspace:&mut Workspace,execution:&Execution,blocked:bool)->Result<Value,String>{
         if args.to_string().len()>MAX_MODEL_JSON{return Err("Model arguments exceed limit".into());}
         match name{
+            "forge_reference"=>{
+                keys(args,&["topic"])?;
+                crate::forge_reference::lookup(text(args,"topic")?)
+            }
             "model_list"=>{
                 keys(args,&[])?;
                 Ok(json!({"models":workspace.models().iter().filter(|m|self.allowed.contains(&m.id))
