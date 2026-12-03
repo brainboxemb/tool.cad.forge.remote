@@ -1,0 +1,115 @@
+"""Build the validation worker from the exact pinned runtime and verify the actual pair."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+
+NAME = "forge-validation-worker" + (".exe" if os.name == "nt" else "")
+CASES = {"private-denied", "syntax-error", "guessed-api", "valid-model", "stale-denied", "no-cad-run"}
+LOCKS = ("Cargo.lock", "experiments/wasm-forge-fixtures/Cargo.lock", "experiments/wasmtime-probe/Cargo.lock")
+
+
+def digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_worker(root: Path, manifest: dict, identity: dict, lock_hashes=None) -> dict:
+    if (manifest.get("schema") != 1 or manifest.get("result") != "passed"
+            or manifest.get("executable") != NAME):
+        raise ValueError("Unqualified validation worker package")
+    expected = manifest.get("identity", {})
+    if (not isinstance(expected, dict) or set(expected) !=
+            {"runtime_revision", "forge_step", "forge_revision", "guest_sha256"}
+            or expected["runtime_revision"] != identity["runtime"]["revision"]
+            or expected["forge_step"] != identity["forge"]["step"]
+            or expected["forge_revision"] != identity["forge"]["revision"]
+            or not re.fullmatch(r"[0-9a-f]{64}", str(expected["guest_sha256"]))):
+        raise ValueError("Worker Forge/runtime identity mismatch")
+    if lock_hashes is not None and manifest.get("lock_sha256") != lock_hashes:
+        raise ValueError("Worker lock identity mismatch")
+    binary = root / NAME
+    if not binary.is_file() or digest(binary) != manifest.get("executable_sha256"):
+        raise ValueError("Worker executable checksum mismatch")
+    return expected
+
+
+def build(root: Path, runtime: Path, identity: dict, command) -> dict:
+    # Never restore cached qualification reports or a worker executable as proof.
+    package = runtime / "build/validation-worker"
+    if package.exists():
+        shutil.rmtree(package)
+    locks = [digest(runtime / name) for name in LOCKS]
+    # The pinned runtime's own controller owns compilation and actual acceptance.
+    # Cache only Cargo targets and restore into the immutable checkout after Git.
+    cache = root / ".cache/validation-worker-targets" / identity["runtime"]["revision"]
+    cache.mkdir(parents=True, exist_ok=True)
+    local = runtime / ".cache"
+    local.mkdir(exist_ok=True)
+    names = ("wasm-forge-target", "wasmtime-probe-target")
+    try:
+        for name in names:
+            if (cache / name).is_dir() and not (local / name).exists():
+                (cache / name).rename(local / name)
+        command("shared-runtime-validation-worker", sys.executable, runtime / "modules/ci/run.py",
+                "--profile", "validation-worker-platform", "--action", "validation-worker-build")
+        manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
+        worker_identity = verify_worker(package, manifest, identity, locks)
+        if locks != [digest(runtime / name) for name in LOCKS]:
+            raise ValueError("Validation build modified pinned locks")
+        destination = root / "target/debug"
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(package / NAME, destination / NAME)
+        verify_worker(destination, manifest, identity, locks)
+        output = root / "build/validation-worker.json"
+        output.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return worker_identity
+    finally:
+        for name in names:
+            if (local / name).is_dir():
+                if (cache / name).exists():
+                    shutil.rmtree(cache / name)
+                (local / name).rename(cache / name)
+
+
+def embedded_identity(binary: Path) -> dict:
+    return json.loads(subprocess.check_output([str(binary.resolve()), "--validation-identity-json"],
+                                              encoding="utf-8", timeout=15))
+
+
+def qualify(root: Path, binary: Path, identity: dict, command) -> dict:
+    manifest = json.loads((root / "build/validation-worker.json").read_text(encoding="utf-8"))
+    worker_identity = verify_worker(binary.parent, manifest, identity)
+    if embedded_identity(binary) != worker_identity:
+        raise ValueError("Remote binary does not embed the qualified worker identity")
+    # Use the actual compiled Remote binary, actual supervised worker and model
+    # grant. No separate fake adapter or alternate source evaluation route.
+    proof = json.loads(subprocess.check_output([str(binary.resolve()), "--validation-self-test"],
+                                             encoding="utf-8", timeout=240))
+    if (proof.get("result") != "passed" or proof.get("identity") != worker_identity
+            or set(proof.get("cases", [])) != CASES):
+        raise ValueError("Incomplete paired validation acceptance")
+    proof["binary_sha256"] = digest(binary)
+    proof["worker_sha256"] = manifest["executable_sha256"]
+    proof["build_identity"] = identity
+    (root / "build/validation-acceptance.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+    return proof
+
+
+def verify_pair(root: Path, binary: Path, identity: dict) -> tuple[dict, dict]:
+    manifest = json.loads((root / "build/validation-worker.json").read_text(encoding="utf-8"))
+    expected = verify_worker(binary.parent, manifest, identity)
+    proof = json.loads((root / "build/validation-acceptance.json").read_text(encoding="utf-8"))
+    if (proof.get("result") != "passed" or proof.get("identity") != expected
+            or set(proof.get("cases", [])) != CASES or proof.get("build_identity") != identity
+            or proof.get("binary_sha256") != digest(binary)
+            or proof.get("worker_sha256") != manifest["executable_sha256"]):
+        raise ValueError("Missing or mismatched paired validation acceptance")
+    if embedded_identity(binary) != expected:
+        raise ValueError("Packaged Remote validation identity mismatch")
+    return manifest, proof

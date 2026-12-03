@@ -1026,6 +1026,19 @@ fn main() -> eframe::Result {
             "assistant_connect":cfg!(all(feature="incoming-mcp",any(target_os="linux",windows)))}));
         return Ok(());
     }
+    #[cfg(all(feature="incoming-mcp",any(target_os="linux",windows)))]
+    if std::env::args().nth(1).as_deref() == Some("--validation-identity-json") {
+        println!("{}",json!(forge_cad_remote::validation_worker::packaged_identity()));
+        return Ok(());
+    }
+    #[cfg(all(feature="incoming-mcp",any(target_os="linux",windows)))]
+    if std::env::args().nth(1).as_deref() == Some("--validation-self-test") {
+        match forge_cad_remote::validation_worker::self_test(){
+            Ok(proof)=>println!("{proof}"),
+            Err(error)=>{eprintln!("{error}");std::process::exit(1);}
+        }
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("--native-worker") {
         native::worker_main();
         return Ok(());

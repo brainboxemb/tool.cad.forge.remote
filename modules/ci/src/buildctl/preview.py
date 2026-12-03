@@ -6,6 +6,7 @@ import platform
 import shutil
 import subprocess
 import tomllib
+from . import validation_package
 
 
 REQUIRED_NATIVE_CASES = frozenset({
@@ -53,6 +54,7 @@ def package(root: Path, binary: Path, config: dict, *, assistant=False) -> dict:
         proof=json.loads((root / "build/assistant-preview-evidence.json").read_text(encoding="utf-8"))
         features=json.loads(subprocess.check_output([str(binary.resolve()),"--features-json"],text=True,encoding="utf-8",timeout=15))
         verify_assistant(proof,features,digest,identity,platform.system())
+        validation_manifest, validation_proof = validation_package.verify_pair(root,binary,identity)
     output = root / "build/preview"
     if output.exists():
         shutil.rmtree(output)
@@ -82,6 +84,10 @@ def package(root: Path, binary: Path, config: dict, *, assistant=False) -> dict:
         manifest["status"]="experimental-assistant-preview"
         manifest["features"]=features
         manifest["assistant_qualification"]=proof["gate"]
+        manifest["validation_worker"]=validation_manifest
+        shutil.copy2(binary.parent / validation_package.NAME, output / validation_package.NAME)
+        shutil.copy2(root / "build/validation-worker.json",output / "validation-worker.json")
+        shutil.copy2(root / "build/validation-acceptance.json",output / "validation-acceptance.json")
         shutil.copy2(root / "build/assistant-preview-evidence.json",output / "assistant-preview-evidence.json")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     shutil.copy2(root / "native-headless-evidence.json", output / "native-headless-evidence.json")
