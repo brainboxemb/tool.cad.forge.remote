@@ -29,6 +29,7 @@ struct Profile {
 pub(super) struct Setup {
     pub(super) open:bool,
     docked:bool,
+    native_window:bool,
     rows:Option<Vec<Candidate>>,
     pending:Option<Receiver<Vec<Candidate>>>,
     failed:bool,
@@ -38,6 +39,14 @@ pub(super) struct Setup {
     form:Option<Form>,
     #[cfg(any(target_os="linux",windows))]
     chat:super::assistant_chat::Chat,
+}
+
+impl super::Incoming {
+    pub fn open_assistant_window(&mut self) {
+        self.assistant.open=true;
+        self.assistant.docked=false;
+        self.assistant.native_window=true;
+    }
 }
 
 impl Setup {
@@ -102,6 +111,11 @@ impl Setup {
         #[cfg(any(target_os="linux",windows))]
         self.chat.repaint(ctx);
         if !self.open{self.close_requested();return;}
+        // Unsupported native viewport backends keep the document unobscured.
+        if self.native_window && ctx.embed_viewports(){
+            self.native_window=false;
+            self.docked=true;
+        }
         let active=self.busy();
         let mut open=self.open;
         let mut refresh=false;
@@ -110,6 +124,9 @@ impl Setup {
         let mut remove=None;
         let was_docked=self.docked;
         let mut next_docked=was_docked;
+        let was_native=self.native_window;
+        let mut next_native=was_native;
+        let native_controls_start=controls.len();
         // The same Setup and Chat state render in exactly one container.
         let mut body=|ui:&mut egui::Ui|{
             ui.horizontal(|ui|{
@@ -123,7 +140,15 @@ impl Setup {
                     close=button.clicked();
                     let dock=ui.button(if was_docked{"Undock"}else{"Dock"});
                     super::record(controls,"ui.assistant_dock_toggle",&dock);
-                    if dock.clicked(){next_docked=!was_docked;}
+                    if dock.clicked(){
+                        next_docked=!was_docked;
+                        next_native=false;
+                    }
+                    if !was_native && !ui.ctx().embed_viewports(){
+                        let separate=ui.button("Separate");
+                        super::record(controls,"ui.assistant_separate_window",&separate);
+                        if separate.clicked(){next_native=true;next_docked=false;}
+                    }
                 });
             });
             #[cfg(any(target_os="linux",windows))]
@@ -181,6 +206,9 @@ impl Setup {
             }
             #[cfg(any(target_os="linux",windows))]
             self.chat.show(ui,controls);
+            if was_native {
+                self.show_form(&ui.ctx().clone(),controls);
+            }
 
         };
         if was_docked{
@@ -191,12 +219,37 @@ impl Setup {
                         egui::ScrollArea::vertical().id_salt("assistant_docked_setup").show(ui,|ui|body(ui));
                     }
                 });
+        }else if was_native{
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("forge-script-assistant"),
+                egui::ViewportBuilder::default().with_title("ForgeScript Assistant")
+                    .with_inner_size([560.0,580.0]).with_min_inner_size([360.0,400.0]),
+                |ui,_class|{
+                    if ui.input(|input|input.viewport().close_requested()){
+                        open=false;
+                        return;
+                    }
+                    if active{body(ui);}else{
+                        egui::ScrollArea::vertical().id_salt("assistant_native_setup")
+                            .show(ui,|ui|body(ui));
+                    }
+                });
         }else{
             egui::Window::new("Assistant").open(&mut open).resizable(true)
                 .default_width(560.0).default_height(580.0).min_width(360.0).min_height(400.0)
-                .vscroll(!active).show(ctx,body);
+                .vscroll(!active).show(ctx,&mut body);
+        }
+        drop(body);
+        if was_native{
+            for control in &mut controls[native_controls_start..]{
+                control["viewport"]=json!("assistant-native");
+            }
+        }
+        if next_docked!=was_docked || next_native!=was_native || add{
+            ctx.request_repaint();
         }
         self.docked=next_docked;
+        self.native_window=next_native;
         self.open=open&&!close;
         if !self.open{self.close_requested();return;}
         if let Some(id)=remove{
@@ -215,7 +268,7 @@ impl Setup {
                 let _=tx.send(discovery::scan());repaint.request_repaint();
             }).is_ok(){self.pending=Some(rx);}else{self.failed=true;}
         }
-        self.show_form(ctx,controls);
+        if !was_native{self.show_form(ctx,controls);}
     }
 
     fn available(&self,id:&str)->bool{

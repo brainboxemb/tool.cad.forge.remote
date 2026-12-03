@@ -1064,6 +1064,10 @@ fn main() -> eframe::Result {
     eframe::run_native("Forge CAD Remote", options, Box::new(|cc| {
         theme::apply(&cc.egui_ctx,true);
         let mut editor = Editor::default();
+        #[cfg(feature="incoming-mcp")]
+        if std::env::args().nth(1).as_deref()==Some("--assistant-window"){
+            editor.incoming.open_assistant_window();
+        }
         let cli = std::env::var("FORGE_REMOTE_CLI").unwrap_or_else(|_| editor.execution.cli().to_owned());
         let port = std::env::var("FORGE_REMOTE_CAD_PORT").ok().and_then(|p| p.parse::<u16>().ok()).filter(|p| *p != 0).unwrap_or(editor.execution.port());
         if let Err(error) = editor.execution.configure(cli, port) { editor.output = error; }
