@@ -5,7 +5,7 @@ use serde_json::{Value,json};
 use std::{marker::PhantomData, rc::Rc, time::{Duration,Instant}};
 
 const MAX_PROPOSAL_BYTES:usize=32*1024;
-const MAX_PROPOSAL_JSON:usize=60*1024;
+pub(crate) const MAX_PROPOSAL_JSON:usize=60*1024;
 const LIFETIME:Duration=Duration::from_secs(120);
 
 /// Only a local UI action can create this handle; not a serializable credential.
@@ -20,6 +20,7 @@ pub struct SourceContext {
 }
 
 impl SourceContext {
+    pub fn binding(self)->SourceBinding{self.binding}
     /// blocked includes running CAD, unapplied parameter edits and close prompt.
     pub fn from_workspace(workspace:&Workspace,blocked:bool)->Self{
         Self{binding:SourceBinding::from_workspace(workspace),dirty:workspace.dirty(),blocked}
@@ -66,6 +67,10 @@ impl ProposalOwner{
     }
 
     pub fn revoke(&mut self){ self.active=None; }
+
+    pub fn granted(&self,current:SourceContext)->bool{
+        self.active.as_ref().is_some_and(|active|valid(active,current))
+    }
 
     /// Reconcile on every UI frame and before owner dispatch.
     pub fn reconcile(&mut self,current:SourceContext){

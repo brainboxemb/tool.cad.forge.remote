@@ -1,12 +1,14 @@
-//! Bounded transport-to-owner bridge for read-only MCP. No network or GUI access.
-use crate::{commands::Command, mcp_server::{ReadAccess, SourceBinding}};
-use serde_json::Value;
+//! Bounded transport-to-owner bridge for reads and optional source proposals. No network or GUI access.
+use crate::{commands::Command, mcp_server::{ReadAccess, SourceBinding},
+    mcp_proposal::{ProposalOwner, ProposalGrant, SourceContext, Review, MAX_PROPOSAL_JSON},workspace::Workspace};
+use serde_json::{Value,json};
 use std::{marker::PhantomData, rc::Rc, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, SyncSender, TrySendError, TryRecvError}}, time::{Duration, Instant}};
 
 const CAPACITY: usize = 8;
 const MAX_ARGUMENT_BYTES: usize = 4096;
 const MAX_TOOL_BYTES: usize = 64;
 const MAX_WAIT: Duration = Duration::from_secs(5);
+const PROPOSE:&str="editor_propose";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BridgeError { Disabled, Full, Expired, Closed, Invalid, Rejected, Cancelled }
@@ -29,6 +31,7 @@ enum Kind { Catalogue, Call(String, Value) }
 #[derive(Clone)]
 pub struct ReadClient {
     generation: u64,
+    proposals:bool,
     state: Arc<Mutex<State>>,
     sender: SyncSender<Request>,
 }
@@ -84,7 +87,9 @@ impl ReadClient {
     }
 
     pub fn call(&self, name: &str, arguments: Value, timeout: Duration) -> Result<PendingRead, BridgeError> {
-        if name.len() > MAX_TOOL_BYTES || arguments.to_string().len() > MAX_ARGUMENT_BYTES {
+        if name==PROPOSE && !self.proposals {return Err(BridgeError::Rejected);}
+        let limit=if name==PROPOSE {MAX_PROPOSAL_JSON} else {MAX_ARGUMENT_BYTES};
+        if name.len() > MAX_TOOL_BYTES || arguments.to_string().len() > limit {
             return Err(BridgeError::Invalid);
         }
         self.submit(Kind::Call(name.to_owned(), arguments), timeout)
@@ -113,6 +118,8 @@ pub struct ReadOwner {
     sender: SyncSender<Request>,
     receiver: Receiver<Request>,
     access: ReadAccess,
+    proposals:ProposalOwner,
+    proposal_grant:Option<ProposalGrant>,
     _owner: PhantomData<Rc<()>>,
 }
 
@@ -120,7 +127,7 @@ impl Default for ReadOwner {
     fn default() -> Self {
         let (sender, receiver) = mpsc::sync_channel(CAPACITY);
         Self { state:Arc::new(Mutex::new(State::default())), sender, receiver,
-            access:ReadAccess::default(), _owner:PhantomData }
+            access:ReadAccess::default(), proposals:ProposalOwner::default(),proposal_grant:None,_owner:PhantomData }
     }
 }
 
@@ -132,14 +139,61 @@ impl ReadOwner {
         let mut state = self.state.lock().map_err(|_| BridgeError::Closed)?;
         if state.closed { return Err(BridgeError::Closed); }
         state.enabled = true;
-        Ok(ReadClient {generation:state.generation,state:self.state.clone(),sender:self.sender.clone()})
+        Ok(ReadClient {generation:state.generation,proposals:false,state:self.state.clone(),sender:self.sender.clone()})
+    }
+
+    /// Local UI explicitly grants one proposal alongside access to the exact source.
+    pub fn enable_proposals(&mut self,current:SourceContext)->Result<ReadClient,BridgeError>{
+        let mut client=self.enable(Some(current.binding()))?;
+        match self.proposals.enable(current) {
+            Ok(grant)=>{self.proposal_grant=Some(grant);client.proposals=true;Ok(client)}
+            Err(_)=>{let _=self.disable();Err(BridgeError::Rejected)}
+        }
     }
 
     pub fn catalogue(&self) -> ReadResult {
-        self.access.catalogue().map_err(|_| BridgeError::Disabled)
+        let mut catalogue=self.access.catalogue().map_err(|_|BridgeError::Disabled)?;
+        if self.proposal_grant.is_some(){
+            catalogue["tools"].as_array_mut().ok_or(BridgeError::Rejected)?.push(proposal_tool());
+        }
+        Ok(catalogue)
+    }
+
+    /// The caller must stop its listener if a proposal grant expires or becomes stale.
+    pub fn reconcile_proposals(&mut self,current:SourceContext)->bool{
+        if self.proposal_grant.is_some() && !self.proposals.granted(current){
+            let _=self.disable();
+            return false;
+        }
+        true
+    }
+
+    pub fn proposal_review<'a>(&'a self,workspace:&'a Workspace,blocked:bool)->Option<Review<'a>>{
+        self.proposals.review(workspace,blocked)
+    }
+
+    /// Local action only: consume the grant before invoking the real editor.
+    pub fn approve_proposal(&mut self,id:u64,current:SourceContext,
+        invoke:impl FnOnce(Command,Value)->Result<Value,String>)->ReadResult{
+        if !self.reconcile_proposals(current){return Err(BridgeError::Disabled);}
+        let mut prepared=None;
+        self.proposals.approve(id,current,|command,args|{
+            prepared=Some((command,args));Ok(Value::Null)
+        }).map_err(|_|BridgeError::Rejected)?;
+        self.disable()?;
+        let (command,args)=prepared.ok_or(BridgeError::Rejected)?;
+        invoke(command,args).map_err(|_|BridgeError::Rejected)
+    }
+
+    pub fn reject_proposal(&mut self,id:u64,current:SourceContext)->Result<(),BridgeError>{
+        if !self.reconcile_proposals(current){return Err(BridgeError::Disabled);}
+        self.proposals.reject(id,current).map_err(|_|BridgeError::Rejected)?;
+        self.disable()
     }
 
     pub fn disable(&mut self) -> Result<(), BridgeError> {
+        self.proposals.revoke();
+        self.proposal_grant=None;
         {
             let mut state = self.state.lock().map_err(|_| BridgeError::Closed)?;
             state.enabled = false;
@@ -151,6 +205,8 @@ impl ReadOwner {
     }
 
     pub fn close(&mut self) {
+        self.proposals.revoke();
+        self.proposal_grant=None;
         if let Ok(mut state) = self.state.lock() { state.closed = true; state.enabled = false; }
         let _ = self.access.disable();
         self.reject_queued(BridgeError::Closed);
@@ -158,19 +214,32 @@ impl ReadOwner {
 
     /// Nonblocking, at most one bounded semantic operation per call. Call only
     /// on the owner thread, with the actual current active source binding.
-    pub fn poll(&self, active: SourceBinding,
+    pub fn poll(&mut self, active: SourceBinding,
                 invoke: impl FnMut(Command, Value) -> Result<Value, String>) -> bool {
+        if self.proposal_grant.is_some(){let _=self.disable();return false;}
+        self.poll_inner(active,None,invoke)
+    }
+
+    pub fn poll_with_proposals(&mut self,current:SourceContext,
+                invoke:impl FnMut(Command,Value)->Result<Value,String>)->bool{
+        if !self.reconcile_proposals(current){return false;}
+        self.poll_inner(current.binding(),Some(current),invoke)
+    }
+
+    fn poll_inner(&mut self,active:SourceBinding,current:Option<SourceContext>,
+                invoke:impl FnMut(Command,Value)->Result<Value,String>)->bool{
         let request = match self.receiver.try_recv() {
             Ok(request) => request,
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => return false,
         };
-        let result = self.dispatch(&request, active, invoke);
-        // No blocking even if the caller cancelled or its deadline elapsed.
-        let _ = request.reply.try_send(result);
+        let is_proposal=matches!(&request.kind,Kind::Call(name,_) if name==PROPOSE);
+        let result=self.dispatch(&request,active,current,invoke);
+        let staged=is_proposal && result.is_ok();
+        if request.reply.try_send(result).is_err() && staged {let _=self.disable();}
         true
     }
 
-    fn dispatch(&self, request: &Request, active: SourceBinding,
+    fn dispatch(&mut self, request: &Request, active: SourceBinding,current:Option<SourceContext>,
                 invoke: impl FnMut(Command, Value) -> Result<Value, String>) -> ReadResult {
         if request.cancelled.load(Ordering::Acquire) { return Err(BridgeError::Cancelled); }
         if Instant::now() >= request.deadline { return Err(BridgeError::Expired); }
@@ -179,13 +248,27 @@ impl ReadOwner {
             if state.closed { return Err(BridgeError::Closed); }
             if !state.enabled || request.generation != state.generation { return Err(BridgeError::Disabled); }
         }
+        let is_proposal=matches!(&request.kind,Kind::Call(name,_) if name==PROPOSE);
         let result = match &request.kind {
-            Kind::Catalogue => self.access.catalogue(),
+            Kind::Catalogue => self.catalogue()?,
+            Kind::Call(name,args) if name==PROPOSE=>{
+                let grant=self.proposal_grant.ok_or(BridgeError::Rejected)?;
+                let current=current.ok_or(BridgeError::Rejected)?;
+                let id=self.proposals.submit(grant,current,args).map_err(|_|BridgeError::Rejected)?;
+                json!({"proposal_id":id,"state":"pending_local_review"})
+            }
             Kind::Call(name, args) => self.access.prepare(name, args)
-                .and_then(|prepared| self.access.dispatch(prepared, active, invoke)),
-        }.map_err(|_| BridgeError::Rejected)?;
-        if Instant::now() >= request.deadline { return Err(BridgeError::Expired); }
-        if request.cancelled.load(Ordering::Acquire) { return Err(BridgeError::Cancelled); }
+                .and_then(|prepared| self.access.dispatch(prepared, active, invoke))
+                .map_err(|_| BridgeError::Rejected)?,
+        };
+        if Instant::now() >= request.deadline {
+            if is_proposal {let _=self.disable();}
+            return Err(BridgeError::Expired);
+        }
+        if request.cancelled.load(Ordering::Acquire) {
+            if is_proposal {let _=self.disable();}
+            return Err(BridgeError::Cancelled);
+        }
         Ok(result)
     }
 
@@ -198,6 +281,14 @@ impl ReadOwner {
 
 impl Drop for ReadOwner {
     fn drop(&mut self) { self.close(); }
+}
+
+fn proposal_tool()->Value{
+    json!({"name":PROPOSE,"description":"Stage one source replacement for explicit local review. Does not edit, save or run the model.",
+        "inputSchema":{"type":"object","properties":{
+            "tab_id":{"type":"integer","minimum":1},"revision":{"type":"integer","minimum":0},
+            "source":{"type":"string","maxLength":32768}},
+            "required":["tab_id","revision","source"],"additionalProperties":false}})
 }
 
 #[cfg(test)]
@@ -289,4 +380,85 @@ mod tests {
         assert_eq!(pending.wait(),Err(BridgeError::Closed));
         assert!(matches!(client.catalogue(WAIT),Err(BridgeError::Closed)));
     }
+    #[test]
+    fn proposal_mode_is_distinct_and_local_review_is_required(){
+        let mut w=Workspace::default();
+        w.set_source("original",0,false).unwrap();
+        let current=SourceContext::from_workspace(&w,false);
+        let args=json!({"tab_id":w.active_id(),"revision":w.revision(),"source":"# candidate"});
+        let mut owner=ReadOwner::default();
+        let read=owner.enable(Some(current.binding())).unwrap();
+        assert!(!owner.catalogue().unwrap()["tools"].as_array().unwrap().iter().any(|t|t["name"]==PROPOSE));
+        assert!(matches!(read.call(PROPOSE,args.clone(),WAIT),Err(BridgeError::Rejected)));
+        let client=owner.enable_proposals(current).unwrap();
+        assert!(owner.catalogue().unwrap()["tools"].as_array().unwrap().iter().any(|t|t["name"]==PROPOSE));
+        let peer=client.clone();
+        let pending=std::thread::spawn(move||peer.call(PROPOSE,args,WAIT).unwrap()).join().unwrap();
+        assert!(owner.poll_with_proposals(current,|_,_|panic!("Proposal dispatched a command")));
+        let reply=pending.wait().unwrap();
+        assert_eq!(reply["state"],"pending_local_review");
+        assert_eq!(w.source(),"original");
+        let id=reply["proposal_id"].as_u64().unwrap();
+        assert_eq!(owner.proposal_review(&w,false).unwrap().replacement,"# candidate");
+        let unauthorized=client.call("editor_approve",json!({"proposal_id":id}),WAIT).unwrap();
+        owner.poll_with_proposals(current,|_,_|panic!("Remote approval"));
+        assert_eq!(unauthorized.wait(),Err(BridgeError::Rejected));
+        let queued=client.catalogue(WAIT).unwrap();
+        owner.approve_proposal(id,current,|command,params|{
+            assert_eq!(command,Command::SetSource);
+            assert!(matches!(client.catalogue(WAIT),Err(BridgeError::Disabled)));
+            w.set_source(params["source"].as_str().unwrap(),params["expected_revision"].as_u64().unwrap(),params["replace_dirty"].as_bool().unwrap())?;
+            Ok(w.snapshot())
+        }).unwrap();
+        assert_eq!(queued.wait(),Err(BridgeError::Disabled));
+        assert_eq!(w.source(),"# candidate");
+    }
+
+    #[test]
+    fn proposal_cancel_expire_stale_and_reject_do_not_mutate(){
+        let mut w=Workspace::default();
+        let current=SourceContext::from_workspace(&w,false);
+        let args=json!({"tab_id":1,"revision":0,"source":"candidate"});
+        let mut owner=ReadOwner::default();
+        let client=owner.enable_proposals(current).unwrap();
+        let pending=client.call(PROPOSE,args.clone(),WAIT).unwrap();
+        drop(pending);
+        assert!(owner.poll_with_proposals(current,|_,_|panic!("Cancelled proposal")));
+        assert!(owner.proposal_review(&w,false).is_none());
+        let pending=client.call(PROPOSE,args.clone(),Duration::from_millis(1)).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+        assert!(owner.poll_with_proposals(current,|_,_|panic!("Expired proposal")));
+        assert_eq!(pending.wait(),Err(BridgeError::Expired));
+        assert!(owner.proposal_review(&w,false).is_none());
+        let pending=client.call(PROPOSE,args.clone(),WAIT).unwrap();
+        owner.poll_with_proposals(current,|_,_|panic!("Unexpected command"));
+        let id=pending.wait().unwrap()["proposal_id"].as_u64().unwrap();
+        owner.reject_proposal(id,current).unwrap();
+        assert!(matches!(client.call(PROPOSE,args.clone(),WAIT),Err(BridgeError::Disabled)));
+        assert_eq!(w.source(),"");
+        let client=owner.enable_proposals(current).unwrap();
+        let pending=client.call(PROPOSE,args,WAIT).unwrap();
+        w.set_source("local edit",0,false).unwrap();
+        assert!(!owner.poll_with_proposals(SourceContext::from_workspace(&w,false),|_,_|panic!("Stale proposal")));
+        assert_eq!(pending.wait(),Err(BridgeError::Disabled));
+        assert!(owner.proposal_review(&w,false).is_none());
+        assert_eq!(w.source(),"local edit");
+    }
+
+    #[test]
+    fn proposal_argument_budget_does_not_expand_read_tools(){
+        let w=Workspace::default();
+        let current=SourceContext::from_workspace(&w,false);
+        let mut owner=ReadOwner::default();
+        let client=owner.enable_proposals(current).unwrap();
+        let args=json!({"tab_id":1,"revision":0,"source":"x".repeat(8192)});
+        assert!(matches!(client.call("editor_read",args.clone(),WAIT),Err(BridgeError::Invalid)));
+        let pending=client.call(PROPOSE,args,WAIT).unwrap();
+        assert!(owner.poll_with_proposals(current,|_,_|panic!("No command")));
+        assert!(pending.wait().is_ok());
+        assert_eq!(owner.proposal_review(&w,false).unwrap().replacement.len(),8192);
+        owner.close();
+        assert!(owner.proposal_review(&w,false).is_none());
+    }
+
 }
