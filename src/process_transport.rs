@@ -422,3 +422,57 @@ mod assistant_peer;
 
 #[cfg(test)]
 pub(crate) fn qualify_assistant(){assistant_peer::qualify();}
+
+#[cfg(all(test,windows,feature="incoming-mcp"))]
+mod windows_tests{
+    use super::*;
+    #[test]
+    #[ignore="requires Windows Python subprocess; run mcp-windows-test"]
+    fn windows_job_tree_and_pipes(){
+        let python=std::env::var("FORGE_TEST_PYTHON").expect("runner supplies Python");
+        let script=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp_windows_tree.py");
+        for scenario in ["normal","leader-exits","blocked","oversize"]{
+            let temp=tempfile::tempdir().unwrap();
+            let marker=temp.path().join("helper.pid");
+            let mut command=crate::process::quiet_command(&python);
+            command.arg("-u").arg(&script).arg(scenario).arg(&marker);
+            let limits=Limits{request:1024*1024,total_in:1024*1024+1,cleanup:Duration::from_secs(5),..Limits::default()};
+            let mut peer=Peer::launch_group(command,limits).unwrap();
+            let leader=peer.child.id();
+            let deadline=Instant::now()+Duration::from_secs(10);
+            let helper=loop{
+                if let Ok(pid)=std::fs::read_to_string(&marker){
+                    if let Ok(pid)=pid.trim().parse::<u32>(){break pid;}
+                }
+                assert!(Instant::now()<deadline,"helper did not start: {scenario}");
+                thread::sleep(Duration::from_millis(10));
+            };
+            assert!(subc_jobobject::process_exists(helper));
+            assert!(peer.job.as_ref().unwrap().process_count().unwrap()>=1);
+            if scenario=="leader-exits"{
+                while peer.child.try_wait().unwrap().is_none(){
+                    assert!(Instant::now()<deadline,"leader did not exit");
+                    thread::sleep(Duration::from_millis(10));
+                }
+                assert!(subc_jobobject::process_exists(helper));
+            }
+            if scenario=="blocked"{
+                assert_eq!(peer.send_frame(&vec![b'x';1024*1024],Instant::now()+Duration::from_millis(700)),Err(Failure::WriteTimeout));
+            }
+            if scenario=="oversize"{
+                while current(&peer.failure).is_none(){
+                    assert!(Instant::now()<deadline,"missing oversized-frame failure");
+                    thread::sleep(Duration::from_millis(10));
+                }
+                assert_eq!(current(&peer.failure),Some(Failure::FrameQuota));
+            }
+            peer.close_group().unwrap();
+            assert!(peer.reaped&&peer.joined&&peer.job.is_none());
+            drop(peer);
+            assert!(subc_jobobject::wait_for_process_exit(helper,Duration::from_secs(5)));
+            assert!(subc_jobobject::wait_for_process_exit(leader,Duration::from_secs(5)));
+            println!("Windows ACP Job Object verified: {scenario}");
+        }
+        assert!(!QUARANTINED.load(Ordering::Acquire));
+    }
+}

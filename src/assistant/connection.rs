@@ -202,3 +202,54 @@ fn conversation(peer:&mut Peer,cwd:&str,rx:mpsc::Receiver<(u64,Command)>,stop:&A
         }
     }
 }
+
+#[cfg(all(test,windows))]
+mod windows_tests{
+    use super::*;
+    fn wait(c:&Connection,check:impl Fn(&Snapshot)->bool)->Snapshot{
+        let deadline=Instant::now()+Duration::from_secs(15);
+        loop{
+            let state=c.snapshot();
+            assert_ne!(state.phase,Phase::Failed,"Windows fixture connection failed: {:?}",state.error);
+            if check(&state){return state;}
+            assert!(Instant::now()<deadline,"Windows fixture phase timeout: {:?}",state.phase);
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    #[test]
+    #[ignore="requires Windows Python subprocess; run mcp-windows-test"]
+    fn windows_chat_connection(){
+        let tmp=tempfile::tempdir().unwrap();
+        let script=tmp.path().join("peer.py");
+        std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp_chat_peer.py"),&script).unwrap();
+        let python=PathBuf::from(std::env::var_os("FORGE_TEST_PYTHON").unwrap());
+        assert!(executable_supported(&python));
+        assert!(!executable_supported(&tmp.path().join("agent.cmd")));
+        let mut c=Connection::start(Launch{executable:python,arguments:vec![script.to_str().unwrap().into()],directory:tmp.path().into()}).unwrap();
+        wait(&c,|s|s.phase==Phase::Ready);
+        c.submit(Command::Config("model".into(),"smart".into())).unwrap();
+        wait(&c,|s|s.config_status==ConfigStatus::Confirmed);
+        c.submit(Command::Prompt("first turn".into())).unwrap();
+        wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|!t.events.is_empty()));
+        wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        c.submit(Command::Prompt("second turn".into())).unwrap();
+        wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|t.events.contains(&Event::PermissionDenied)));
+        c.submit(Command::Cancel).unwrap();
+        let done=wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==2);
+        assert_eq!(done.turns[1].events,vec![Event::Text("Second response".into()),Event::PermissionDenied,Event::Ended]);
+        let deadline=Instant::now()+Duration::from_secs(5);
+        while !script.with_extension("complete").is_file(){
+            assert!(Instant::now()<deadline);thread::sleep(Duration::from_millis(10));
+        }
+        let pids:serde_json::Value=serde_json::from_slice(&std::fs::read(script.with_extension("launched")).unwrap()).unwrap();
+        c.disconnect();
+        wait(&c,|s|s.phase==Phase::Disconnected);
+        let deadline=Instant::now()+Duration::from_secs(5);
+        while !c.finished(){assert!(Instant::now()<deadline);thread::sleep(Duration::from_millis(10));}
+        drop(c);
+        for name in ["pid","helper"]{
+            assert!(subc_jobobject::wait_for_process_exit(pids[name].as_u64().unwrap() as u32,Duration::from_secs(5)));
+        }
+        println!("Windows ACP chat verified: actual subprocess, model choice, two turns, stream, cancel and cleanup");
+    }
+}

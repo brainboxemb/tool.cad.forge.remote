@@ -24,6 +24,7 @@ actions:
   mcp-dependency-refresh: {needs: [prepare-runtime]}
   mcp-ui-build: {needs: [stub]}
   mcp-ui-test: {needs: [mcp-ui-build]}
+  mcp-windows-test: {needs: [mcp-ui-build]}
   mcp-sdk-lock: {needs: [validate]}
   mcp-sdk-probe: {needs: [validate]}
   prepare-runtime: {needs: [validate]}
@@ -46,6 +47,8 @@ profiles:
   plan: {actions: [validate], platforms: [linux]}
   mcp-dependency-refresh: {actions: [mcp-dependency-refresh], platforms: [linux]}
   mcp-ui: {actions: [mcp-ui-test], platforms: [linux], gui: true}
+  mcp-cross: {actions: [mcp-ui-test], platforms: [linux, windows], secondary_profile: mcp-win, gui: true}
+  mcp-win: {actions: [mcp-windows-test], platforms: [linux]}
   mcp-sdk-lock: {actions: [mcp-sdk-lock], platforms: [linux]}
   mcp-sdk: {actions: [mcp-sdk-probe], platforms: [linux]}
   fast: {actions: [stub], platforms: [linux]}
@@ -61,7 +64,7 @@ profiles:
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:
-  rust_actions: [mcp-dependency-refresh, mcp-ui-build,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  rust_actions: [mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   input_caches:
     - actions: [prepare-forge]
