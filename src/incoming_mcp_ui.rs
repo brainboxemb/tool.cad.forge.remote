@@ -71,6 +71,12 @@ impl Incoming{
         self.share_source=false;
     }
 
+    /// A native close request revokes access and dismisses the grant dialog.
+    pub fn close_requested(&mut self){
+        self.stop();
+        self.open=false;
+    }
+
     pub fn reconcile(&mut self,workspace:&Workspace){
         if self.server.is_none(){return;}
         let active=SourceBinding::from_workspace(workspace);

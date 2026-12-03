@@ -210,8 +210,10 @@ def main():
         case("tab-change-revokes")
         fourth=enable()
         request_close(focus())
-        wait(lambda:rpc("ui.state"),lambda v:v["close_prompt"])
+        wait(lambda:rpc("ui.state"),lambda v:v["close_prompt"] and not v["incoming_mcp"]["dialog_open"]
+             and any(x["command"]=="ui.close_discard" for x in v["controls"]))
         wait(lambda:closed(fourth),bool)
+        case("application-close-revokes-endpoint")
         click("ui.close_discard")
         assert process.wait(timeout=15)==0
         case("application-close-revokes")

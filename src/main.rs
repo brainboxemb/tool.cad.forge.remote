@@ -442,7 +442,7 @@ impl eframe::App for Editor {
         self.poll();
         if ctx.input(|i| i.viewport().close_requested()) {
             #[cfg(feature="incoming-mcp")]
-            self.incoming.stop();
+            self.incoming.close_requested();
             if self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy()) {
                 return;
             }
@@ -489,7 +489,9 @@ impl eframe::App for Editor {
             });
         if close_about { self.about_open = false; }
         #[cfg(feature="incoming-mcp")]
-        self.incoming.show(&ctx,&self.document,&mut self.ui_controls);
+        if !self.close_prompt && !self.close_approved {
+            self.incoming.show(&ctx,&self.document,&mut self.ui_controls);
+        }
         let busy = self.execution.busy();
         if !busy && !self.close_prompt && !self.close_approved {
             for (key, modifiers, command) in [
@@ -538,7 +540,9 @@ impl eframe::App for Editor {
                     self.command_button(ui, Command::Connect, &ctx);
                     self.command_button(ui, Command::Build, &ctx);
                     #[cfg(feature="incoming-mcp")]
-                    self.incoming.menu(ui,&mut self.ui_controls);
+                    if !self.close_prompt && !self.close_approved {
+                        self.incoming.menu(ui,&mut self.ui_controls);
+                    }
                 }).response;
                 self.ui_controls.push(json!({"command":"ui.tools_menu","enabled":tools.enabled(),
                     "rect":{"x":tools.rect.min.x,"y":tools.rect.min.y,"width":tools.rect.width(),"height":tools.rect.height()}}));
