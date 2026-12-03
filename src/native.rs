@@ -8,11 +8,11 @@ use std::sync::Arc;
 use forge_runtime::{Host, HostError, Request};
 use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration,Instant};
 
 mod parameter_stage;
 
@@ -189,9 +189,9 @@ fn run_child(cli: &str, source: &str, workspace: &Path) -> Result<Value, String>
 fn run_child_request(input: Value) -> Result<Value, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut child = crate::process::quiet_command(executable)
-        .arg("--native-worker")
+        .arg("--native-worker").arg("--stream-communication")
         .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|e| e.to_string())?;
     let sent = child.stdin.take().ok_or("Missing worker input").and_then(|mut pipe| {
         writeln!(pipe, "{input}").map_err(|_| "Cannot write worker input")
@@ -201,39 +201,96 @@ fn run_child_request(input: Value) -> Result<Value, String> {
         let _ = child.wait();
         return Err(e.into());
     }
-    let output = child.stdout.take().ok_or("Missing worker stdout")?;
-    let (tx, rx) = mpsc::sync_channel(1);
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let reply = output.take(MAX_REPLY + 1).read_to_end(&mut bytes).map(|_| bytes);
-        let _ = tx.send(reply);
-    });
-    let bytes = match rx.recv_timeout(Duration::from_secs(120)) {
-        Ok(Ok(bytes)) if bytes.len() as u64 <= MAX_REPLY => bytes,
-        _ => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Native worker timed out or produced invalid output. Nothing published.".into());
+    let result=match receive_child(&mut child,Instant::now()+Duration::from_secs(120)){
+        Ok(value)=>value,
+        Err(error)=>{
+            let _=child.kill();
+            let _=child.wait();
+            return Err(format!("{error}. Nothing published."));
         }
     };
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(format!("Native worker exited with {status}. Nothing published."));
-    }
-    let result: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid worker reply: {e}"))?;
-    if let Some(lines) = result["communication"].as_array() {
-        communication::record("Native staging trace (buffered; no parent request IDs)");
-        for line in lines.iter().filter_map(Value::as_str) { communication::record(line); }
-    }
     if result["ok"] != true {
         return Err(json!({"error":result["error"],"log":result["log"]}).to_string());
     }
     Ok(result["result"].clone())
 }
 
+enum ChildEvent {
+    Trace(Vec<u8>),
+    TraceEnd,
+    Result(Vec<u8>),
+    Invalid,
+}
+
+/// Each pipe has its own drain. Only the CAD worker consumes the events.
+fn drain_trace(input:impl Read,sender:mpsc::SyncSender<ChildEvent>){
+    let mut reader=BufReader::new(input);
+    loop{
+        let mut line=Vec::new();
+        let event=match reader.by_ref().take(communication::child_stream::MAX_FRAME+1).read_until(b'\n',&mut line){
+            Ok(0)=>ChildEvent::TraceEnd,
+            Ok(_) if line.len() as u64<=communication::child_stream::MAX_FRAME&&line.last()==Some(&b'\n')=>{
+                line.pop();ChildEvent::Trace(line)
+            }
+            _=>ChildEvent::Invalid,
+        };
+        let finished=matches!(event,ChildEvent::TraceEnd|ChildEvent::Invalid);
+        if sender.send(event).is_err()||finished{return;}
+    }
+}
+
+fn collect_child(rx:&mpsc::Receiver<ChildEvent>,deadline:Instant)->Result<Value,String>{
+    let mut trace=communication::child_stream::Import::default();
+    let mut ended=false;
+    let mut result=None;
+    while !ended||result.is_none(){
+        let remaining=deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero(){return Err("Native worker timed out".into());}
+        match rx.recv_timeout(remaining).map_err(|_|"Native worker timed out or stream ended unexpectedly")?{
+            ChildEvent::Trace(bytes) if !ended=>trace.frame(&bytes)?,
+            ChildEvent::TraceEnd if !ended=>ended=true,
+            ChildEvent::Result(bytes) if result.is_none()=>{
+                result=Some(serde_json::from_slice::<Value>(&bytes).map_err(|_|"Invalid native worker reply")?);
+            }
+            _=>return Err("Invalid native worker stream".into()),
+        }
+    }
+    let value=result.expect("result received");
+    if !value.is_object()||!value["ok"].is_boolean(){return Err("Invalid native worker result".into());}
+    Ok(value)
+}
+
+fn receive_child(child:&mut std::process::Child,deadline:Instant)->Result<Value,String>{
+    let output=child.stdout.take().ok_or("Missing worker stdout")?;
+    let trace=child.stderr.take().ok_or("Missing worker trace pipe")?;
+    let (tx,rx)=mpsc::sync_channel(64);
+    let trace_tx=tx.clone();
+    std::thread::Builder::new().name("native-trace-reader".into()).spawn(move||drain_trace(trace,trace_tx))
+        .map_err(|_|"Cannot start native trace reader")?;
+    std::thread::Builder::new().name("native-result-reader".into()).spawn(move||{
+        let mut bytes=Vec::new();
+        let result=output.take(MAX_REPLY+1).read_to_end(&mut bytes);
+        let event=if result.is_ok()&&bytes.len() as u64<=MAX_REPLY{ChildEvent::Result(bytes)}else{ChildEvent::Invalid};
+        let _=tx.send(event);
+    }).map_err(|_|"Cannot start native result reader")?;
+    let value=collect_child(&rx,deadline)?;
+    // EOF alone does not establish a successful exit. Never wait indefinitely.
+    loop{
+        if let Some(status)=child.try_wait().map_err(|e|e.to_string())?{
+            if !status.success(){return Err(format!("Native worker exited with {status}"));}
+            return Ok(value);
+        }
+        let remaining=deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero(){return Err("Native worker timed out after stream completion".into());}
+        std::thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+}
+
 pub fn worker_main() {
-    let result = on_vm_stack(|| {
-        communication::begin();
+    let streaming=std::env::args().skip(1).any(|arg|arg=="--stream-communication");
+    let result = on_vm_stack(move|| {
+        if streaming{communication::begin_stream(communication::child_stream::write_row);}
+        else{communication::begin();}
         let result = worker();
         let trace = communication::finish();
         Ok(match result {
@@ -331,6 +388,52 @@ fn allowed_ray_pick(params: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn child_trace_is_visible_before_terminal_reply(){
+        let (tx,rx)=mpsc::sync_channel(4);
+        let live=communication::LiveTrace::default();
+        let observer=live.clone();
+        let collector=std::thread::spawn(move||{
+            communication::begin_live(live);
+            let result=collect_child(&rx,Instant::now()+Duration::from_secs(5));
+            (result,communication::finish_snapshot())
+        });
+        let frame=json!({"version":1,"scope":"Staging","session":1,"id":1,
+            "direction":"TX attempt","operation":"tools/list","status":"pending","duration_ms":null});
+        tx.send(ChildEvent::Trace(serde_json::to_vec(&frame).unwrap())).unwrap();
+        let deadline=Instant::now()+Duration::from_secs(2);
+        loop{
+            if observer.rows_snapshot().is_some_and(|s|s.rows.iter().any(|r|r.status=="pending")){break;}
+            assert!(Instant::now()<deadline,"trace not published before result");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!collector.is_finished());
+        let mut reply=frame;
+        reply["direction"]=json!("RX result");reply["status"]=json!("ok");reply["duration_ms"]=json!(7);
+        tx.send(ChildEvent::Trace(serde_json::to_vec(&reply).unwrap())).unwrap();
+        tx.send(ChildEvent::TraceEnd).unwrap();
+        tx.send(ChildEvent::Result(br#"{"ok":true,"communication":["legacy"]}"#.to_vec())).unwrap();
+        let (result,snapshot)=collector.join().unwrap();
+        assert_eq!(result.unwrap()["ok"],true);
+        assert_eq!(snapshot.rows.len(),2);
+        assert_eq!(snapshot.rows[0].link,snapshot.rows[1].link);
+        assert_eq!(snapshot.rows[1].status,"ok");
+    }
+
+    #[test]
+    fn incomplete_or_malformed_child_stream_cannot_publish(){
+        let (tx,rx)=mpsc::sync_channel(4);
+        tx.send(ChildEvent::Trace(b"invalid".to_vec())).unwrap();
+        assert!(collect_child(&rx,Instant::now()+Duration::from_secs(1)).is_err());
+        let (tx,rx)=mpsc::sync_channel(4);
+        tx.send(ChildEvent::Result(br#"{"ok":true}"#.to_vec())).unwrap();
+        drop(tx);
+        assert!(collect_child(&rx,Instant::now()+Duration::from_secs(1)).is_err());
+        let (tx,rx)=mpsc::sync_channel(4);
+        drain_trace(std::io::Cursor::new(vec![b'x';4097]),tx);
+        assert!(matches!(rx.try_recv().unwrap(),ChildEvent::Invalid));
+    }
 
     #[test]
     fn published_token_must_name_the_generated_file() {
