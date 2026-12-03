@@ -4,6 +4,7 @@ mod capture;
 mod build_identity;
 mod theme;
 mod parameter_ui;
+mod validation_ui;
 mod communication_ui;
 #[cfg(feature="incoming-mcp")]
 mod incoming_mcp;
@@ -25,6 +26,7 @@ use std::sync::mpsc::{self, Receiver};
 
 struct Editor {
     document: Workspace,
+    validation: Option<forge_cad_remote::validation::ValidationService>,
     execution: Execution,
     output: String,
     pending: Option<Receiver<(Reply, communication::Snapshot)>>,
@@ -59,12 +61,13 @@ struct Editor {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OutputTab { Output, Communication, Parameters }
+enum OutputTab { Output, Communication, Parameters, Problems }
 
 impl Default for Editor {
     fn default() -> Self {
         Self {
             document: Workspace::default(),
+            validation: validation_ui::installed(),
             execution: Execution::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
@@ -224,7 +227,8 @@ impl Editor {
                 "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameters,"parameter_table":self.parameter_table,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
                 "editor_docked":self.editor_docked,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
-                "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
+                "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
+                "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
             Command::Theme => {
@@ -402,7 +406,7 @@ impl Editor {
         let blocked=!self.enabled(Command::SetSource);
         let before=self.document.revision();
         let execution=&self.execution;
-        self.incoming.poll(&mut self.document,execution,blocked,|document,command,_|Self::read_command(document,execution,command));
+        self.incoming.poll(&mut self.document,execution,blocked,self.validation.as_mut(),|document,command,_|Self::read_command(document,execution,command));
         if self.document.revision()!=before{self.clear_parameters();self.source_selection=None;}
         if self.incoming.proposal_mode()||self.incoming.lifecycle_busy(){ctx.request_repaint_after(std::time::Duration::from_millis(250));}
     }
@@ -564,6 +568,11 @@ impl Editor {
             if self.document.dirty() { ui.label("Modified"); }
             if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
             ui.label(format!("{} bytes", self.document.source().len()));
+            let status=validation_ui::snapshot(self.validation.as_ref(), &self.document);
+            let r=ui.button(validation_ui::label(&status)).on_hover_text("Open Problems for this exact source revision; validation never runs CAD.");
+            self.ui_controls.push(json!({"command":"ui.validation_status","enabled":true,
+                "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+            if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
         });
         let mut line_action = None;
         ui.horizontal(|ui| {
@@ -695,6 +704,10 @@ impl eframe::App for Editor {
         self.poll_control(ctx);
         #[cfg(feature="incoming-mcp")]
         self.poll_incoming(ctx);
+        if let Some(service)=self.validation.as_mut(){
+            service.poll(&self.document,std::time::Instant::now());
+            if service.busy(){ctx.request_repaint_after(std::time::Duration::from_millis(50));}
+        }
         // WGPU readback completes asynchronously; keep presenting while a real capture is pending.
         if self.capture.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -908,13 +921,14 @@ impl eframe::App for Editor {
                     (OutputTab::Output, "Run output", "ui.output_tab"),
                     (OutputTab::Communication, "Communication", "ui.communication_tab"),
                     (OutputTab::Parameters, "Parameters", "ui.parameters_tab"),
+                    (OutputTab::Problems, "Problems", "ui.problems_tab"),
                 ] {
                     let response = ui.selectable_value(&mut self.output_tab, tab, label);
                     self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
                         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                             "width":response.rect.width(),"height":response.rect.height()}}));
                 }
-                if showing && self.output_tab != OutputTab::Parameters {
+                if showing && matches!(self.output_tab, OutputTab::Output | OutputTab::Communication) {
                     let (label, id, text) = if self.output_tab == OutputTab::Output {
                         ("Copy output", "ui.copy_output", &self.output)
                     } else { ("Copy communication", "ui.copy_communication", &self.trace) };
@@ -940,6 +954,13 @@ impl eframe::App for Editor {
                         communication_ui::show(ui,&self.trace_rows);
                     }
                     OutputTab::Parameters => self.show_parameters(ui, &ctx),
+                    OutputTab::Problems => {
+                        let blocked=!self.enabled(Command::SetSource);
+                        validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls);
+                        if self.validation.as_ref().is_some_and(|s|s.busy()){
+                            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                        }
+                    }
                 }
             });
             ui.take_available_space();
