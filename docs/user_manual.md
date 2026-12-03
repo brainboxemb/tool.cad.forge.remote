@@ -132,3 +132,7 @@ Tools → MCP Server… is de bestaande lokale MCP-server. Tools → Assistant�
 4. Controleer in de client of forge_remote en de toegestane tools zichtbaar zijn. Stop and revoke stopt de server. Bij een nieuwe grant veranderen poort en token; vernieuw de configuratie en clientomgeving. Alleen een client op dezelfde computer kan verbinden.
 
 Configuratiebronnen: https://developers.openai.com/codex/mcp en https://code.claude.com/docs/en/mcp (HTTP en environment-referenties). De templates worden getest met de echte lokale GUI en bestaande HTTP-clienttests; daadwerkelijke Codex/Claude Code interoperabiliteit moet nog apart worden gekwalificeerd. Geen automatische installatie of uitvoering.
+
+## Assistant agent picker (#91)
+
+Selecteer een gedetecteerde agent (Codex, Claude Code, OpenCode, GitHub Copilot CLI). Refresh zoekt alleen naar lokale adapters. Add agent… maakt een tijdelijk profiel voor een geïnstalleerde agent of aangepast uitvoerbaar bestand met argumenten per regel. API endpoint en Connect zijn in dit setupcheckpoint nog niet beschikbaar. Not installed geeft installatie-instructies; niets wordt automatisch geïnstalleerd of gestart.

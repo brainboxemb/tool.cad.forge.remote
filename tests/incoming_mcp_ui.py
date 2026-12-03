@@ -170,7 +170,7 @@ def main():
             evidence["cases"].append(name)
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
-        assert status()["assistant"] == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[]}
+        assert status()["assistant"] == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
         click("ui.tools_menu")
         click("ui.assistant_dialog")
         wait(status,lambda v:v["assistant"]["open"])
@@ -179,11 +179,29 @@ def main():
         discovered=wait(status,lambda v:v["assistant"]["scanned"])["assistant"]
         assert not discovered["failed"] and not discovered["scanning"]
         rows=discovered["candidates"]
-        assert {r["id"] for r in rows}=={"claude","codex","opencode"}
+        assert {r["id"] for r in rows}=={"claude","codex","opencode","copilot"}
         assert next(r for r in rows if r["id"]=="codex")["found"]
         assert all(set(r)=={"id","name","found"} for r in rows)
         assert fake.name not in json.dumps(discovered) and not status()["enabled"]
         assert not adapter.with_suffix(".launched").exists()
+        click("ui.assistant_agent.codex")
+        wait(status,lambda v:v["assistant"]["selected"]=="codex")
+        click("ui.assistant_add")
+        wait(status,lambda v:v["assistant"]["add_open"])
+        click("ui.assistant_add_save")
+        wait(status,lambda v:v["assistant"]["profile_count"]==1 and not v["assistant"]["add_open"])
+        assert status()["assistant"]["selected"]=="profile:1"
+        click("ui.assistant_add")
+        wait(status,lambda v:v["assistant"]["add_open"])
+        click("ui.assistant_kind.endpoint")
+        assert not next(c for c in rpc("ui.state")["controls"] if c["command"]=="ui.assistant_add_save")["enabled"]
+        click("ui.assistant_add_cancel")
+        wait(status,lambda v:not v["assistant"]["add_open"])
+        click("ui.assistant_remove.1")
+        wait(status,lambda v:v["assistant"]["profile_count"]==0)
+        assert not status()["enabled"] and not adapter.with_suffix(".launched").exists()
+        assert fake.name not in json.dumps(status()["assistant"])
+        case("assistant-picker-profile-no-launch")
         click("ui.assistant_close")
         wait(status,lambda v:not v["assistant"]["open"])
         case("assistant-local-discovery-no-grant")

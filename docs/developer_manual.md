@@ -213,3 +213,7 @@ Per-operation worker retains the existing bounded redacted trace. A nonblocking 
 ## External MCP client templates (#87)
 
 Existing authenticated loopback listener only. Codex TOML and Claude Code JSON templates refer to FORGE_REMOTE_MCP_TOKEN, copied separately on explicit local click. The generic connection-details copy remains. No client configuration writes, process launch, new grants or secret in templates/control state. Existing real HTTP/GUI suite verifies copy operations and authorization. ACP Assistant is optional and uses no second CAD or MCP stack.
+
+## Assistant picker (#91)
+
+Discovery keeps local executable paths for local profile prefill only. Control state contains IDs/presence and profile count, never paths, names of user profiles or arguments. In-memory profiles are inert; no process spawn or API key storage. Actual GUI acceptance before merge.

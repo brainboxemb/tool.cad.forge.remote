@@ -1,0 +1,3 @@
+# Assistant picker and Add agent (#91)
+
+Refs #68 maintainer screenshots. Use SolidCraft v0.54.1 agent_chat/discover.rs and panel.rs patterns, including Copilot CLI `--acp`, OpenCode `acp`. Local selectable installed list, collapsed missing list, explicit refresh, Add agent with Installed/Custom/API endpoint. Executable path and newline-delimited arguments, no shell interpretation, profiles only in memory. API endpoint and Connect explicitly disabled pending backend; no process launch, credential reads or grants. No path/argument disclosure in control state. Actual Linux GUI profile add/cancel/delete and no launch plus existing MCP regression tests. Persistence, dynamic session config, attachments and real transport separate.
