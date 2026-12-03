@@ -75,9 +75,7 @@ fn identity(pid: u32) -> Option<(String, String)> {
     Some((fields.get(19)?.to_string(), fields.first()?.to_string()))
 }
 
-#[test]
-#[ignore = "requires Python stdio fixture; run the stub action"]
-fn bounded_assistant_process_group() {
+pub(crate) fn qualify() {
     let python = std::env::var("FORGE_TEST_PYTHON").expect("stub action supplies Python");
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp_tree_peer.py");
     for scenario in ["normal", "leader-exits", "ignore-term"] {

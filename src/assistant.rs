@@ -3,7 +3,7 @@
 pub mod wire;
 
 #[cfg(all(test, target_os = "linux"))]
-mod process_group;
+pub(crate) mod process_group;
 
 use serde_json::{Value, json};
 
