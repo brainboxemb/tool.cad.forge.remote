@@ -11,8 +11,14 @@ def main():
     scenario = sys.argv[1]
     if scenario == "ignore-term":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    ready_read, ready_write = os.pipe()
     helper = subprocess.Popen([sys.executable, "-u", "-c",
-        "import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(60)"])
+        "import os,signal,sys,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+        "os.write(int(sys.argv[1]), b'1'); os.close(int(sys.argv[1])); time.sleep(60)",
+        str(ready_write)], pass_fds=(ready_write,))
+    os.close(ready_write)
+    assert os.read(ready_read, 1) == b"1"
+    os.close(ready_read)
     print(json.dumps({"helper": helper.pid, "group": os.getpgrp()}), flush=True)
     if scenario == "leader-exits":
         # Exit without waiting for helper. The host retains the unreaped group leader.
