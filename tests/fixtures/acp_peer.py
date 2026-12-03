@@ -79,7 +79,7 @@ def main():
     if scenario == "initialize-only":
         assert sys.stdin.read() == ""
         return
-    assert scenario in ("stream", "config")
+    assert scenario in ("stream", "config", "attachments")
     new = read()
     assert new["method"] == "session/new"
     assert new["params"]["mcpServers"] == []
@@ -87,6 +87,20 @@ def main():
         config(new)
         return
     reply(new, {"sessionId": "fixture"})
+    if scenario == "attachments":
+        prompt=read()
+        assert prompt["method"]=="session/prompt"
+        assert prompt["params"]["sessionId"]=="fixture"
+        parts=prompt["params"]["prompt"]
+        assert len(parts)==1 and parts[0]["type"]=="text"
+        refs=json.loads(parts[0]["text"].splitlines()[-1])
+        from pathlib import Path
+        assert [x["kind"] for x in refs]==["file","folder"]
+        assert all(Path(x["path"]).is_absolute() for x in refs)
+        assert [Path(x["path"]).name for x in refs]==["fixture drawing.pdf","fixture project"]
+        reply(prompt,{"stopReason":"end_turn"})
+        assert sys.stdin.read()==""
+        return
     prompt = read()
     assert prompt["method"] == "session/prompt"
     assert prompt["params"]["sessionId"] == "fixture"
