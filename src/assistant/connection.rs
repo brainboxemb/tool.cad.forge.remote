@@ -174,6 +174,11 @@ fn conversation(peer:&mut Peer,cwd:&str,grant:Option<&McpGrant>,rx:mpsc::Receive
                 if let Some(reply)=session.receive(&message).map_err(|e|format!("Agent protocol rejected: {e:?}"))?{
                     send(peer,reply)?;
                 }
+                // Streaming may split a bearer across two frames. Check coalesced text
+                // before publishing the new snapshot as well as each decoded message.
+                if grant.is_some_and(|g|session.events().iter().any(|e|matches!(e,Event::Text(t) if g.echoed_text(t)))){
+                    return Err("Agent echoed a private MCP credential; access revoked".into());
+                }
                 if before==Phase::Initializing&&session.phase()==Phase::CreatingSession{
                     let new=session.new_session_with_mcp(cwd,grant).map_err(|e|if e==super::Error::Unsupported{"Selected agent does not advertise ACP HTTP MCP support"}else{"Could not create ACP session"})?;
                     send(peer,new)?;deadline=Some(Instant::now()+HANDSHAKE);

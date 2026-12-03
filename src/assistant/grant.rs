@@ -12,8 +12,9 @@ impl McpGrant{
     }
     pub(super) fn echoed(&self,message:&Value)->bool{
         // Decoded JSON catches escaped hex characters too. Do not retain the frame.
-        message.to_string().contains(&self.token)
+        self.echoed_text(&message.to_string())
     }
+    pub(super) fn echoed_text(&self,text:&str)->bool{text.contains(&self.token)}
 }
 #[cfg(test)]
 mod tests{

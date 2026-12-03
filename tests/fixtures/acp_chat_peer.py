@@ -67,8 +67,8 @@ def qualify_mcp(server,path):
     tabs=tool("editor_tabs")
     assert len(tabs["tabs"])==1
     row=tabs["tabs"][0]
-    assert tabs["active"]==row["tab_id"]
-    observed=tool("editor_read",{"tab_id":row["tab_id"],"revision":row["revision"]})
+    assert tabs["active"]==row["id"]
+    observed=tool("editor_read",{"tab_id":row["id"],"revision":row["revision"]})
     assert observed["source"]=="# shared café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
     # No credential or source in the evidence marker.
     path.with_suffix(".mcp").write_text(json.dumps({"port":url.port,"verified":True}),encoding="utf-8")
