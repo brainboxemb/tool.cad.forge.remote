@@ -40,6 +40,7 @@ struct Editor {
     close_error: Option<String>,
     about_open: bool,
     source_widget_id: Option<egui::Id>,
+    source_selection: Option<(u64,u64,egui::text::CCursorRange)>,
 
     control: Option<Receiver<control::Request>>,
     ui_controls: Vec<Value>,
@@ -73,6 +74,7 @@ impl Default for Editor {
             close_error: None,
             about_open: false,
             source_widget_id: None,
+            source_selection: None,
 
             control: None,
             ui_controls: Vec::new(),
@@ -196,7 +198,7 @@ impl Editor {
                 self.clear_parameters();
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
+            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"parameters":self.parameters,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),
                 "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
@@ -739,16 +741,70 @@ impl eframe::App for Editor {
                 if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
                 ui.label(format!("{} bytes", self.document.source().len()));
             });
+            let mut line_action = None;
+            ui.horizontal(|ui| {
+                use forge_cad_remote::editor_comments::Action;
+                for (id,label,action) in [("ui.editor_comment","Comment",Action::Comment),
+                                         ("ui.editor_uncomment","Uncomment",Action::Uncomment)] {
+                    let response=ui.add_enabled(self.enabled(Command::SetSource) && !self.document.source().is_empty(),egui::Button::new(label))
+                        .on_hover_text("Selected lines, or the current line");
+                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                        "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                            "width":response.rect.width(),"height":response.rect.height()}}));
+                    if response.clicked(){line_action=Some(action);}
+                }
+            });
             ui.separator();
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                let remembered=self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|range);
                 let mut draft = self.document.source().to_owned();
-                let response = ui.push_id((Command::SetSource.id(), self.document.active_id()), |ui| ui.add_enabled(self.enabled(Command::SetSource), egui::TextEdit::multiline(&mut draft)
-                    .font(egui::TextStyle::Monospace).code_editor()
-                    .desired_width(f32::INFINITY).desired_rows(25))).inner;
-                self.source_widget_id = Some(response.id);
-                self.record_control(Command::SetSource, &response);
-                if response.changed() {
-                    self.ui_command(Command::SetSource, json!({"source":draft,"expected_revision":self.document.revision(),"replace_dirty":true}), &ctx);
+                let mut output = ui.push_id((Command::SetSource.id(), self.document.active_id()), |ui|
+                    ui.add_enabled_ui(self.enabled(Command::SetSource), |ui|
+                        egui::TextEdit::multiline(&mut draft).font(egui::TextStyle::Monospace).code_editor()
+                        .desired_width(f32::INFINITY).desired_rows(25).show(ui)).inner).inner;
+                let id=output.response.id;
+                self.source_widget_id=Some(id);
+                self.record_control(Command::SetSource,&output.response);
+                if output.response.changed(){
+                    self.ui_command(Command::SetSource,json!({"source":draft,"expected_revision":self.document.revision(),"replace_dirty":true}),&ctx);
+                }
+                if output.response.has_focus(){
+                    if let Some(range)=output.cursor_range.or_else(||output.state.cursor.char_range()){
+                        self.source_selection=Some((self.document.active_id(),self.document.revision(),range));
+                    }
+                }
+                if let Some(action)=line_action{
+                    use egui::text::{CCursor,CCursorRange};
+                    let count=self.document.source().chars().count();
+                    // A pointer click on a toolbar button can remove TextEdit focus.
+                    // Use the last focused selection for this exact tab/revision.
+                    let previous=remembered.or(output.cursor_range).or_else(||output.state.cursor.char_range())
+                        .unwrap_or_else(||CCursorRange::one(CCursor::new(count)));
+                    let before=self.document.source().to_owned();
+                    let selection=CCursorRange::two(CCursor::new(usize::from(previous.secondary.index).min(count)),
+                        CCursor::new(usize::from(previous.primary.index).min(count)));
+                    match forge_cad_remote::editor_comments::transform(&before,selection.secondary.index.into(),selection.primary.index.into(),action){
+                        Ok(edit) if edit.source!=before=>{
+                            let after=CCursorRange::two(CCursor::new(edit.anchor),CCursor::new(edit.cursor));
+                            let params=json!({"source":edit.source,"expected_revision":self.document.revision(),"replace_dirty":true});
+                            match self.execute(Command::SetSource,params,&ctx,false){
+                                Ok(_)=>{
+                                    let mut undo=output.state.undoer();
+                                    undo.add_undo(&(selection,before));
+                                    undo.add_undo(&(after,self.document.source().to_owned()));
+                                    output.state.set_undoer(undo);
+                                    output.state.cursor.set_char_range(Some(after));
+                                    self.source_selection=Some((self.document.active_id(),self.document.revision(),after));
+                                    output.state.store(&ctx,id);
+                                    ctx.memory_mut(|m|m.request_focus(id));
+                                    ctx.request_repaint();
+                                }
+                                Err(error)=>self.output=error,
+                            }
+                        }
+                        Ok(_)=>{ctx.memory_mut(|m|m.request_focus(id));}
+                        Err(error)=>self.output=error.to_owned(),
+                    }
                 }
             });
         });

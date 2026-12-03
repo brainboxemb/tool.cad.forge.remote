@@ -218,6 +218,38 @@ def main():
         subprocess.run(["xdotool","key","--clearmodifiers","ctrl+v"],check=True)
         actual = wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"] == pasted,10)
         assert actual["dirty"]
+        # Exercise local pointer actions, not a remote source-rewrite shortcut.
+        mixed = "one = 1\n    # café\n\nlast = 2"
+        commented = "# one = 1\n    # # café\n\n# last = 2"
+        rpc("editor.set_source", {"source":mixed,"expected_revision":actual["revision"],"replace_dirty":True})
+        click_control("editor.set_source")
+        subprocess.run(["xdotool","key","--clearmodifiers","ctrl+a"],check=True)
+        def selection_is_all(state):
+            sel=state.get("source_selection")
+            return sel is not None and sorted(sel.values())==[0,len(mixed)]
+        try:
+            wait_for(lambda:rpc("ui.state"),selection_is_all,10)
+            click_control("ui.editor_comment")
+            edited = wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==commented,10)
+        except TimeoutError:
+            print("Comment probe source:",repr(rpc("editor.get_source")["source"]),
+                  "selection:",rpc("ui.state").get("source_selection"),flush=True)
+            raise
+        assert edited["dirty"]
+        assert rpc("build.status")["state"]=="idle"
+        subprocess.run(["xdotool","key","--clearmodifiers","ctrl+z"],check=True)
+        wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==mixed,10)
+        subprocess.run(["xdotool","key","--clearmodifiers","ctrl+shift+z"],check=True)
+        wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==commented,10)
+        # Explicitly verify selection remains across redo before uncomment.
+        def selection_after_redo(state):
+            sel=state.get("source_selection")
+            return sel is not None and sorted(sel.values())==[2,len(commented)]
+        wait_for(lambda:rpc("ui.state"),selection_after_redo,10)
+        click_control("ui.editor_uncomment")
+        restored=wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==mixed,10)
+        assert rpc("build.status")["state"]=="idle"
+        rpc("editor.set_source",{"source":pasted,"expected_revision":restored["revision"],"replace_dirty":True})
         # Opening a third file must leave the unsaved second tab intact.
         (source_workspace / "third.py").write_text("# third file",encoding="utf-8")
         rpc("editor.open",{"path":"third.py"})
