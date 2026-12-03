@@ -14,6 +14,8 @@ pub struct Incoming{
     owner:ReadOwner,
     assistant:assistant_setup::Setup,
     server:Option<Server>,
+    #[cfg(target_os="linux")]
+    pending_launch:Option<forge_cad_remote::assistant::connection::Launch>,
     shared:Option<SourceBinding>,
     open:bool,
     share_source:bool,
@@ -25,12 +27,16 @@ pub struct Incoming{
 
 impl Incoming{
     pub fn status(&self)->Value{
-        json!({"assistant":self.assistant.status(),"enabled":self.server.is_some(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
+        json!({"assistant":self.assistant.status(),"enabled":self.server.as_ref().is_some_and(Server::ready),"lifecycle":self.lifecycle(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
             "assistant_grant":self.assistant_grant,
             "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending(),
             "granted_binding":self.shared.map(|b|json!({"tab_id":b.tab_id,"revision":b.revision})),
             "activity_count":self.owner.activity().len(),
             "activity":self.owner.activity().iter().map(|a|json!({"sequence":a.sequence,"operation":a.operation,"outcome":a.outcome})).collect::<Vec<_>>()})
+    }
+
+    fn lifecycle(&self)->&'static str{
+        match &self.server{None=>"off",Some(s) if s.stopping()=>"stopping",Some(s) if s.ready()=>"ready",Some(_)=>"starting"}
     }
 
     pub fn menu(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>){
@@ -60,18 +66,18 @@ impl Incoming{
             }
             return None;
         }
-        self.assistant.show(ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant);
+        let waiting=self.lifecycle()=="starting"||self.lifecycle()=="stopping";
+        self.assistant.show(ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting);
         #[cfg(target_os="linux")]
         if let Some((launch,share))=self.assistant.take_connect(){
-            let grant=if !share{Ok(None)}else if self.server.is_some(){Err("External MCP grant already exists".into())}else{
+            if !share{self.assistant.start_connect(launch,Ok(None));}
+            else if self.server.is_some(){self.assistant.start_connect(launch,Err("MCP lifecycle already active".into()));}
+            else{
                 self.share_source=true;self.offer_proposal=false;
                 self.start(ctx,workspace,blocked);
-                match self.server.as_ref().and_then(Server::assistant_grant){
-                    Some(grant)=>{self.assistant_grant=true;Ok(Some(grant))}
-                    None=>{self.stop();Err("Could not establish session MCP grant".into())}
-                }
-            };
-            self.assistant.start_connect(launch,grant);
+                if self.server.is_some(){self.pending_launch=Some(launch);}
+                else{self.assistant.start_connect(launch,Err("Could not establish session MCP grant".into()));}
+            }
         }
         self.reconcile(workspace,blocked);
         if !self.open { return None; }
@@ -83,7 +89,7 @@ impl Incoming{
             ui.label("Use your existing agent directly. Assistant chat is optional and is not required.");
             ui.label("Execution: unavailable. Proposals require local review.");
             ui.separator();
-            if let Some(server)=&self.server{
+            if let Some(server)=self.server.as_ref().filter(|s|s.ready()){
                 ui.strong("Enabled");
                 ui.monospace(server.url());
                 if self.assistant_grant{ui.label("Session-owned read-only grant; disconnect or edit source to revoke.");}
@@ -108,6 +114,11 @@ impl Incoming{
                 });
                 ui.label("Templates use FORGE_REMOTE_MCP_TOKEN. Set it in the local client environment. Never commit or share the token; restart/reconfigure after a new grant.");
                 let stop=ui.button("Stop and revoke");
+                record(controls,"ui.mcp_stop",&stop);
+                if stop.clicked(){action=2;}
+            }else if self.server.is_some(){
+                ui.strong(if self.lifecycle()=="stopping"{"Stopping…"}else{"Starting…"});
+                let stop=ui.add_enabled(self.lifecycle()=="starting",egui::Button::new("Stop and revoke"));
                 record(controls,"ui.mcp_stop",&stop);
                 if stop.clicked(){action=2;}
             }else{
@@ -176,7 +187,9 @@ impl Incoming{
     pub fn stop(&mut self){
         if self.server.is_some() || self.shared.is_some(){let _=self.owner.disable();}
         self.shared=None;
-        self.server=None;
+        if let Some(server)=self.server.as_mut(){server.shutdown();}
+        #[cfg(target_os="linux")]
+        {self.pending_launch=None;}
         self.share_source=false;
         self.offer_proposal=false;
         self.proposal_mode=false;
@@ -189,10 +202,19 @@ impl Incoming{
         self.assistant.close_requested();
     }
 
-    pub fn assistant_busy(&self)->bool{self.assistant.busy()}
+    pub fn assistant_busy(&self)->bool{self.assistant.busy()||self.server.is_some()}
+    pub fn lifecycle_busy(&self)->bool{self.server.as_ref().is_some_and(|s|s.stopping()||!s.ready())}
 
     pub fn reconcile(&mut self,workspace:&Workspace,blocked:bool){
         if self.server.is_none(){return;}
+        if self.server.as_ref().is_some_and(Server::stopping){
+            if self.server.as_ref().is_some_and(Server::finished){self.server=None;}
+            return;
+        }
+        #[cfg(target_os="linux")]
+        if self.pending_launch.is_some()&&!self.assistant.open{
+            self.stop();self.message=Some("Assistant closed; MCP access revoked.".into());return;
+        }
         #[cfg(target_os="linux")]
         if self.assistant_grant&&!self.assistant.access_active(){
             self.stop();self.message=Some("Assistant session ended; MCP access revoked.".into());return;
@@ -205,15 +227,27 @@ impl Incoming{
             self.message=Some("Source or grant changed; access revoked.".into());
             return;
         }
-        if !self.server.as_ref().is_some_and(Server::running){
+        let result=self.server.as_mut().expect("server").poll();
+        if result.is_err()||!self.server.as_ref().is_some_and(Server::running){
             self.stop();
-            self.message=Some("MCP listener stopped; access revoked.".into());
+            self.message=Some(result.err().unwrap_or_else(||"MCP listener stopped; access revoked.".into()));
+            return;
+        }
+        #[cfg(target_os="linux")]
+        if self.server.as_ref().is_some_and(Server::ready){
+            if let Some(launch)=self.pending_launch.take(){
+                let grant=self.server.as_ref().and_then(Server::assistant_grant);
+                if let Some(grant)=grant{
+                    self.assistant_grant=true;
+                    self.assistant.start_connect(launch,Ok(Some(grant)));
+                }else{self.stop();self.assistant.start_connect(launch,Err("Could not establish session MCP grant".into()));}
+            }
         }
     }
 
     pub fn poll(&mut self,workspace:&Workspace,blocked:bool,mut read:impl FnMut(Command,Value)->Result<Value,String>){
         self.reconcile(workspace,blocked);
-        if self.server.is_none(){return;}
+        if !self.server.as_ref().is_some_and(Server::ready){return;}
         let current=SourceContext::from_workspace(workspace,blocked);
         for _ in 0..8{
             let polled=if self.proposal_mode{self.owner.poll_with_proposals(current,&mut read)}

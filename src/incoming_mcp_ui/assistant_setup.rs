@@ -83,7 +83,7 @@ impl Setup {
         Some((row.executable.clone()?,row.args.iter().map(|a|(*a).to_owned()).collect()))
     }
 
-    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool) {
+    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool) {
         if let Some(rx)=&self.pending {
             match rx.try_recv(){
                 Ok(rows)=>{
@@ -112,7 +112,8 @@ impl Setup {
             close=button.clicked();
             #[cfg(target_os="linux")]
             {
-                let selected=if self.form.is_none(){self.selected_launch()}else{None};
+                let selected=if self.form.is_none()&&!waiting{self.selected_launch()}else{None};
+                if waiting{ui.label("Waiting for MCP lifecycle…");}
                 self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant);
             }
             #[cfg(not(target_os="linux"))]
