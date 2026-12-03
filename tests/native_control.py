@@ -14,6 +14,7 @@ import time
 import tempfile
 from pathlib import Path
 from x11_close import request_close
+from solidcraft_host import executable
 
 
 def main():
@@ -29,7 +30,7 @@ def main():
     native_host = '--solidcraft' in sys.argv
     if native_host:
         root = Path(sys.argv[sys.argv.index('--solidcraft') + 1])
-        cli, desktop = (next(root.rglob(name)).resolve() for name in ('solidcraft-cli', 'solidcraft'))
+        cli, desktop = (executable(root, name) for name in ('solidcraft-cli', 'solidcraft'))
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             cad_port = sock.getsockname()[1]
