@@ -14,6 +14,7 @@ import time
 import tempfile
 from pathlib import Path
 from x11_close import request_close
+from solidcraft_host import executable
 
 
 def main():
@@ -29,7 +30,7 @@ def main():
     native_host = '--solidcraft' in sys.argv
     if native_host:
         root = Path(sys.argv[sys.argv.index('--solidcraft') + 1])
-        cli, desktop = (next(root.rglob(name)).resolve() for name in ('solidcraft-cli', 'solidcraft'))
+        cli, desktop = (executable(root, name) for name in ('solidcraft-cli', 'solidcraft'))
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             cad_port = sock.getsockname()[1]
@@ -407,6 +408,35 @@ def main():
             click_control("ui.parameters_tab")
             wait_for(lambda: rpc("ui.state"), lambda v: v["output_tab"] == "parameters", 10)
             parameter_screenshot = screenshot("native-parameters.png")
+            source_before = rpc("editor.get_source")
+            original_design = cad("document.revision")
+            def enter_width():
+                click_control("ui.parameter.width_mm")
+                subprocess.run(["xdotool", "key", "ctrl+a", "type", "80"], check=True)
+                subprocess.run(["xdotool", "key", "Return"], check=True)
+                wait_for(lambda:rpc("ui.state"), lambda v:v["parameter_pending"] == {"width_mm":80}, 10)
+            enter_width()
+            assert cad("document.revision") == original_design
+            click_control("ui.parameter_revert")
+            wait_for(lambda:rpc("ui.state"), lambda v:v["parameter_pending"] == {}, 10)
+            enter_width()
+            rpc("editor.set_source", {"source":"changed","expected_revision":revision,"replace_dirty":True}, error=-32000)
+            click_control("ui.parameter_apply")
+            applied = wait_for(lambda:rpc("build.status"), lambda v:v["job_id"] == 3 and v["state"] != "running", 220)
+            assert applied["state"] == "success", applied
+            assert applied["result"]["operation"] == "parameter_edit"
+            assert rpc("editor.get_source") == source_before
+            edited_design = cad("document.revision")
+            assert edited_design["document_id"] != original_design["document_id"]
+            edited_measure = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert abs(edited_measure["bodies"][0]["volume_mm3"] - 74*77*10) < .001
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":original_design["document_id"]}})
+            original_after = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert abs(original_after["bodies"][0]["volume_mm3"] - 30780) < .001
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":edited_design["document_id"]}})
+            assert rpc("ui.state")["parameter_pending"] == {}
+            evidence["interactive_parameter_edit"] = {"original":original_after,"edited":edited_measure,
+                "source_preserved":True,"reverted_before_apply":True}
             after = cad("document.revision")
             rpc("editor.set_source", {"source": "from forge import Box\nmodel = Box(0,10,5)\n",
                                       "expected_revision": revision, "replace_dirty": True})

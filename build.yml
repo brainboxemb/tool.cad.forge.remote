@@ -1,3 +1,3 @@
-# Build console regression, no runtime or GUI compilation.
+# Interactive parameter editing: Linux full and Windows native preview qualification.
 schema: 1
-profile: fast
+profile: preview
