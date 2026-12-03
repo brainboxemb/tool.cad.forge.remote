@@ -31,3 +31,13 @@ No agent launched by the smoke test; real connected native viewport
 interaction and manual Windows/multi-monitor acceptance remain required.
 No new model or execution authority, dependencies or credential handling.
 Do not merge before #145 and #146 and exact reconciled qualification.
+
+2026-12-03 — Initial mcp-cross 47226148151 passed on Linux and Windows at
+7a4eea9. Linux artifact 15782779762 proves independent native window geometry
+and close behavior. Windows previously tested only compilation and ACP process
+lifecycle. Add an actual Win32 desktop smoke gate: enumerate only the spawned
+Remote PID's visible windows, independently move/resize and close the child,
+verify the document geometry and survival, then close the document. Use this
+in the targeted Windows gate and extended Assistant preview gate. No external
+agent or credentials; do not silently skip a missing GUI environment. Manual
+connected session, DPI and multi-monitor placement remain separate acceptance.
