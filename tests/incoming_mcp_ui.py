@@ -1,6 +1,6 @@
 """Actual local GUI grant and independent HTTP client; never record credentials."""
 import base64
-import http.client
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
@@ -109,7 +109,7 @@ def main():
             elif isinstance(auth,str):
                 headers["Authorization"]=auth
             headers.update(extra or {})
-            connection=http.client.HTTPConnection("127.0.0.1",port,timeout=12)
+            connection=HTTPConnection("127.0.0.1",port,timeout=12)
             try:
                 payload=body if isinstance(body,bytes) else json.dumps(body).encode()
                 connection.request("POST",path,body=payload,headers=headers)
