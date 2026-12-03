@@ -30,6 +30,8 @@ struct Editor {
     trace: String,
     parameters: Option<Value>,
     parameter_draft: Option<Draft>,
+    parameter_table: Option<Value>,
+    parameter_filter: forge_cad_remote::parameters::table::Filter,
     output_tab: OutputTab,
     dock_expanded: bool,
     dock_height: f32,
@@ -64,6 +66,8 @@ impl Default for Editor {
             trace: String::new(),
             parameters: None,
             parameter_draft: None,
+            parameter_table: None,
+            parameter_filter: Default::default(),
             output_tab: OutputTab::Output,
             dock_expanded: true,
             dock_height: 210.0,
@@ -95,6 +99,8 @@ impl Editor {
     fn clear_parameters(&mut self) {
         self.parameters = None;
         self.parameter_draft = None;
+        self.parameter_table = None;
+        self.parameter_filter = Default::default();
     }
 
     fn enabled(&self, command: Command) -> bool {
@@ -199,7 +205,7 @@ impl Editor {
                 Ok(json!({"port":port}))
             }
             Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,
-                "communication":self.trace,"parameters":self.parameters,
+                "communication":self.trace,"parameters":self.parameters,"parameter_table":self.parameter_table,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),
                 "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
@@ -365,7 +371,8 @@ impl Editor {
         let binding = self.execution.parameter_binding(self.document.active_id(), self.document.revision());
         let enabled = !self.close_prompt && !self.close_approved && !self.execution.busy();
         if let Some(draft) = self.parameter_draft.as_mut() {
-            let action = parameter_ui::show(ui, draft, binding.as_ref(), enabled, &mut self.ui_controls);
+            let action = parameter_ui::show(ui, draft, binding.as_ref(), enabled, &mut self.ui_controls,
+                self.parameter_table.as_ref(), &mut self.parameter_filter);
             if action == parameter_ui::Action::Apply {
                 let work = self.execution.begin_parameter_edit(draft, self.document.active_id(), self.document.revision());
                 match work {
@@ -423,6 +430,7 @@ impl Editor {
                     let built = matches!(&reply, Reply::Built(_));
                     if let Reply::Built(Ok(output)) = &reply {
                         self.parameters = output.result["parameters"].as_array().map(|_| output.result["parameters"].clone());
+                        self.parameter_table = output.result["parameter_table"].as_array().map(|_| output.result["parameter_table"].clone());
                     }
                     self.output = self.execution.complete(reply).unwrap_or_else(|error| error);
                     if built {

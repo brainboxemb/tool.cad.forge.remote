@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Native Named/Dimensions parameter metadata table with counts, key markers and filter; staged numeric editing unchanged (#85).
 - Give Forge Remote independent graphite and daylight workbench palettes with teal accents and stronger semantic contrast (#82).
 - Declare the MIT project license and retain upstream source notices in future portable packages (#80).
 - Optional Assistant setup preview with local ACP adapter discovery (no agent launch or chat yet) (#76).

@@ -117,3 +117,7 @@ Via Tools → MCP Agent… kun je een lokale MCP-server inschakelen voor een ext
 ## Assistant setup (optionele ontwikkelbuild)
 
 Tools → Assistant… opent een afzonderlijk setupvenster. Met Refresh installed agents zoekt Remote naar Claude Code, Codex en OpenCode ACP-adapters. Found (unverified) betekent uitsluitend dat een kandidaatbestand is gevonden; versie, login en werking zijn nog niet getest. Er wordt niets gestart, geen toegang verleend en geen modelinformatie gedeeld. Chat en uitvoering zijn nog niet beschikbaar. De standaard portable preview bevat dit onderdeel niet.
+
+## Parameteroverzicht (#85)
+
+Named en Dimensions tonen de bevestigde tabel van SolidCraft, inclusief aantallen, favorieten (alleen lezen), commentaar en Used by. Filter zoekt ook afhankelijkheden. Alleen numerieke onafhankelijke invoer kan voorlopig worden aangepast; Pending wordt nog niet toegepast op het huidige document. Apply maakt een nieuwe CAD-tab. Value blijft de bevestigde waarde. Formules, favorieten wijzigen en CSV/JSON volgen later.

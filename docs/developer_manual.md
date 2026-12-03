@@ -205,3 +205,7 @@ Optional incoming-mcp development UI only. Explicit refresh invokes a bounded fi
 ## Source licensing (#80)
 
 Original Remote source: MIT, root LICENSE and Cargo SPDX metadata. Retain NOTICE.md and LICENSES/ for upstream adaptations; new preview packaging includes them. Embedded runtime, Forge and dependencies retain their own licenses. A full binary redistribution inventory is still outstanding.
+
+## Parameter metadata (#85)
+
+The full native display snapshot is read within the verified post-publication token bracket. The existing user-only Draft and worker verification remain independent. Metadata parsing is bounded and fail-closed; absence falls back to the old numeric draft. No new mutation authority.

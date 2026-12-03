@@ -1,13 +1,13 @@
 //! Parameter dock interactions are local, staged and explicitly applied.
 use eframe::egui;
-use forge_cad_remote::parameters::{Binding, Draft};
+use forge_cad_remote::parameters::{Binding, Draft, table::{Table, Filter}};
 use serde_json::{Value, json};
 
 #[derive(PartialEq, Eq)]
 pub enum Action { None, Apply }
 
 pub fn show(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
-            enabled: bool, controls: &mut Vec<Value>) -> Action {
+            enabled: bool, controls: &mut Vec<Value>, snapshot: Option<&Value>, filter: &mut Filter) -> Action {
     let valid = current == Some(draft.binding());
     let mut action = Action::None;
     ui.label("Changes open a new CAD tab. Python source and the original CAD design are unchanged.");
@@ -21,6 +21,11 @@ pub fn show(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
         if draft.dirty() { ui.label("Apply or Revert before changing source or connection."); }
     });
     if !valid { ui.label("Stale generated design; Run again to refresh."); }
+    if let Some(table) = snapshot.and_then(|v| Table::from_snapshot(v).ok()) {
+        show_table(ui, draft, current, enabled && valid, controls, &table, filter);
+        return action;
+    }
+    ui.label("Extended parameter metadata unavailable.");
     let rows = draft.rows().to_vec();
     egui::Grid::new("parameter_edit_grid").striped(true).show(ui, |ui| {
         for heading in ["Name", "Expression", "Value", "Unit", "New value"] { ui.strong(heading); }
@@ -47,6 +52,52 @@ pub fn show(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
         }
     });
     action
+}
+
+fn show_table(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
+              enabled: bool, controls: &mut Vec<Value>, table: &Table, filter: &mut Filter) {
+    let (named, dimensions, favorites) = table.counts();
+    ui.horizontal(|ui| {
+        let r = ui.selectable_value(&mut filter.dimensions, false, format!("Named ({named})"));
+        record(ui, controls, "ui.parameters_named", &r);
+        let r = ui.selectable_value(&mut filter.dimensions, true, format!("Dimensions ({dimensions})"));
+        record(ui, controls, "ui.parameters_dimensions", &r);
+        let r = ui.checkbox(&mut filter.favorites_only, format!("Key ({favorites})"));
+        record(ui, controls, "ui.parameters_key", &r);
+        let r = ui.add(egui::TextEdit::singleline(&mut filter.search).hint_text("Filter").desired_width(110.0).char_limit(128));
+        record(ui, controls, "ui.parameters_filter", &r);
+    });
+    egui::Grid::new("parameter_metadata_grid").striped(true).show(ui, |ui| {
+        for heading in ["★", "Name", "Expression", "Value", "Unit", "Comment", "Used by"] { ui.strong(heading); }
+        ui.end_row();
+        for row in table.visible(filter) {
+            ui.label(match row.favorite { Some(true) => "★", Some(false) => "☆", None => "—" });
+            ui.label(&row.name);
+            if row.named && draft.rows().iter().any(|r| r.name == row.name && r.editable) {
+                let mut value = draft.current_value(&row.name).expect("editable numeric value");
+                ui.horizontal(|ui| {
+                    let response = ui.push_id(&row.name, |ui| ui.add_enabled(enabled,
+                        egui::DragValue::new(&mut value).speed(0.1))).inner
+                        .on_hover_text(format!("Confirmed expression: {}. Numeric draft; Apply creates a new CAD tab.", row.expression));
+                    record(ui, controls, &format!("ui.parameter.{}", row.name), &response);
+                    if response.changed() {
+                        if let Some(binding) = current {
+                            if let Err(error) = draft.set_value(binding, &row.name, value) {
+                                ui.colored_label(ui.visuals().error_fg_color, error);
+                            }
+                        }
+                    }
+                    if draft.pending().contains_key(&row.name) { ui.label("Pending"); }
+                    else { ui.label(&row.expression); }
+                });
+            } else { ui.label(&row.expression); }
+            ui.label(&row.value);
+            ui.label(&row.unit);
+            ui.label(&row.comment);
+            ui.label(row.used_by.join(", "));
+            ui.end_row();
+        }
+    });
 }
 
 fn record(ui: &egui::Ui, controls: &mut Vec<Value>, id: &str, response: &egui::Response) {
