@@ -1,0 +1,357 @@
+//! Revision-bound, nonblocking owner-side validation scheduler.
+//! The worker adapter is injected; this module never executes Python or CAD.
+use crate::{forge_model::ModelId, workspace::Workspace};
+use std::{
+    collections::HashMap,
+    sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
+    thread,
+    time::{Duration, Instant},
+};
+
+const DEBOUNCE: Duration = Duration::from_millis(300);
+const MAX_DIAGNOSTICS: usize = 32;
+const MAX_MESSAGE_CHARS: usize = 2048;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Syntax,
+    Model,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub code: String,
+    pub message: String,
+    pub line: Option<usize>,
+    pub column: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    SyntaxValid,
+    SyntaxInvalid(Vec<Diagnostic>),
+    ModelValid,
+    ModelInvalid(Vec<Diagnostic>),
+    /// Syntax passed, but isolated IR evaluation could not complete.
+    ModelUnavailable(String),
+    /// No reliable syntax result was obtained.
+    Unavailable(String),
+}
+
+impl Outcome {
+    fn bounded(mut self, mode: Mode) -> Self {
+        match (&mut self, mode) {
+            (Self::ModelValid | Self::ModelInvalid(_) | Self::ModelUnavailable(_), Mode::Syntax)
+            | (Self::SyntaxValid, Mode::Model) => {
+                return Self::Unavailable("Unexpected validation worker result".into());
+            }
+            (Self::SyntaxInvalid(rows) | Self::ModelInvalid(rows), _) => {
+                rows.truncate(MAX_DIAGNOSTICS);
+                for row in rows.iter_mut() {
+                    row.code = row.code.chars().take(128).collect();
+                    row.message = row.message.chars().take(MAX_MESSAGE_CHARS).collect();
+                    row.line = row.line.filter(|n| *n > 0);
+                    row.column = row.column.filter(|n| *n > 0);
+                }
+                if rows.is_empty() {
+                    return Self::Unavailable("Missing validation diagnostics".into());
+                }
+            }
+            (Self::Unavailable(message) | Self::ModelUnavailable(message), _) => {
+                *message = message.chars().take(MAX_MESSAGE_CHARS).collect();
+            }
+            _ => {}
+        }
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Key {
+    model: ModelId,
+    revision: u64,
+    mode: Mode,
+}
+
+struct Job {
+    key: Key,
+    source: String,
+}
+struct Completion {
+    key: Key,
+    outcome: Outcome,
+}
+
+#[derive(Clone, Copy)]
+struct Pending {
+    mode: Mode,
+    due: Instant,
+}
+struct Entry {
+    revision: u64,
+    empty: bool,
+    pending: Option<Pending>,
+    outcome: Option<Outcome>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State<'a> {
+    Empty,
+    Pending(Mode),
+    Checking(Mode),
+    Finished(&'a Outcome),
+    Unavailable,
+}
+
+/// Own on the workspace/UI thread. The actual validator lives on one worker.
+/// A disconnected worker is never silently replaced by native execution.
+pub struct ValidationService {
+    entries: HashMap<ModelId, Entry>,
+    in_flight: Option<Key>,
+    requests: SyncSender<Job>,
+    replies: Receiver<Completion>,
+    available: bool,
+}
+
+impl ValidationService {
+    /// Initialize expensive runtime resources lazily inside the supplied worker
+    /// callback, not before calling this constructor from the owner.
+    pub fn spawn(
+        mut validate: impl FnMut(Mode, &str) -> Outcome + Send + 'static,
+    ) -> Result<Self, String> {
+        let (requests, jobs) = mpsc::sync_channel::<Job>(1);
+        let (results, replies) = mpsc::sync_channel::<Completion>(1);
+        thread::Builder::new()
+            .name("forge-validation".into())
+            .spawn(move || {
+                while let Ok(job) = jobs.recv() {
+                    let outcome = validate(job.key.mode, &job.source).bounded(job.key.mode);
+                    if results.send(Completion { key: job.key, outcome }).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            entries: HashMap::new(),
+            in_flight: None,
+            requests,
+            replies,
+            available: true,
+        })
+    }
+
+    /// Observe human edits and Assistant edits through the same workspace.
+    /// No source is sent to the worker before the debounce expires.
+    pub fn synchronize(&mut self, workspace: &Workspace, now: Instant) {
+        let models = workspace.models();
+        self.entries.retain(|id, _| models.iter().any(|m| m.id == *id));
+        for model in models {
+            if self.entries.get(&model.id).is_some_and(|e| e.revision == model.revision) {
+                continue;
+            }
+            let empty = workspace.model(model.id).is_none_or(|m| m.source.is_empty());
+            self.entries.insert(model.id, Entry {
+                revision: model.revision,
+                empty,
+                pending: (!empty && self.available).then_some(Pending {
+                    mode: Mode::Syntax,
+                    due: now + DEBOUNCE,
+                }),
+                outcome: None,
+            });
+        }
+    }
+
+    /// Request isolated model/IR validation for a specific current revision.
+    /// This does not save, change, run in CAD, or grant access to the model.
+    /// The caller must enforce any Assistant session scope before requesting.
+    pub fn request_model(
+        &mut self, workspace: &Workspace, model: ModelId, revision: u64, now: Instant,
+    ) -> Result<(), String> {
+        self.synchronize(workspace, now);
+        let entry = self.entries.get_mut(&model).ok_or("Unknown model")?;
+        if entry.revision != revision { return Err("Stale model revision".into()); }
+        if entry.empty { return Err("Empty model source".into()); }
+        if !self.available { return Err("Validation worker unavailable".into()); }
+        if self.in_flight == Some(Key { model, revision, mode: Mode::Model }) {
+            return Ok(());
+        }
+        entry.pending = Some(Pending { mode: Mode::Model, due: now });
+        Ok(())
+    }
+
+    /// Poll completion and dispatch at most one due request. Never block on
+    /// the worker. Always reconcile revisions before accepting its response.
+    pub fn poll(&mut self, workspace: &Workspace, now: Instant) {
+        self.synchronize(workspace, now);
+        match self.replies.try_recv() {
+            Ok(reply) => self.complete(reply),
+            Err(TryRecvError::Disconnected) => self.disconnect(),
+            Err(TryRecvError::Empty) => {}
+        }
+        if !self.available || self.in_flight.is_some() { return; }
+        let active = workspace.active_model().summary.id;
+        let next = self.entries.iter()
+            .filter_map(|(id, entry)| entry.pending
+                .filter(|p| p.due <= now)
+                .map(|p| (*id, entry.revision, p)))
+            .min_by_key(|(id, _, p)| (
+                p.mode != Mode::Model, *id != active, p.due, id.0,
+            ));
+        let Some((model, revision, pending)) = next else { return; };
+        let Some(snapshot) = workspace.model(model) else { return; };
+        if snapshot.summary.revision != revision { return; }
+        let key = Key { model, revision, mode: pending.mode };
+        match self.requests.try_send(Job { key, source: snapshot.source }) {
+            Ok(()) => {
+                self.in_flight = Some(key);
+                self.entries.get_mut(&model).expect("known model").pending = None;
+            }
+            Err(TrySendError::Full(_)) => {}
+            Err(TrySendError::Disconnected(_)) => self.disconnect(),
+        }
+    }
+
+    /// Query only a particular revision; never return stale diagnostics.
+    pub fn state(&self, model: ModelId, revision: u64) -> Option<State<'_>> {
+        let entry = self.entries.get(&model).filter(|e| e.revision == revision)?;
+        Some(if entry.empty {
+            State::Empty
+        } else if let Some(key) = self.in_flight.filter(|k| k.model == model && k.revision == revision) {
+            State::Checking(key.mode)
+        } else if let Some(pending) = entry.pending {
+            State::Pending(pending.mode)
+        } else if let Some(outcome) = &entry.outcome {
+            State::Finished(outcome)
+        } else {
+            State::Unavailable
+        })
+    }
+
+    fn complete(&mut self, reply: Completion) {
+        if self.in_flight != Some(reply.key) { return; }
+        self.in_flight = None;
+        if let Some(entry) = self.entries.get_mut(&reply.key.model)
+            .filter(|e| e.revision == reply.key.revision) {
+            entry.outcome = Some(reply.outcome);
+        }
+    }
+
+    fn disconnect(&mut self) {
+        self.available = false;
+        self.in_flight = None;
+        for entry in self.entries.values_mut() {
+            entry.pending = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::forge_model::Origin;
+
+    // Deterministic owner-side tests: manually drive the worker channels.
+    fn harness() -> (ValidationService, Receiver<Job>, SyncSender<Completion>) {
+        let (requests, jobs) = mpsc::sync_channel(1);
+        let (results, replies) = mpsc::sync_channel(1);
+        (ValidationService {
+            entries: HashMap::new(), in_flight: None, requests, replies, available: true,
+        }, jobs, results)
+    }
+
+    #[test]
+    fn edits_coalesce_and_stale_results_never_replace_current_revision() {
+        let (mut service, jobs, results) = harness();
+        let mut workspace = Workspace::default();
+        let now = Instant::now();
+        let model = workspace.active_model().summary.id;
+        workspace.set_source("first", workspace.revision(), true).unwrap();
+        let first = workspace.active_model().summary.revision;
+        service.poll(&workspace, now);
+        assert_eq!(service.state(model, first), Some(State::Pending(Mode::Syntax)));
+        assert!(jobs.try_recv().is_err());
+        workspace.set_source("second", workspace.revision(), true).unwrap();
+        let second = workspace.active_model().summary.revision;
+        service.poll(&workspace, now + Duration::from_millis(100));
+        assert_eq!(service.state(model, first), None);
+        service.poll(&workspace, now + DEBOUNCE);
+        assert!(jobs.try_recv().is_err());
+        service.poll(&workspace, now + DEBOUNCE + Duration::from_millis(100));
+        let job = jobs.try_recv().unwrap();
+        assert_eq!(job.source, "second");
+        assert_eq!(job.key.revision, second);
+        assert_eq!(service.state(model, second), Some(State::Checking(Mode::Syntax)));
+
+        workspace.set_source("third", workspace.revision(), true).unwrap();
+        let third = workspace.active_model().summary.revision;
+        results.send(Completion { key: job.key, outcome: Outcome::SyntaxValid }).unwrap();
+        service.poll(&workspace, now + Duration::from_millis(500));
+        assert_eq!(service.state(model, second), None);
+        assert_eq!(service.state(model, third), Some(State::Pending(Mode::Syntax)));
+        service.poll(&workspace, now + Duration::from_millis(800));
+        let job = jobs.try_recv().unwrap();
+        assert_eq!(job.source, "third");
+        results.send(Completion { key: job.key, outcome: Outcome::SyntaxValid }).unwrap();
+        service.poll(&workspace, now + Duration::from_millis(801));
+        assert_eq!(service.state(model, third), Some(State::Finished(&Outcome::SyntaxValid)));
+    }
+
+    #[test]
+    fn assistant_model_is_validated_without_selection_and_full_requests_coalesce() {
+        let (mut service, jobs, results) = harness();
+        let mut workspace = Workspace::default();
+        let active = workspace.active_model().summary.id;
+        let model = workspace.create_model("Plate", "source", Origin::Assistant).unwrap();
+        let revision = workspace.model(model).unwrap().summary.revision;
+        let now = Instant::now();
+        assert!(service.request_model(&workspace, model, revision + 1, now).is_err());
+        service.request_model(&workspace, model, revision, now).unwrap();
+        service.request_model(&workspace, model, revision, now).unwrap();
+        service.poll(&workspace, now);
+        let job = jobs.try_recv().unwrap();
+        assert_eq!(job.key, Key { model, revision, mode: Mode::Model });
+        service.request_model(&workspace, model, revision, now).unwrap();
+        results.send(Completion { key: job.key, outcome: Outcome::ModelValid }).unwrap();
+        service.poll(&workspace, now);
+        assert_eq!(service.state(model, revision), Some(State::Finished(&Outcome::ModelValid)));
+        assert_eq!(workspace.active_model().summary.id, active);
+        assert!(!workspace.model(model).unwrap().can_run());
+        assert!(jobs.try_recv().is_err());
+    }
+
+    #[test]
+    fn close_removes_pending_and_disconnected_worker_never_claims_validation() {
+        let (mut service, jobs, results) = harness();
+        let mut workspace = Workspace::default();
+        let original = workspace.active_model().summary.id;
+        workspace.new_tab().unwrap();
+        workspace.set_source("test", workspace.revision(), true).unwrap();
+        let model = workspace.active_model();
+        let now = Instant::now();
+        service.poll(&workspace, now);
+        workspace.close(original.0).unwrap();
+        drop(jobs);
+        drop(results);
+        service.poll(&workspace, now + DEBOUNCE);
+        assert_eq!(service.state(original, 0), None);
+        assert_eq!(service.state(model.summary.id, model.summary.revision), Some(State::Unavailable));
+        assert!(service.request_model(&workspace, model.summary.id, model.summary.revision, now).is_err());
+    }
+
+    #[test]
+    fn outcome_bounds_and_stage_distinction() {
+        assert!(matches!(Outcome::ModelValid.bounded(Mode::Syntax), Outcome::Unavailable(_)));
+        assert!(matches!(Outcome::SyntaxValid.bounded(Mode::Model), Outcome::Unavailable(_)));
+        let row = Diagnostic { code: "X".repeat(200), message: "é".repeat(3000), line: Some(0), column: Some(1) };
+        let Outcome::SyntaxInvalid(rows) = Outcome::SyntaxInvalid(vec![row; 40]).bounded(Mode::Model) else {
+            panic!("expected syntax diagnostics");
+        };
+        assert_eq!(rows.len(), 32);
+        assert_eq!(rows[0].code.len(), 128);
+        assert_eq!(rows[0].message.chars().count(), 2048);
+        assert_eq!(rows[0].line, None);
+        assert_eq!(rows[0].column, Some(1));
+    }
+}
