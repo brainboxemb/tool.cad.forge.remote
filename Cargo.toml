@@ -10,6 +10,8 @@ default = ["desktop", "native-runtime"]
 desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
 native-runtime = ["dep:forge-runtime"]
 
+incoming-mcp = ["desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom"]
+
 [[bin]]
 name = "forge-cad-remote"
 path = "src/main.rs"
@@ -28,6 +30,15 @@ tempfile = "3"
 base64 = { version = "0.22", optional = true }
 png = { version = "0.18", optional = true }
 forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"], optional = true }
+
+# Opt-in incoming read-only server; never part of the current native preview.
+rmcp = { version = "=3.12.1", optional = true, default-features = false, features = ["server", "transport-streamable-http-server"] }
+axum = { version = "=0.8.9", optional = true, default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "=1.54.1", optional = true, features = ["rt", "net", "time", "sync", "macros"] }
+hyper = { version = "=1.13.0", optional = true, features = ["server", "http1"] }
+hyper-util = { version = "=0.1.21", optional = true, features = ["tokio"] }
+tower = { version = "=0.5.3", optional = true, features = ["util"] }
+getrandom = { version = "=0.4.3", optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"

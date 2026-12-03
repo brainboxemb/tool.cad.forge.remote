@@ -1,0 +1,179 @@
+//! Opt-in local read-only MCP. The network thread has no workspace or CAD access.
+use axum::{Router, body::{Body,to_bytes}, extract::{ConnectInfo,State,Request},
+    http::{StatusCode,header}, middleware::{self,Next}, response::{IntoResponse,Response}};
+use eframe::egui;
+use forge_cad_remote::{mcp_bridge::{ReadClient,PendingRead},mcp_http_policy as policy};
+use hyper::{server::conn::http1,service::service_fn};
+use hyper_util::rt::{TokioIo,TokioTimer};
+use rmcp::{ErrorData,ServerHandler,RoleServer,
+    model::{CallToolRequestParams,CallToolResponse,CallToolResult,ContentBlock,
+        ListToolsResult,PaginatedRequestParams,ProtocolVersion,ServerCapabilities,ServerConfig,Tool},
+    service::RequestContext,
+    transport::streamable_http_server::{StreamableHttpServerConfig,StreamableHttpService,
+        session::local::LocalSessionManager}};
+use serde_json::{Value,json};
+use std::{borrow::Cow,net::{Ipv4Addr,SocketAddr,TcpListener},sync::{Arc,mpsc},thread,time::Duration};
+use tokio::{sync::{oneshot,Semaphore},task::JoinSet};
+use tower::ServiceExt;
+
+const WAIT:Duration=Duration::from_secs(4);
+const CONNECTION_LIMIT:usize=4;
+const CONNECTION_TIMEOUT:Duration=Duration::from_secs(10);
+
+pub struct Server {
+    endpoint:Arc<policy::LocalEndpoint>,
+    address:SocketAddr,
+    stop:Option<oneshot::Sender<()>>,
+    worker:Option<thread::JoinHandle<()>>,
+}
+
+impl Server {
+    pub fn start(client:ReadClient,catalogue:Value,ctx:egui::Context)->Result<Self,String>{
+        let tools:ListToolsResult=serde_json::from_value(catalogue).map_err(|_|"Invalid tool catalogue")?;
+        let listener=TcpListener::bind((Ipv4Addr::LOCALHOST,0)).map_err(|_|"Could not bind local MCP")?;
+        listener.set_nonblocking(true).map_err(|_|"Could not configure local MCP")?;
+        let address=listener.local_addr().map_err(|_|"Could not resolve MCP address")?;
+        let mut random=[0;32];
+        getrandom::fill(&mut random).map_err(|_|"Could not generate MCP credential")?;
+        let endpoint=Arc::new(policy::LocalEndpoint::new(address,random).map_err(|_|"Invalid local endpoint")?);
+        let handler=Handler{client,tools:tools.tools.into(),ctx};
+        let (stop,shutdown)=oneshot::channel();
+        let (ready,started)=mpsc::sync_channel(1);
+        let gate=endpoint.clone();
+        let worker=thread::Builder::new().name("incoming-mcp".into()).spawn(move||{
+            let Ok(runtime)=tokio::runtime::Builder::new_current_thread().enable_all().build() else{return};
+            runtime.block_on(async move{
+                let Ok(listener)=tokio::net::TcpListener::from_std(listener) else{return};
+                let router=router(handler,gate);
+                if ready.send(()).is_err(){return;}
+                serve(listener,router,shutdown).await;
+            });
+        }).map_err(|_|"Could not start MCP worker")?;
+        let mut server=Self{endpoint,address,stop:Some(stop),worker:Some(worker)};
+        if started.recv_timeout(Duration::from_secs(3)).is_err(){
+            server.shutdown();
+            return Err("MCP listener failed to start".into());
+        }
+        Ok(server)
+    }
+
+    pub fn running(&self)->bool{self.worker.as_ref().is_some_and(|w|!w.is_finished())}
+    pub fn url(&self)->String{format!("http://{}/mcp",self.address)}
+
+    /// Deliberate UI clipboard action only. Never include in logs or control state.
+    pub fn connection_details(&self)->String{
+        json!({"url":self.url(),"headers":{"Authorization":format!("Bearer {}",self.endpoint.bearer_token())}}).to_string()
+    }
+
+    pub fn shutdown(&mut self){
+        if let Some(stop)=self.stop.take(){let _=stop.send(());}
+        if let Some(worker)=self.worker.take(){let _=worker.join();}
+    }
+}
+impl Drop for Server{fn drop(&mut self){self.shutdown();}}
+
+#[derive(Clone)]
+struct Handler{
+    client:ReadClient,
+    tools:Arc<[Tool]>,
+    ctx:egui::Context,
+}
+
+impl ServerHandler for Handler{
+    fn get_info(&self)->ServerConfig{
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+    }
+    fn supported_protocol_versions(&self)->Cow<'static,[ProtocolVersion]>{
+        Cow::Borrowed(&[ProtocolVersion::V_2026_07_28,ProtocolVersion::V_2025_11_25])
+    }
+    fn get_tool(&self,name:&str)->Option<Tool>{
+        self.tools.iter().find(|t|t.name==name).cloned()
+    }
+    async fn list_tools(&self,_:Option<PaginatedRequestParams>,_:RequestContext<RoleServer>)->Result<ListToolsResult,ErrorData>{
+        let pending=self.client.catalogue(WAIT).map_err(|_|unavailable())?;
+        let value=self.receive(pending).await?;
+        serde_json::from_value(value).map_err(|_|unavailable())
+    }
+    async fn call_tool(&self,request:CallToolRequestParams,_:RequestContext<RoleServer>)->Result<CallToolResponse,ErrorData>{
+        let arguments=Value::Object(request.arguments.unwrap_or_default());
+        let pending=self.client.call(&request.name,arguments,WAIT).map_err(|_|unavailable())?;
+        let value=self.receive(pending).await?;
+        Ok(CallToolResult::success(vec![ContentBlock::text(value.to_string())]).into())
+    }
+}
+impl Handler{
+    async fn receive(&self,pending:PendingRead)->Result<Value,ErrorData>{
+        self.ctx.request_repaint();
+        loop{
+            if let Some(result)=pending.try_wait(){return result.map_err(|_|unavailable());}
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+fn unavailable()->ErrorData{ErrorData::invalid_params("Read unavailable or not granted",None)}
+
+fn router(handler:Handler,endpoint:Arc<policy::LocalEndpoint>)->Router{
+    let service:StreamableHttpService<Handler,LocalSessionManager>=StreamableHttpService::new(
+        move||Ok(handler.clone()),Default::default(),StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false).with_json_response(true).with_sse_keep_alive(None));
+    Router::new().route_service("/mcp",service).layer(middleware::from_fn_with_state(endpoint,admit))
+}
+
+async fn serve(listener:tokio::net::TcpListener,router:Router,mut shutdown:oneshot::Receiver<()>){
+    let capacity=Arc::new(Semaphore::new(CONNECTION_LIMIT));
+    let mut connections=JoinSet::new();
+    loop{
+        tokio::select!{
+            biased;
+            _=&mut shutdown=>break,
+            _=connections.join_next(),if !connections.is_empty()=>{},
+            accepted=listener.accept()=>{
+                let Ok((stream,peer))=accepted else{break};
+                let Ok(permit)=capacity.clone().try_acquire_owned() else{continue};
+                let router=router.clone();
+                connections.spawn(async move{
+                    let _permit=permit;
+                    let service=service_fn(move|request:hyper::Request<hyper::body::Incoming>|{
+                        let mut request=request.map(Body::new);
+                        request.extensions_mut().insert(ConnectInfo(peer));
+                        router.clone().oneshot(request)
+                    });
+                    let mut builder=http1::Builder::new();
+                    builder.keep_alive(false).max_headers(policy::MAX_HEADERS)
+                        .max_buf_size(8192).timer(TokioTimer::new())
+                        .header_read_timeout(Duration::from_secs(3));
+                    let _=tokio::time::timeout(CONNECTION_TIMEOUT,
+                        builder.serve_connection(TokioIo::new(stream),service)).await;
+                });
+            }
+        }
+    }
+    connections.abort_all();
+    while connections.join_next().await.is_some(){}
+}
+
+async fn admit(State(endpoint):State<Arc<policy::LocalEndpoint>>,req:Request,next:Next)->Response{
+    let Some(ConnectInfo(peer))=req.extensions().get::<ConnectInfo<SocketAddr>>() else{
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    let headers:Vec<_>=req.headers().iter().map(|(k,v)|(k.as_str(),v.as_bytes())).collect();
+    let mut budget=match endpoint.admit(*peer,req.method().as_str(),
+        req.uri().path_and_query().map(|p|p.as_str()).unwrap_or(""),&headers){
+        Ok(budget)=>budget,
+        Err(policy::Denial::Unauthorized)=>return (StatusCode::UNAUTHORIZED,[(header::WWW_AUTHENTICATE,"Bearer")]).into_response(),
+        Err(policy::Denial::Body)=>return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        Err(policy::Denial::Peer|policy::Denial::Host|policy::Denial::Origin)=>return StatusCode::FORBIDDEN.into_response(),
+        Err(_)=>return StatusCode::BAD_REQUEST.into_response(),
+    };
+    let (parts,body)=req.into_parts();
+    let bytes=match tokio::time::timeout(Duration::from_secs(3),to_bytes(body,policy::MAX_BODY)).await{
+        Ok(Ok(bytes))=>bytes,
+        Ok(Err(_))=>return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        Err(_)=>return StatusCode::REQUEST_TIMEOUT.into_response(),
+    };
+    if budget.consume(bytes.len()).is_err()||budget.finish().is_err(){return StatusCode::BAD_REQUEST.into_response();}
+    match tokio::time::timeout(Duration::from_secs(5),next.run(Request::from_parts(parts,Body::from(bytes)))).await{
+        Ok(response)=>response,
+        Err(_)=>StatusCode::GATEWAY_TIMEOUT.into_response(),
+    }
+}

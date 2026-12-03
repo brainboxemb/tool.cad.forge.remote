@@ -40,6 +40,12 @@ class PlanTests(unittest.TestCase):
         for profile in ("fast", "ui", "runtime", "preview", "qualify"):
             self.assertNotIn("mcp-sdk-probe", self.actions(profile))
 
+    def test_incoming_mcp_is_opt_in(self):
+        self.assertEqual(self.actions("mcp-dependency-refresh"), ["validate", "prepare-runtime", "mcp-dependency-refresh"])
+        self.assertEqual(self.actions("mcp-ui"), ["validate", "prepare-runtime", "dependencies", "unit", "stub", "mcp-ui-build", "mcp-ui-test"])
+        for profile in ("fast", "ui", "runtime", "preview", "qualify"):
+            self.assertNotIn("mcp-ui-build", self.actions(profile))
+
     def test_dag_errors(self):
         with self.assertRaises(ValueError):
             resolve({"a": {"needs": ["a"]}}, ["a"])

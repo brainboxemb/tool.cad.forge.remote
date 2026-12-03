@@ -4,6 +4,10 @@ mod capture;
 mod build_identity;
 mod theme;
 mod parameter_ui;
+#[cfg(feature="incoming-mcp")]
+mod incoming_mcp;
+#[cfg(feature="incoming-mcp")]
+mod incoming_mcp_ui;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REVISION: &str = match option_env!("FORGE_REMOTE_BUILD_REVISION") { Some(value) => value, None => "local build" };
@@ -42,6 +46,8 @@ struct Editor {
     workspace: Option<PathBuf>,
     capture: capture::Capture,
     rendered_frames: u64,
+    #[cfg(feature="incoming-mcp")]
+    incoming: incoming_mcp_ui::Incoming,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,6 +79,8 @@ impl Default for Editor {
             workspace: None,
             capture: capture::Capture::default(),
             rendered_frames: 0,
+            #[cfg(feature="incoming-mcp")]
+            incoming: incoming_mcp_ui::Incoming::default(),
         }
     }
 }
@@ -110,12 +118,10 @@ impl Editor {
             return Err(format!("Command disabled: {}", command.id()));
         }
         match command {
-            Command::Info => Ok(json!({"name":"Forge CAD Remote","version":VERSION,"revision":REVISION,"control_version":1,"native_runtime":cfg!(feature="native-runtime"),"instance":std::process::id(),"build_identity":build_identity::metadata()})),
+            Command::Info | Command::Source | Command::Tabs | Command::Connection => self.read_command(command),
             Command::Commands => Ok(json!(Command::ALL.map(|c| json!({
                 "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":self.remote_enabled(c),"input_schema":c.schema()
             })))),
-            Command::Source => Ok(self.document.snapshot()),
-            Command::Tabs => Ok(self.document.tab_list()),
             Command::New | Command::SelectTab | Command::CloseTab => {
                 match command {
                     Command::New => self.document.new_tab()?,
@@ -166,7 +172,6 @@ impl Editor {
                 self.start(work, ctx);
                 Ok(json!({"state":"connecting"}))
             }
-            Command::Connection => Ok(self.execution.connection_status()),
             Command::Build => {
                 let work = self.execution.begin_build(self.document.source())?;
                 self.output = "Running…".into();
@@ -191,7 +196,7 @@ impl Editor {
                 self.clear_parameters();
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
+            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"parameters":self.parameters,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),
                 "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
@@ -313,6 +318,33 @@ impl Editor {
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
+    fn incoming_status(&self)->Value{
+        #[cfg(feature="incoming-mcp")]
+        { return self.incoming.status(); }
+        #[cfg(not(feature="incoming-mcp"))]
+        { Value::Null }
+    }
+
+    fn read_command(&self,command:Command)->Result<Value,String>{
+        match command{
+            Command::Info=>Ok(json!({"name":"Forge CAD Remote","version":VERSION,"revision":REVISION,
+                "control_version":1,"native_runtime":cfg!(feature="native-runtime"),
+                "instance":std::process::id(),"build_identity":build_identity::metadata()})),
+            Command::Source=>Ok(self.document.snapshot()),
+            Command::Tabs=>Ok(self.document.tab_list()),
+            Command::Connection=>Ok(self.execution.connection_status()),
+            _=>Err("Not a read command".into()),
+        }
+    }
+
+    #[cfg(feature="incoming-mcp")]
+    fn poll_incoming(&mut self){
+        // Move only the owner out temporarily to reuse the immutable read dispatcher.
+        let mut incoming=std::mem::take(&mut self.incoming);
+        incoming.poll(&self.document,|command,_|self.read_command(command));
+        self.incoming=incoming;
+    }
+
     fn poll_control(&mut self, ctx: &egui::Context) {
         // Queue is bounded; avoid starving the actual frame.
         for _ in 0..8 {
@@ -410,6 +442,8 @@ impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
         if ctx.input(|i| i.viewport().close_requested()) {
+            #[cfg(feature="incoming-mcp")]
+            self.incoming.stop();
             if self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy()) {
                 return;
             }
@@ -418,6 +452,8 @@ impl eframe::App for Editor {
         }
         self.capture.poll();
         self.poll_control(ctx);
+        #[cfg(feature="incoming-mcp")]
+        self.poll_incoming();
         // WGPU readback completes asynchronously; keep presenting while a real capture is pending.
         if self.capture.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -453,6 +489,8 @@ impl eframe::App for Editor {
                 });
             });
         if close_about { self.about_open = false; }
+        #[cfg(feature="incoming-mcp")]
+        self.incoming.show(&ctx,&self.document,&mut self.ui_controls);
         let busy = self.execution.busy();
         if !busy && !self.close_prompt && !self.close_approved {
             for (key, modifiers, command) in [
@@ -497,10 +535,14 @@ impl eframe::App for Editor {
                         ui.close();
                     }
                 });
-                ui.menu_button("Tools", |ui| {
+                let tools=ui.menu_button("Tools", |ui| {
                     self.command_button(ui, Command::Connect, &ctx);
                     self.command_button(ui, Command::Build, &ctx);
-                });
+                    #[cfg(feature="incoming-mcp")]
+                    self.incoming.menu(ui,&mut self.ui_controls);
+                }).response;
+                self.ui_controls.push(json!({"command":"ui.tools_menu","enabled":tools.enabled(),
+                    "rect":{"x":tools.rect.min.x,"y":tools.rect.min.y,"width":tools.rect.width(),"height":tools.rect.height()}}));
                 let help = ui.menu_button("Help", |ui| {
                     ui.strong("Forge CAD Remote");
                     let about = ui.button("About…");
