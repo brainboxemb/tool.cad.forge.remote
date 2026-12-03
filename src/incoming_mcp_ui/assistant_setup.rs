@@ -102,6 +102,9 @@ impl Setup {
         let mut remove=None;
         egui::Window::new("Assistant").open(&mut open).resizable(true)
             .default_width(560.0).default_height(530.0).vscroll(true).show(ctx,|ui|{
+            let button=ui.button("Close");
+            super::record(controls,"ui.assistant_close",&button);
+            close=button.clicked();
             #[cfg(any(target_os="linux",windows))]
             {
                 let selected=if self.form.is_none(){self.selected_launch()}else{None};
@@ -156,9 +159,7 @@ impl Setup {
             }
             #[cfg(any(target_os="linux",windows))]
             self.chat.show(ui,controls);
-            let button=ui.button("Close");
-            super::record(controls,"ui.assistant_close",&button);
-            close=button.clicked();
+
         });
         self.open=open&&!close;
         if !self.open{self.close_requested();return;}
