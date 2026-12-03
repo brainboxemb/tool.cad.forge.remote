@@ -31,7 +31,8 @@ owns the document tabs, source, diagnostics and local file/Run actions.
 
 Do not claim native windows from the current egui::Window implementation.
 Slice 1 intentionally retains current startup defaults until the coordinated
-GUI-test migration in slice 2. This work is stacked on validation #145;
-do not merge it before #145 has passed and merged. Preserve all validation,
+GUI-test migration in slice 2. This work is stacked on validation #145 but targets dev to activate the
+existing CI triggers. Do not merge before #145 has passed and merged.
+Reconcile and repeat qualification after the parent merge. Preserve all validation,
 native CAD, Assistant and authorization gates. Existing native preview
 remains independent. No CAD execution permission introduced.
