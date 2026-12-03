@@ -94,8 +94,14 @@ class Build:
         env=dict(os.environ,FORGE_TEST_PYTHON=sys.executable)
         self._cargo("mcp-windows-acp", "test", "--no-default-features", "--features", "incoming-mcp", "--lib", "windows_tests", "--", "--ignored", "--test-threads=1", "--nocapture", env=env)
 
+    def assistant_native_window_test(self):
+        self._command("assistant-native-window", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
+                      sys.executable, "tests/assistant_native_window.py", self._executable("forge-cad-remote"),
+                      env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
+
     def mcp_ui_test(self):
         self._gui("ui-regression", self._executable("forge-cad-remote"))
+        self.assistant_native_window_test()
         self._command("incoming-mcp-ui", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
                       sys.executable, "tests/incoming_mcp_ui.py", self._executable("forge-cad-remote"),
                       env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
@@ -191,6 +197,7 @@ class Build:
             raise ValueError("Linux Assistant preview requires Linux")
         proof=self.output / "incoming-mcp-ui.json"
         proof.unlink(missing_ok=True)
+        self.assistant_native_window_test()
         self._command("assistant-preview-ui","xvfb-run","-a","-s","-screen 0 1280x900x24",
                       sys.executable,"tests/incoming_mcp_ui.py",self._executable("forge-cad-remote"),
                       env=dict(os.environ,WINIT_UNIX_BACKEND="x11"))

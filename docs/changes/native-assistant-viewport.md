@@ -2,7 +2,7 @@
 
 Follow document-workbench #146. The primary OS window owns the document.
 Introduce a separate native Assistant viewport as an explicit user choice
-(Tools > Assistant in separate window, or --assistant-window at startup).
+(Separate in the Assistant header, or --assistant-window at startup).
 It is a presentation mode of the same Setup/Chat and model owner, not a
 second application, process, runtime, session or model store.
 
