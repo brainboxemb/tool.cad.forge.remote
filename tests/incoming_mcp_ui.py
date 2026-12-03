@@ -82,12 +82,15 @@ def main():
             except (subprocess.SubprocessError,ValueError):
                 pass
             return {}
-        def enable(share=False):
+        def enable(share=False,proposal=False):
             dialog()
             if share:
                 click("ui.mcp_share")
+            if proposal:
+                assert share
+                click("ui.mcp_proposal")
             click("ui.mcp_enable")
-            wait(status,lambda v:v["enabled"] and v["sharing_source"]==share)
+            wait(status,lambda v:v["enabled"] and v["sharing_source"]==share and v["proposal_mode"]==proposal)
             # Clear stale clipboard before deliberately copying the fresh credential.
             subprocess.run(["xclip","-selection","clipboard","-i"],input="pending",
                 text=True,check=True)
@@ -218,6 +221,60 @@ def main():
         assert not status()["enabled"] and closed(fourth)
         assert rpc("editor.tabs")["active"]==private
         case("cancel-close-keeps-access-revoked")
+        # Explicit proposal mode; only local pointer review can apply or reject.
+        def proposal_args(text):
+            return {"tab_id":rpc("editor.tabs")["active"],"revision":rpc("editor.get_source")["revision"],"source":text}
+        def denied_tool(endpoint,name,args):
+            result=modern(endpoint,"tools/call",{"name":name,"arguments":args},name)
+            assert "error" in result or result.get("result",{}).get("isError") is True
+        original=rpc("editor.get_source")
+        peer=enable(True,True)
+        assert tools(peer)=={"app_info","connection_status","editor_tabs","editor_read","editor_propose"}
+        denied_tool(peer,"editor_propose",{**proposal_args("candidate"),"replace_dirty":True})
+        denied_tool(peer,"editor_propose",{**proposal_args("candidate"),"revision":original["revision"]+1})
+        accepted=call(peer,"editor_propose",proposal_args("# first candidate"))
+        assert accepted["state"]=="pending_local_review"
+        wait(status,lambda v:v["proposal_pending"])
+        assert rpc("editor.get_source")==original
+        denied_tool(peer,"editor_approve",{"proposal_id":accepted["proposal_id"]})
+        denied_tool(peer,"editor_propose",proposal_args("# second candidate"))
+        assert not rpc("ui.state")["ai_origin"]
+        case("proposal-staged-without-mutation")
+        click("ui.mcp_reject")
+        wait(status,lambda v:not v["enabled"]);wait(lambda:closed(peer),bool)
+        assert rpc("editor.get_source")==original
+        case("proposal-local-reject")
+        peer=enable(True,True)
+        candidate="# AI source café\nfrom forge import Box\nmodel = Box(20,10,5)\n"
+        accepted=call(peer,"editor_propose",proposal_args(candidate))
+        wait(status,lambda v:v["proposal_pending"])
+        assert rpc("editor.get_source")==original
+        ticket=rpc("ui.screenshot")
+        image=wait(lambda:rpc("ui.screenshot_status",{"capture_id":ticket["capture_id"]}),
+                   lambda v:v["state"]!="running",25)
+        assert image["state"]=="success"
+        Path("native-incoming-proposal.png").write_bytes(base64.b64decode(image["image"]["base64"],validate=True))
+        click("ui.mcp_apply")
+        wait(status,lambda v:not v["enabled"]);wait(lambda:closed(peer),bool)
+        updated=rpc("editor.get_source")
+        assert updated["source"]==candidate and updated["revision"]>original["revision"]
+        assert rpc("ui.state")["ai_origin"]
+        rpc("editor.set_source",{"source":candidate+"# local edit","expected_revision":updated["revision"],"replace_dirty":True})
+        assert rpc("ui.state")["ai_origin"]
+        case("proposal-local-apply-origin-guard")
+        rpc("editor.select_tab",{"id":binding["tab_id"]})
+        assert not rpc("ui.state")["ai_origin"]
+        assert rpc("editor.get_source")["source"]==source+"# changed"
+        case("proposal-other-tab-preserved")
+        peer=enable(True,True)
+        original=rpc("editor.get_source")
+        call(peer,"editor_propose",proposal_args("# stale candidate"))
+        wait(status,lambda v:v["proposal_pending"])
+        rpc("editor.set_source",{"source":original["source"]+"# local edit","expected_revision":original["revision"],"replace_dirty":True})
+        wait(status,lambda v:not v["enabled"]);wait(lambda:closed(peer),bool)
+        assert not status()["proposal_pending"]
+        assert rpc("editor.get_source")["source"]==original["source"]+"# local edit"
+        case("proposal-stale-revocation")
         fifth=enable()
         request_close(focus())
         wait(lambda:rpc("ui.state"),lambda v:v["close_prompt"] and not v["incoming_mcp"]["dialog_open"])

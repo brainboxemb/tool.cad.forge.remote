@@ -196,7 +196,7 @@ impl Editor {
                 self.clear_parameters();
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
+            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"parameters":self.parameters,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),
                 "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
@@ -338,10 +338,12 @@ impl Editor {
     }
 
     #[cfg(feature="incoming-mcp")]
-    fn poll_incoming(&mut self){
+    fn poll_incoming(&mut self,ctx:&egui::Context){
+        let blocked=!self.enabled(Command::SetSource);
         let document=&self.document;
         let execution=&self.execution;
-        self.incoming.poll(document,|command,_|Self::read_command(document,execution,command));
+        self.incoming.poll(document,blocked,|command,_|Self::read_command(document,execution,command));
+        if self.incoming.proposal_mode(){ctx.request_repaint_after(std::time::Duration::from_millis(250));}
     }
 
     fn poll_control(&mut self, ctx: &egui::Context) {
@@ -453,7 +455,7 @@ impl eframe::App for Editor {
         self.capture.poll();
         self.poll_control(ctx);
         #[cfg(feature="incoming-mcp")]
-        self.poll_incoming();
+        self.poll_incoming(ctx);
         // WGPU readback completes asynchronously; keep presenting while a real capture is pending.
         if self.capture.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -491,7 +493,16 @@ impl eframe::App for Editor {
         if close_about { self.about_open = false; }
         #[cfg(feature="incoming-mcp")]
         if !self.close_prompt && !self.close_approved {
-            self.incoming.show(&ctx,&self.document,&mut self.ui_controls);
+            let blocked=!self.enabled(Command::SetSource);
+            if let Some(id)=self.incoming.show(&ctx,&self.document,blocked,&mut self.ui_controls){
+                let result=self.incoming.approve(id,&self.document,blocked)
+                    .and_then(|(command,args)|self.execute(command,args,&ctx,false));
+                if result.is_ok(){
+                    self.document.mark_ai_origin();
+                    self.output="AI-originated source applied without running. Run is blocked in this tab.".into();
+                }else if let Err(error)=&result{self.output=error.clone();}
+                self.incoming.applied(result.is_ok());
+            }
         }
         let busy = self.execution.busy();
         if !busy && !self.close_prompt && !self.close_approved {
@@ -725,6 +736,7 @@ impl eframe::App for Editor {
             ui.horizontal(|ui| {
                 ui.strong(label);
                 if self.document.dirty() { ui.label("Modified"); }
+                if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
                 ui.label(format!("{} bytes", self.document.source().len()));
             });
             ui.separator();
@@ -741,7 +753,10 @@ impl eframe::App for Editor {
             });
         });
         #[cfg(feature="incoming-mcp")]
-        self.incoming.reconcile(&self.document);
+        {
+            let blocked=!self.enabled(Command::SetSource);
+            self.incoming.reconcile(&self.document,blocked);
+        }
         self.show_close_prompt(&ctx);
     }
 }

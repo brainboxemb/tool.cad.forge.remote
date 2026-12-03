@@ -9,6 +9,7 @@ pub struct Document {
     saved: String,
     path: Option<PathBuf>,
     revision: u64,
+    ai_origin:bool,
 }
 
 impl Document {
@@ -16,8 +17,10 @@ impl Document {
     pub fn path(&self) -> Option<&Path> { self.path.as_deref() }
     pub fn revision(&self) -> u64 { self.revision }
     pub fn dirty(&self) -> bool { self.source != self.saved }
+    pub fn ai_origin(&self)->bool{self.ai_origin}
+    pub fn mark_ai_origin(&mut self){self.ai_origin=true;}
     pub fn can_build(&self) -> bool {
-        !self.source.trim().is_empty() && self.source.len() <= MAX_SOURCE
+        !self.ai_origin && !self.source.trim().is_empty() && self.source.len() <= MAX_SOURCE
     }
     pub fn snapshot(&self) -> Value {
         json!({"source":self.source,"revision":self.revision,"dirty":self.dirty()})

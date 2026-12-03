@@ -1,7 +1,8 @@
-//! Local user grant controls for the optional read-only MCP listener.
+//! Local user grant controls for the optional MCP listener. No remote approval.
 use crate::incoming_mcp::Server;
 use eframe::egui;
-use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::SourceBinding,workspace::Workspace};
+use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::SourceBinding,
+    mcp_proposal::{SourceContext,Review},workspace::Workspace};
 use serde_json::{Value,json};
 
 #[derive(Default)]
@@ -11,12 +12,15 @@ pub struct Incoming{
     shared:Option<SourceBinding>,
     open:bool,
     share_source:bool,
+    offer_proposal:bool,
+    proposal_mode:bool,
     message:Option<String>,
 }
 
 impl Incoming{
     pub fn status(&self)->Value{
-        json!({"enabled":self.server.is_some(),"sharing_source":self.shared.is_some(),"dialog_open":self.open})
+        json!({"enabled":self.server.is_some(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
+            "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending()})
     }
 
     pub fn menu(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>){
@@ -25,18 +29,35 @@ impl Incoming{
         if response.clicked(){self.open=true;ui.close();}
     }
 
-    pub fn show(&mut self,ctx:&egui::Context,workspace:&Workspace,controls:&mut Vec<Value>){
-        // A dismissed grant must not create another floating window/layer.
-        if !self.open { return; }
+    /// Returns an approval ID only from a deliberate local pointer action.
+    pub fn show(&mut self,ctx:&egui::Context,workspace:&Workspace,blocked:bool,
+        controls:&mut Vec<Value>)->Option<u64>{
+        self.reconcile(workspace,blocked);
+        if let Some(review)=self.owner.proposal_review(workspace,blocked){
+            self.open=true;
+            let id=review.id;
+            let action=review_window(ctx,review,controls);
+            match action{
+                1=>return Some(id),
+                2=>{
+                    let _=self.owner.reject_proposal(id,SourceContext::from_workspace(workspace,blocked));
+                    self.stop();self.message=Some("Proposal rejected; access revoked.".into());
+                }
+                _=>{}
+            }
+            return None;
+        }
+        if !self.open { return None; }
         let mut open=self.open;
         let mut action=0;
-        egui::Window::new("MCP Server (read only)").open(&mut open).resizable(false)
+        egui::Window::new("MCP Server (local)").open(&mut open).resizable(false)
             .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
-            ui.label("Local clients only. This server cannot edit or run models.");
+            ui.label("Local clients only. This server cannot run models.");
             if let Some(server)=&self.server{
                 ui.strong("Enabled");
                 ui.monospace(server.url());
-                ui.label(if self.shared.is_some(){"Sharing the exact active source revision"}else{"Metadata only"});
+                ui.label(if self.proposal_mode{"One source proposal; local review required"}
+                    else if self.shared.is_some(){"Sharing the exact active source revision"}else{"Metadata only"});
                 let copy=ui.button("Copy connection details");
                 record(controls,"ui.mcp_copy",&copy);
                 if copy.clicked(){ctx.copy_text(server.connection_details());}
@@ -47,8 +68,12 @@ impl Incoming{
                 ui.strong("Off");
                 let share=ui.checkbox(&mut self.share_source,"Also share the current source revision");
                 record(controls,"ui.mcp_share",&share);
+                if !self.share_source{self.offer_proposal=false;}
+                let proposal=ui.add_enabled(self.share_source && !blocked,
+                    egui::Checkbox::new(&mut self.offer_proposal,"Allow one source proposal for local review"));
+                record(controls,"ui.mcp_proposal",&proposal);
                 ui.label("A source edit or tab change automatically stops a source-sharing server.");
-                let start=ui.button("Enable local MCP");
+                let start=ui.add_enabled(!self.offer_proposal || !blocked,egui::Button::new("Enable local MCP"));
                 record(controls,"ui.mcp_enable",&start);
                 if start.clicked(){action=1;}
             }
@@ -59,11 +84,29 @@ impl Incoming{
         });
         self.open=open;
         match action{
-            1=>self.start(ctx,workspace),
+            1=>self.start(ctx,workspace,blocked),
             2=>{self.stop();self.message=Some("Access revoked.".into());},
             3=>self.open=false,
             _=>{}
         }
+        None
+    }
+
+    /// Local review action only. Consume and stop the grant before returning
+    /// the exact existing editor command to its owner for synchronous dispatch.
+    pub fn approve(&mut self,id:u64,workspace:&Workspace,blocked:bool)->Result<(Command,Value),String>{
+        let mut prepared=None;
+        let result=self.owner.approve_proposal(id,SourceContext::from_workspace(workspace,blocked),|command,args|{
+            prepared=Some((command,args));Ok(Value::Null)
+        });
+        self.stop();
+        result.map_err(|_|"Proposal no longer available".to_owned())?;
+        prepared.ok_or_else(||"Proposal was not prepared".into())
+    }
+
+    pub fn applied(&mut self,success:bool){
+        self.message=Some(if success{"Proposal applied without running; access revoked."}
+            else{"Proposal not applied; access revoked."}.into());
     }
 
     pub fn stop(&mut self){
@@ -71,51 +114,92 @@ impl Incoming{
         self.shared=None;
         self.server=None;
         self.share_source=false;
+        self.offer_proposal=false;
+        self.proposal_mode=false;
     }
 
-    /// A native close request revokes access and dismisses the grant dialog.
     pub fn close_requested(&mut self){
         self.stop();
         self.open=false;
     }
 
-    pub fn reconcile(&mut self,workspace:&Workspace){
+    pub fn reconcile(&mut self,workspace:&Workspace,blocked:bool){
         if self.server.is_none(){return;}
         let active=SourceBinding::from_workspace(workspace);
-        if self.shared.is_some_and(|binding|binding!=active){
+        let proposal_ok=!self.proposal_mode ||
+            self.owner.reconcile_proposals(SourceContext::from_workspace(workspace,blocked));
+        if !proposal_ok || !self.owner.enabled() || self.shared.is_some_and(|binding|binding!=active){
             self.stop();
-            self.message=Some("Source changed; access revoked.".into());
+            self.message=Some("Source or grant changed; access revoked.".into());
             return;
         }
         if !self.server.as_ref().is_some_and(Server::running){
             self.stop();
             self.message=Some("MCP listener stopped; access revoked.".into());
-            return;
         }
     }
 
-    pub fn poll(&mut self,workspace:&Workspace,mut read:impl FnMut(Command,Value)->Result<Value,String>){
-        self.reconcile(workspace);
+    pub fn poll(&mut self,workspace:&Workspace,blocked:bool,mut read:impl FnMut(Command,Value)->Result<Value,String>){
+        self.reconcile(workspace,blocked);
         if self.server.is_none(){return;}
-        let active=SourceBinding::from_workspace(workspace);
+        let current=SourceContext::from_workspace(workspace,blocked);
         for _ in 0..8{
-            if !self.owner.poll(active,&mut read){break;}
+            let polled=if self.proposal_mode{self.owner.poll_with_proposals(current,&mut read)}
+                else{self.owner.poll(current.binding(),&mut read)};
+            if !polled{break;}
         }
+        self.reconcile(workspace,blocked);
+        if self.owner.proposal_pending(){self.open=true;}
     }
 
-    fn start(&mut self,ctx:&egui::Context,workspace:&Workspace){
+    pub fn proposal_mode(&self)->bool{self.proposal_mode}
+
+    fn start(&mut self,ctx:&egui::Context,workspace:&Workspace,blocked:bool){
         if self.server.is_some(){return;}
         let binding=self.share_source.then(||SourceBinding::from_workspace(workspace));
+        let proposal=self.share_source && self.offer_proposal;
         let result=(||{
-            let client=self.owner.enable(binding).map_err(|_|"Could not grant MCP access")?;
+            let client=if proposal{self.owner.enable_proposals(SourceContext::from_workspace(workspace,blocked))}
+                else{self.owner.enable(binding)}.map_err(|_|"Could not grant MCP access")?;
             let catalogue=self.owner.catalogue().map_err(|_|"Could not prepare MCP catalogue")?;
             Server::start(client,catalogue,ctx.clone())
         })();
         match result{
-            Ok(server)=>{self.server=Some(server);self.shared=binding;self.message=None;}
+            Ok(server)=>{self.server=Some(server);self.shared=binding;self.proposal_mode=proposal;self.message=None;}
             Err(error)=>{let _=self.owner.disable();self.stop();self.message=Some(error);}
         }
     }
+}
+
+fn review_window(ctx:&egui::Context,review:Review<'_>,controls:&mut Vec<Value>)->u8{
+    let mut open=true;
+    let mut action=0;
+    egui::Window::new("Review MCP source proposal").open(&mut open).resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).default_width(620.0)
+        .show(ctx,|ui|{
+            ui.strong("Review before applying. This does not run or save code.");
+            ui.label("Accepted AI-originated source cannot be run in this tab until isolated execution is available.");
+            if review.dirty{ui.strong("Applying replaces unsaved source in the active tab.");}
+            let height=((ctx.content_rect().height()-270.0)/2.0).clamp(64.0,170.0);
+            for (id,label,source) in [("proposal-original","Current source",review.original),
+                ("proposal-replacement","Proposed replacement",review.replacement)]{
+                ui.label(label);
+                egui::ScrollArea::both().id_salt(id).max_height(height).max_width(600.0)
+                    .auto_shrink([false,true]).show(ui,|ui|{
+                        ui.label(egui::RichText::new(source).monospace());
+                    });
+            }
+            ui.separator();
+            ui.horizontal(|ui|{
+                let reject=ui.button("Reject and revoke");
+                record(controls,"ui.mcp_reject",&reject);
+                if reject.clicked(){action=2;}
+                let apply=ui.button("Apply without running");
+                record(controls,"ui.mcp_apply",&apply);
+                if apply.clicked(){action=1;}
+            });
+        });
+    if !open{2}else{action}
 }
 
 fn record(controls:&mut Vec<Value>,name:&str,response:&egui::Response){
