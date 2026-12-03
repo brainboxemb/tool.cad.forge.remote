@@ -22,3 +22,5 @@ MCP and docking gates. Candidate only until #133 is accepted and this
 branch reconciled on dev. No new execution grant, no syntax integration,
 no claim of manual Windows acceptance. Forge-owned skills and diagnostics
 remain separate work within #134.
+
+2026-12-03: first S77 consumer run 47200244464 passed 107 feature and seven desktop tests, but native consumer_bracket failed HOLE_ENTRY_NOT_FOUND. The consumer fixture was the S63 blob 413e075b79a9ed520aeeab92db4223bd1fdb8554. S77 upstream qualified example blob 34fb2d3ae1ee35d83c84c3e48b63fd455e0a0059 uses Down in the XZ contour and positive extrusion; the physical bbox, volume, hole positions, parameter edits and all independent assertions are unchanged. Transfer the exact upstream S77 example without weakening the native acceptance. Also carry #133's byte-preserving Windows checkout fix. Re-run combined gates.
