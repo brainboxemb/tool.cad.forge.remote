@@ -6,6 +6,8 @@ use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::Sourc
 use serde_json::{Value,json};
 
 mod assistant_setup;
+#[cfg(target_os="linux")]
+mod assistant_chat;
 
 #[derive(Default)]
 pub struct Incoming{
@@ -167,8 +169,10 @@ impl Incoming{
     pub fn close_requested(&mut self){
         self.stop();
         self.open=false;
-        self.assistant.open=false;
+        self.assistant.close_requested();
     }
+
+    pub fn assistant_busy(&self)->bool{self.assistant.busy()}
 
     pub fn reconcile(&mut self,workspace:&Workspace,blocked:bool){
         if self.server.is_none(){return;}

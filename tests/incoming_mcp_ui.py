@@ -27,7 +27,8 @@ def main():
     token = secrets.token_hex(32)
     fake = tempfile.TemporaryDirectory()
     adapter = Path(fake.name) / "codex-acp"
-    adapter.write_text("#!/bin/sh\nprintf launched > \"$0.launched\"\nexit 99\n", encoding="utf-8")
+    peer=Path(__file__).parent/"fixtures"/"acp_chat_peer.py"
+    adapter.write_text(f"#!{sys.executable}\n"+peer.read_text(encoding="utf-8"),encoding="utf-8")
     adapter.chmod(0o700)
     copilot=Path(fake.name)/"copilot"
     copilot.write_bytes(adapter.read_bytes());copilot.chmod(0o700)
@@ -185,7 +186,9 @@ def main():
             evidence["cases"].append(name)
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
-        assert status()["assistant"] == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
+        initial_assistant=status()["assistant"]
+        assert {k:v for k,v in initial_assistant.items() if k!="chat"} == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
+        assert initial_assistant["chat"]["phase"]=="Disconnected" and not initial_assistant["chat"]["active"]
         click("ui.tools_menu")
         click("ui.assistant_dialog")
         wait(status,lambda v:v["assistant"]["open"])
@@ -221,6 +224,54 @@ def main():
         assert not copilot.with_suffix(".launched").exists()
         assert fake.name not in json.dumps(status()["assistant"])
         case("assistant-picker-profile-no-launch")
+        # Actual local clicks only: explicit working directory, then Connect.
+        def type_control(name,text):
+            click(name)
+            subprocess.run(["xdotool","key","ctrl+a"],check=True)
+            subprocess.run(["xdotool","type","--",text],check=True)
+        click("ui.assistant_agent.codex")
+        type_control("ui.assistant_directory",fake.name)
+        wait(status,lambda v:v["assistant"]["connect_available"])
+        assert not adapter.with_suffix(".launched").exists()
+        click("ui.assistant_connect")
+        ready=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
+        assert ready["assistant"]["chat"]["config_count"]==1 and not ready["enabled"]
+        assert adapter.with_suffix(".launched").exists() and not copilot.with_suffix(".launched").exists()
+        pids=json.loads(adapter.with_suffix(".launched").read_text(encoding="utf-8"))
+        click("ui.assistant_config.0")
+        click("ui.assistant_choice.0.1")
+        wait(status,lambda v:v["assistant"]["chat"]["config_status"]=="Confirmed")
+        type_control("ui.assistant_prompt","first turn")
+        click("ui.assistant_send")
+        streamed=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>0)
+        assert streamed["assistant"]["chat"]["turn_count"]==1 and not streamed["enabled"]
+        wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
+        type_control("ui.assistant_prompt","second turn")
+        click("ui.assistant_send")
+        wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>=2)
+        click("ui.assistant_stop")
+        try:
+            done=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready" and v["assistant"]["chat"]["turn_count"]==2)
+        except TimeoutError:
+            # Only counts/phase/ack metadata; never provider text or credentials.
+            print("Assistant cancellation state:",status()["assistant"]["chat"],flush=True)
+            raise
+        assert done["assistant"]["chat"]["event_count"]==3 and not done["enabled"]
+        wait(lambda:adapter.with_suffix(".complete").exists(),bool)
+        # No model names, messages, paths or inherited credentials in control state.
+        control_state=json.dumps(rpc("ui.state"))
+        assert all(secret not in control_state for secret in (fake.name,"first turn","second turn","First response",token))
+        click("ui.assistant_disconnect")
+        wait(status,lambda v:not v["assistant"]["chat"]["active"] and v["assistant"]["chat"]["phase"]=="Disconnected")
+        def not_live(pid):
+            try:
+                fields=Path(f"/proc/{pid}/stat").read_text().rsplit(") ",1)[1].split()
+                return fields[0] in ("Z","X")
+            except FileNotFoundError:
+                return True
+        wait(lambda:all(not_live(pid) for pid in pids.values()),bool)
+        assert not Path(f"/proc/{pids['pid']}").exists()
+        case("assistant-connect-two-turns-stream-config-cancel-cleanup")
         click("ui.assistant_close")
         wait(status,lambda v:not v["assistant"]["open"])
         case("assistant-local-discovery-no-grant")

@@ -35,16 +35,45 @@ pub(super) struct Setup {
     profiles:Vec<Profile>,
     next_id:u64,
     form:Option<Form>,
+    #[cfg(target_os="linux")]
+    chat:super::assistant_chat::Chat,
 }
 
 impl Setup {
     pub(super) fn status(&self)->Value {
-        json!({"open":self.open,"scanning":self.pending.is_some(),
+        let mut result=json!({"open":self.open,"scanning":self.pending.is_some(),
             "scanned":self.rows.is_some(),"failed":self.failed,
             "candidates":self.rows.as_deref().unwrap_or(&[]).iter().map(|r|
                 json!({"id":r.id,"name":r.name,"found":r.found})).collect::<Vec<_>>(),
             "selected":self.selected,"profile_count":self.profiles.len(),
-            "add_open":self.form.is_some(),"connect_available":false})
+            "add_open":self.form.is_some(),"connect_available":false});
+        #[cfg(target_os="linux")]
+        {
+            result["chat"]=self.chat.status(self.form.is_none()&&self.selected_launch().is_some());
+            result["connect_available"]=result["chat"]["connect_available"].clone();
+        }
+        result
+    }
+
+    pub(super) fn busy(&self)->bool{
+        #[cfg(target_os="linux")]
+        {self.chat.active()}
+        #[cfg(not(target_os="linux"))]
+        {false}
+    }
+    pub(super) fn close_requested(&mut self){
+        self.open=false;self.form=None;
+        #[cfg(target_os="linux")]
+        self.chat.disconnect();
+    }
+    #[cfg(target_os="linux")]
+    fn selected_launch(&self)->Option<(std::path::PathBuf,Vec<String>)>{
+        let id=self.selected.as_deref()?;
+        if let Some(p)=self.profiles.iter().find(|p|format!("profile:{}",p.id)==id){
+            return Some((p.executable.clone().into(),p.arguments.clone()));
+        }
+        let row=self.rows.as_ref()?.iter().find(|r|r.id==id&&r.found)?;
+        Some((row.executable.clone()?,row.args.iter().map(|a|(*a).to_owned()).collect()))
     }
 
     pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>) {
@@ -60,17 +89,32 @@ impl Setup {
                 Err(TryRecvError::Empty)=>ctx.request_repaint_after(std::time::Duration::from_millis(100)),
             }
         }
-        if !self.open{self.form=None;return;}
+        #[cfg(target_os="linux")]
+        self.chat.repaint(ctx);
+        if !self.open{self.close_requested();return;}
+        let active=self.busy();
         let mut open=self.open;
         let mut refresh=false;
         let mut close=false;
         let mut add=false;
         let mut remove=None;
-        egui::Window::new("Assistant (setup preview)").open(&mut open).resizable(true)
-            .default_width(470.0).show(ctx,|ui|{
-            let connect=ui.add_enabled(false,egui::Button::new("Connect"));
-            super::record(controls,"ui.assistant_connect",&connect);
-            ui.label("Agent connection is not available in this setup preview.");
+        egui::Window::new("Assistant").open(&mut open).resizable(true)
+            .default_width(560.0).default_height(530.0).vscroll(true).show(ctx,|ui|{
+            let button=ui.button("Close");
+            super::record(controls,"ui.assistant_close",&button);
+            close=button.clicked();
+            #[cfg(target_os="linux")]
+            {
+                let selected=if self.form.is_none(){self.selected_launch()}else{None};
+                self.chat.show_connect(ui,controls,selected);
+            }
+            #[cfg(not(target_os="linux"))]
+            {
+                let connect=ui.add_enabled(false,egui::Button::new("Connect"));
+                super::record(controls,"ui.assistant_connect",&connect);
+                ui.label("Agent connection is not available on this platform yet.");
+            }
+            if !active {
             ui.horizontal_wrapped(|ui|{
                 ui.strong("Agent");
                 let button=ui.add_enabled(self.profiles.len()<32,egui::Button::new("Add agent…"));
@@ -108,12 +152,13 @@ impl Setup {
                 });
             }
             ui.small("Profiles are kept for this application session only.");
-            let button=ui.button("Close");
-            super::record(controls,"ui.assistant_close",&button);
-            close=button.clicked();
+            }
+            #[cfg(target_os="linux")]
+            self.chat.show(ui,controls);
+
         });
         self.open=open&&!close;
-        if !self.open{self.form=None;return;}
+        if !self.open{self.close_requested();return;}
         if let Some(id)=remove{
             self.profiles.retain(|p|p.id!=id);
             if self.selected.as_deref()==Some(format!("profile:{id}").as_str()){self.selected=None;}
