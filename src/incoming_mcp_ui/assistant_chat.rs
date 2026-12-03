@@ -13,8 +13,6 @@ pub(super) enum GrantChoice{None,ReadCurrent,Models}
 pub(super) struct Chat {
     connection:Option<Connection>,
     requested:Option<(Launch,GrantChoice)>,
-    share_source:bool,
-    share_models:bool,
     directory:String,
     prompt:String,
     pending:Option<(u64,bool)>,
@@ -33,8 +31,6 @@ impl Chat {
             Ok(connection)=>{self.connection=Some(connection);self.pending=None;self.message=None;}
             Err(error)=>self.message=Some(error),
         }
-        self.share_source=false;
-        self.share_models=false;
     }
     pub(super) fn disconnect(&self){
         if let Some(c)=&self.connection{c.disconnect();}
@@ -59,40 +55,47 @@ impl Chat {
     }
     pub(super) fn show_connect(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>,
         selected:Option<(PathBuf,Vec<String>)>,external_grant:bool,assistant_grant:bool,model_mode:bool){
-        ui.label("Working directory is optional. By default the agent starts in the application directory.");
-        ui.small("Agents run with your OS permissions, not in a sandbox.");
-        ui.small("The agent uses its existing sign-in. CAD execution is not granted.");
-        if !self.active(){
-            if external_grant{self.share_source=false;self.share_models=false;}
-            let r=ui.add_enabled(!external_grant,egui::Checkbox::new(&mut self.share_source,"Share current source (read-only) via MCP"));
-            super::record(controls,"ui.assistant_share_source",&r);
-            if r.changed()&&self.share_source{self.share_models=false;}
-            let r=ui.add_enabled(!external_grant,egui::Checkbox::new(&mut self.share_models,"Allow model authoring (current + new models)"));
-            super::record(controls,"ui.assistant_share_models",&r);
-            if r.changed()&&self.share_models{self.share_source=false;}
-            if self.share_models{ui.small("The agent may create and edit these in-memory models. No disk save or CAD execution.");}
-            if external_grant{ui.small("Stop the external MCP grant before sharing with this session.");}
-        }else{
-            ui.label(if assistant_grant&&model_mode{"MCP: model authoring granted"}else if assistant_grant{"MCP: current source revision shared"}else{"MCP: no session grant"});
+        if self.active(){
+            ui.label(if assistant_grant&&model_mode{"ForgeScript model access"}else if assistant_grant{"Read-only source access"}else{"Chat only • no model access"});
+            return;
         }
-        ui.horizontal(|ui|{
-            let r=ui.add_enabled(!self.active(),egui::TextEdit::singleline(&mut self.directory)
-                .hint_text("Optional absolute working directory").char_limit(4096).desired_width(270.0));
-            super::record(controls,"ui.assistant_directory",&r);
-            let r=ui.add_enabled(!self.active(),egui::Button::new("Browse…"));
-            if r.clicked(){
-                if let Some(path)=rfd::FileDialog::new().pick_folder(){
-                    if let Some(text)=path.to_str(){self.directory=text.into();}
-                }
-            }
-        });
-        let r=ui.add_enabled(self.available(selected.is_some()),egui::Button::new("Connect"));
+        ui.label("Connect to create and edit in-memory ForgeScript models.");
+        let available=self.available(selected.is_some());
+        let r=ui.add_enabled(available&&!external_grant,egui::Button::new("Connect"));
         super::record(controls,"ui.assistant_connect",&r);
         if r.clicked(){
-            if let Some((executable,arguments))=selected{
-                self.requested=Some((Launch{executable,arguments,directory:PathBuf::from(&self.directory)},if self.share_models{GrantChoice::Models}else if self.share_source{GrantChoice::ReadCurrent}else{GrantChoice::None}));
+            if let Some((executable,arguments))=selected.clone(){
+                self.requested=Some((Launch{executable,arguments,directory:PathBuf::from(&self.directory)},GrantChoice::Models));
             }
         }
+        if external_grant{ui.label("Stop the external MCP server before connecting with model access.");}
+        let advanced=egui::CollapsingHeader::new("Advanced connection").id_salt("assistant_advanced")
+            .default_open(false).show(ui,|ui|{
+            ui.small("Agents run with your OS permissions, not in a sandbox. No CAD execution or model file save is granted.");
+            ui.horizontal(|ui|{
+                let r=ui.add(egui::TextEdit::singleline(&mut self.directory)
+                    .hint_text("Optional absolute working directory").char_limit(4096).desired_width(270.0));
+                super::record(controls,"ui.assistant_directory",&r);
+                if ui.button("Browse…").clicked(){
+                    if let Some(path)=rfd::FileDialog::new().pick_folder(){
+                        if let Some(text)=path.to_str(){self.directory=text.into();}
+                    }
+                }
+            });
+            for (name,label,choice,enabled) in [
+                ("ui.assistant_share_source","Connect read-only",GrantChoice::ReadCurrent,available&&!external_grant),
+                ("ui.assistant_chat_only","Connect chat only",GrantChoice::None,available),
+            ]{
+                let r=ui.add_enabled(enabled,egui::Button::new(label));
+                super::record(controls,name,&r);
+                if r.clicked(){
+                    if let Some((executable,arguments))=selected.clone(){
+                        self.requested=Some((Launch{executable,arguments,directory:PathBuf::from(&self.directory)},choice));
+                    }
+                }
+            }
+        }).header_response.on_hover_text("Optional working directory and alternative connection modes");
+        super::record(controls,"ui.assistant_advanced",&advanced);
     }
     pub(super) fn show(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>){
         self.repaint(ui.ctx());

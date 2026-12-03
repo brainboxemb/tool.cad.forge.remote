@@ -51,6 +51,8 @@ pub enum ConfigStatus { #[default] Idle, Pending, Confirmed, Rejected }
 pub struct Session {
     phase: Phase,
     mcp_http:bool,
+    system_prompt:bool,
+    initial_context:Option<&'static str>,
     next_id: u64,
     pending: Option<u64>,
     session: Option<String>,
@@ -112,18 +114,34 @@ impl Session {
         if cwd.is_empty() || cwd.len() > 4096 { return Err(Error::Limit); }
         if grant.is_some()&&!self.mcp_http{return Err(Error::Unsupported);}
         let servers=grant.map(|g|vec![g.server()]).unwrap_or_default();
-        self.send(Phase::CreatingSession, "session/new", json!({"cwd":cwd,"mcpServers":servers}))
+        let mut params=json!({"cwd":cwd,"mcpServers":servers});
+        if let Some(grant)=grant{
+            let note=grant.system_note();
+            if self.system_prompt{
+                params["systemPrompt"]=json!({"mode":"append","content":[{"type":"text","text":note}]});
+            }else{
+                // No hidden prompt/extra turn: include context in the first
+                // actual user request if the provider cannot take it at Connect.
+                self.initial_context=Some(note);
+            }
+        }
+        self.send(Phase::CreatingSession,"session/new",params)
     }
 
     pub fn prompt(&mut self, text: &str) -> Result<Value, Error> {
         if self.phase != Phase::Ready { return Err(Error::State); }
         let composed=self.attachments.compose(text,MAX_PROMPT)?;
-        let params = json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,
-            "prompt":[{"type":"text","text":composed}]});
+        let mut parts=Vec::new();
+        if let Some(note)=self.initial_context{
+            parts.push(json!({"type":"text","text":note}));
+        }
+        parts.push(json!({"type":"text","text":composed}));
+        let params = json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,"prompt":parts});
         self.events.clear();
         self.text_bytes = 0;
         let request=self.send(Phase::Prompting, "session/prompt", params)?;
         self.attachments.clear();
+        self.initial_context=None;
         Ok(request)
     }
 
@@ -156,6 +174,7 @@ impl Session {
         self.events.clear();
         self.text_bytes = 0;
         self.config.clear(); self.pending_config=None; self.config_status=ConfigStatus::Idle;
+        self.initial_context=None;
         self.attachments.clear();
     }
 
@@ -209,6 +228,7 @@ impl Session {
         match self.phase {
             Phase::Initializing if result["protocolVersion"].as_u64() == Some(wire::PROTOCOL_VERSION) => {
                 self.mcp_http=wire::supports_http(result);
+                self.system_prompt=wire::supports_system_prompt(result);
                 self.phase = Phase::CreatingSession;
             }
             Phase::CreatingSession => {
@@ -376,6 +396,30 @@ mod tests {
         for _ in 0..MAX_EVENTS { s.receive(&tool).unwrap(); }
         assert_eq!(s.events()[0],Event::Tool{id:"t".into(),title:"Inspect".into(),status:ToolStatus::InProgress});
         assert_eq!(s.receive(&tool),Err(Error::Limit));
+    }
+
+    #[test]
+    fn model_context_is_grant_aware_and_uses_supported_route(){
+        for standard in [false,true]{
+            let mut session=Session::default();
+            let init=session.initialize("test").unwrap();
+            let mut capabilities=json!({"mcpCapabilities":{"http":true}});
+            if standard{capabilities["sessionCapabilities"]=json!({"systemPrompt":{}});}
+            session.receive(&wire::reply(init["id"].clone(),json!({"protocolVersion":1,"agentCapabilities":capabilities}))).unwrap();
+            let grant=grant::McpGrant::new(12345,"ab".repeat(32)).unwrap().with_model_authoring();
+            let new=session.new_session_with_mcp("/app",Some(&grant)).unwrap();
+            assert_eq!(new["params"].get("systemPrompt").is_some(),standard);
+            if standard{assert!(new["params"]["systemPrompt"]["content"][0]["text"].as_str().unwrap().contains("model_create"));}
+            session.receive(&wire::reply(new["id"].clone(),json!({"sessionId":"s"}))).unwrap();
+            let prompt=session.prompt("test").unwrap();
+            let parts=prompt["params"]["prompt"].as_array().unwrap();
+            assert_eq!(parts.len(),if standard{1}else{2});
+            if !standard{assert!(parts[0]["text"].as_str().unwrap().contains("model_create"));}
+            assert_eq!(parts.last().unwrap()["text"],"test");
+            assert!(!prompt.to_string().contains(&"ab".repeat(32)));
+            session.receive(&wire::reply(prompt["id"].clone(),json!({"stopReason":"end_turn"}))).unwrap();
+            assert_eq!(session.prompt("next").unwrap()["params"]["prompt"],json!([{"type":"text","text":"next"}]));
+        }
     }
 
     #[test]

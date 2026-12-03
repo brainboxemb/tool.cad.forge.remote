@@ -1,10 +1,18 @@
 //! Narrow session-bound credential; no Debug, serde or arbitrary URL input.
 use serde_json::{Value,json};
-pub struct McpGrant{port:u16,token:String}
+pub struct McpGrant{port:u16,token:String,models:bool}
 impl McpGrant{
     pub fn new(port:u16,token:String)->Option<Self>{
         (port!=0&&token.len()==64&&token.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)))
-            .then_some(Self{port,token})
+            .then_some(Self{port,token,models:false})
+    }
+    pub fn with_model_authoring(mut self)->Self{self.models=true;self}
+    pub(super) fn system_note(&self)->&'static str{
+        if self.models{
+            "You are the integrated Forge CAD Remote Assistant. Design models using ForgeScript (Python with the Forge modeling API). The forge_remote MCP server is your modeling workspace. Use model_list to discover accessible models, model_read to read their source and revision, model_create to create a new unsaved in-memory model (supply a unique request_id), and model_update to replace source at its expected revision. Use run_list, run_read, run_parameters and run_measure for retained previous runs. Model execution is not available in this preview. Do not use shell commands, scan directories or write files to create or change models. No filesystem project is needed. If the MCP tools are missing, report that connection problem instead of guessing or using the filesystem. Use the actual tool results; never claim an unperformed model change. Keep answers concise."
+        }else{
+            "You are the integrated Forge CAD Remote Assistant in a read-only session. Use forge_remote MCP tools editor_tabs and editor_read for the explicitly shared source revision. Do not edit or execute models or search the filesystem as a fallback. Report missing tools."
+        }
     }
     pub(super) fn server(&self)->Value{
         json!({"type":"http","name":"forge_remote","url":format!("http://127.0.0.1:{}/mcp",self.port),
