@@ -3,6 +3,9 @@
 pub mod discovery;
 pub mod wire;
 
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod process_group;
+
 use serde_json::{Value, json};
 
 const MAX_TEXT: usize = 64 * 1024;

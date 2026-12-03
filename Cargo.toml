@@ -40,6 +40,10 @@ hyper-util = { version = "=0.1.21", optional = true, features = ["tokio"] }
 tower = { version = "=0.5.3", optional = true, features = ["util"] }
 getrandom = { version = "=0.4.3", optional = true }
 
+# Linux test-only process-group feasibility, same existing locked nix version.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { version = "=0.31.4", default-features = false, features = ["signal", "process"] }
+
 [lints.rust]
 unsafe_code = "forbid"
 

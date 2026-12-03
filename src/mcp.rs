@@ -300,6 +300,11 @@ mod tests {
     #[ignore = "requires Python stdio fixture; run the stub action"]
     fn bounded_assistant_stream() { super::staged_transport::qualify_assistant(); }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires Python stdio fixture; run the stub action"]
+    fn bounded_assistant_process_group() { crate::assistant::process_group::qualify(); }
+
     use super::*;
     #[test]
     fn only_observed_app_identity_is_accepted() {
