@@ -33,6 +33,7 @@ struct Editor {
     live_trace: Option<communication::LiveTrace>,
     parameters: Option<Value>,
     parameter_draft: Option<Draft>,
+    pending_run_confirm: bool,
     parameter_table: Option<Value>,
     parameter_filter: forge_cad_remote::parameters::table::Filter,
     output_tab: OutputTab,
@@ -71,6 +72,7 @@ impl Default for Editor {
             live_trace: None,
             parameters: None,
             parameter_draft: None,
+            pending_run_confirm: false,
             parameter_table: None,
             parameter_filter: Default::default(),
             output_tab: OutputTab::Output,
@@ -109,7 +111,7 @@ impl Editor {
     }
 
     fn enabled(&self, command: Command) -> bool {
-        let idle = !self.execution.busy() && !self.close_prompt && !self.close_approved;
+        let idle = !self.execution.busy() && !self.close_prompt && !self.close_approved && !self.pending_run_confirm;
         match command {
             Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle && !self.draft_dirty(),
             Command::Save | Command::SaveAs => idle,
@@ -117,6 +119,13 @@ impl Editor {
             Command::Screenshot => !self.capture.busy(),
             _ => true,
         }
+    }
+
+    fn local_enabled(&self,command:Command)->bool{
+        if self.pending_run_confirm{return false;}
+        if command==Command::Build{
+            !self.execution.busy()&&!self.close_prompt&&!self.close_approved&&self.execution.connected()&&self.document.can_build()
+        }else{self.enabled(command)}
     }
 
     fn remote_enabled(&self, command: Command) -> bool {
@@ -211,7 +220,7 @@ impl Editor {
             }
             Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameters,"parameter_table":self.parameter_table,
-                "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),
+                "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
                 "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
             Command::Screenshot => self.capture.start(ctx),
@@ -237,7 +246,7 @@ impl Editor {
 
     fn command_button(&mut self, ui: &mut egui::Ui, command: Command, ctx: &egui::Context) {
         let label = if command == Command::Connect && self.execution.connected() { "Reconnect" } else { command.label() };
-        let enabled = self.enabled(command);
+        let enabled = self.local_enabled(command);
         let mut button = egui::Button::new(label);
         if command == Command::Build && enabled {
             let (fill, ink) = theme::run_colors(self.dark);
@@ -250,7 +259,11 @@ impl Editor {
     }
 
     fn local_file_action(&mut self, command: Command, ctx: &egui::Context) {
-        if !self.enabled(command) { return; }
+        if !self.local_enabled(command) { return; }
+        if command==Command::Build&&self.draft_dirty(){
+            self.pending_run_confirm=true;
+            return;
+        }
         if command == Command::Open {
             if let Some(paths) = rfd::FileDialog::new().add_filter("Python", &["py"]).pick_files() {
                 for path in paths {
@@ -268,6 +281,36 @@ impl Editor {
                     else { self.output = "Non-UTF-8 path is unsupported.".into(); }
                 }
             } else { self.ui_command(command, json!({}), ctx); }
+        }
+    }
+
+    fn show_pending_run(&mut self,ctx:&egui::Context){
+        if !self.pending_run_confirm{return;}
+        if self.close_prompt||self.close_approved{
+            self.pending_run_confirm=false;return;
+        }
+        let count=self.parameter_draft.as_ref().map_or(0,|d|d.pending().len());
+        let response=egui::Modal::new(egui::Id::new("pending-parameter-run")).show(ctx,|ui|{
+            ui.heading("Run Python source?");
+            ui.label(format!("{count} unapplied parameter change(s). Run uses the Python source, not these temporary values."));
+            ui.label("The current CAD design is not modified. To use the pending values instead, cancel and choose Apply to new CAD tab.");
+            let mut action=0;
+            ui.horizontal(|ui|{
+                for (id,label,value) in [("ui.pending_run_cancel","Cancel",1),("ui.pending_run_discard","Discard changes and Run",2)]{
+                    let r=ui.button(label);
+                    self.ui_controls.push(json!({"command":id,"enabled":r.enabled(),
+                        "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+                    if r.clicked(){action=value;}
+                }
+            });
+            action
+        });
+        if response.inner!=0||response.should_close(){
+            self.pending_run_confirm=false;
+            if response.inner==2&&self.local_enabled(Command::Build){
+                if let Some(draft)=self.parameter_draft.as_mut(){draft.revert();}
+                self.ui_command(Command::Build,json!({}),ctx);
+            }
         }
     }
 
@@ -670,6 +713,16 @@ impl eframe::App for Editor {
                 ui.label(label);
                 ui.separator();
                 ui.label(format!("127.0.0.1:{}", self.execution.port()));
+                if self.draft_dirty(){
+                    let count=self.parameter_draft.as_ref().map_or(0,|d|d.pending().len());
+                    ui.separator();
+                    ui.colored_label(ui.visuals().warn_fg_color,format!("{count} pending parameter edit(s)"));
+                    let r=ui.add_enabled(!busy&&!self.close_prompt&&!self.close_approved&&!self.pending_run_confirm,egui::Button::new("Revert pending"))
+                        .on_hover_text("Discard unapplied parameter values and unlock source editing. No CAD changes.");
+                    self.ui_controls.push(json!({"command":"ui.parameter_revert_global","enabled":r.enabled(),
+                        "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+                    if r.clicked(){if let Some(draft)=self.parameter_draft.as_mut(){draft.revert();}}
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(format!("v{} · Preview", env!("CARGO_PKG_VERSION")));
                 });
@@ -877,6 +930,7 @@ impl eframe::App for Editor {
             let blocked=!self.enabled(Command::SetSource);
             self.incoming.reconcile(&self.document,blocked);
         }
+        self.show_pending_run(&ctx);
         self.show_close_prompt(&ctx);
     }
 }
