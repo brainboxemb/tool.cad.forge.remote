@@ -84,7 +84,7 @@ class Build:
         print("MCP_PRODUCT_LOCK_BASE64_END")
 
     def mcp_ui_build(self):
-        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--lib", env=dict(os.environ, FORGE_TEST_PYTHON=sys.executable))
+        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--lib")
         self._cargo("mcp-ui-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
         self._cargo("mcp-ui-build", "build", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
 
@@ -125,7 +125,7 @@ class Build:
         # A combined desktop qualification uses the desktop feature graph once.
         # Standalone runtime/native profiles remain free of GUI dependencies.
         if "desktop-build" in self.actions:
-            self._cargo("runtime-unit", "test", *self._assistant_features(), "--lib", env=dict(os.environ, FORGE_TEST_PYTHON=sys.executable))
+            self._cargo("runtime-unit", "test", *self._assistant_features(), "--lib")
         else:
             self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
 
@@ -230,6 +230,7 @@ class Build:
 
     def _cargo(self, name, action, *args, env=None):
         env = dict(os.environ if env is None else env)
+        env.setdefault("FORGE_TEST_PYTHON", sys.executable)
         env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
         env["FORGE_REMOTE_BUILD_IDENTITY"] = json.dumps(self.identity, separators=(",", ":"), ensure_ascii=True)
         self._command(name, "cargo", action, "--locked", *args, env=env)
