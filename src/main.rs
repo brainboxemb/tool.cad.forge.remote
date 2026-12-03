@@ -39,7 +39,6 @@ struct Editor {
     parameter_table: Option<Value>,
     parameter_filter: forge_cad_remote::parameters::table::Filter,
     output_tab: OutputTab,
-    editor_docked: bool,
     dock_expanded: bool,
     dock_height: f32,
     dock_preferred_height: f32,
@@ -80,7 +79,6 @@ impl Default for Editor {
             parameter_table: None,
             parameter_filter: Default::default(),
             output_tab: OutputTab::Output,
-            editor_docked: true,
             dock_expanded: true,
             dock_height: 210.0,
             dock_preferred_height: 210.0,
@@ -226,7 +224,7 @@ impl Editor {
             Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameters,"parameter_table":self.parameter_table,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
-                "editor_docked":self.editor_docked,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
+                "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems" }})),
             Command::Screenshot => self.capture.start(ctx),
@@ -534,15 +532,7 @@ impl Editor {
 
 impl Editor {
     fn show_source(&mut self,ui:&mut egui::Ui,ctx:&egui::Context,busy:bool){
-        ui.horizontal(|ui|{
-            ui.strong("ForgeScript Editor");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                let r=ui.button(if self.editor_docked{"Undock"}else{"Dock"});
-                self.ui_controls.push(json!({"command":"ui.editor_dock_toggle","enabled":r.enabled(),
-                    "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
-                if r.clicked(){self.editor_docked=!self.editor_docked;}
-            });
-        });
+        ui.strong("ForgeScript Editor");
         let tabs = self.document.tab_list();
         let active = self.document.active_id();
         egui::ScrollArea::horizontal().id_salt("source_tabs").show(ui, |ui| {
@@ -995,27 +985,8 @@ impl eframe::App for Editor {
         });
         self.dock_height = panel.response.rect.height();
         self.dock_expanded = if toggle {!showing} else {showing};
-        let docked=self.editor_docked;
-        egui::CentralPanel::default().show(root, |ui| {
-            if docked{
-                self.show_source(ui,&ctx,busy);
-            }else{
-                ui.label("The ForgeScript Editor is floating.");
-                let r=ui.button("Dock Editor");
-                self.ui_controls.push(json!({"command":"ui.editor_restore","enabled":r.enabled(),
-                    "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
-                if r.clicked(){self.editor_docked=true;}
-            }
-        });
-        if !docked{
-            let mut floating=true;
-            egui::Window::new("ForgeScript Editor").open(&mut floating).resizable(true)
-                .default_width(650.0).default_height(440.0).min_width(300.0).min_height(240.0)
-                .show(&ctx,|ui|self.show_source(ui,&ctx,busy));
-            // Closing the floating editor restores its dock; it never closes
-            // the active model or discards unsaved content.
-            if !floating{self.editor_docked=true;}
-        }
+        // The primary OS window is the document workbench, never a drawing canvas.
+        egui::CentralPanel::default().show(root, |ui| self.show_source(ui,&ctx,busy));
         #[cfg(feature="incoming-mcp")]
         {
             let blocked=!self.enabled(Command::SetSource);
