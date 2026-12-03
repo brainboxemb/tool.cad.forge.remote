@@ -176,3 +176,5 @@ The isolated `mcp-sdk` profile uses the exact RMCP 3.12.1 candidate and a test-o
 ## Optional incoming MCP desktop adapter
 
 The development-only `incoming-mcp` feature uses RMCP over bounded HTTP/1 on exact IPv4 loopback; the UI owner grants metadata or an exact source binding. `src/incoming_mcp.rs` handles transport only; `src/incoming_mcp_ui.rs` owns local grant controls and lifecycle. `mcp_bridge` and `mcp_server` retain read dispatch and revocation checks. The listener is not the existing trusted test control RPC, does not execute or edit Python, and is off by default. The `mcp-ui` profile runs the regular editor regression and then independent HTTP/real pointer and clipboard scenarios against the optional-feature binary. Native preview and runtime pin remain unchanged. No packaging or production sandbox qualification follows merely from this gate.
+
+Scoped Linux development gate passed: 47072535889 (28 real MCP/HTTP cases including actual GUI and parser limits); evidence 15702088815. This does not qualify Windows, Native CAD or untrusted execution. Default build remains fast.
