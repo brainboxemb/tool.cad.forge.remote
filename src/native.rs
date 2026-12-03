@@ -48,6 +48,22 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Bui
     publish_stage(cli, port, expected, stage, &workspace, &output, result, "build")
 }
 
+/// Observe, never mutate or activate, the exact previously bound native document.
+pub fn refresh_parameters(cli:&str,port:u16,expected:&Token)->Result<crate::execution::ParameterRefresh,String>{
+    let mut desktop=Session::desktop(cli,port,None,&["execute"])?;
+    let before=desktop.native_token()?;
+    if before.document_id!=expected.document_id{return Err("Active CAD document changed; reconnect before Run. No document modified.".into());}
+    let result=desktop.native_call("parameters.list",json!({"filter":"all"}))?;
+    let mut after=desktop.native_token()?;
+    if after.document_id!=before.document_id||after.revision!=before.revision{
+        return Err("CAD document changed while reading parameters; reconnect. No document modified.".into());
+    }
+    let table=result["parameters"].clone();
+    crate::parameters::table::Table::from_snapshot(&table)?;
+    after.host_build=expected.host_build.clone();
+    Ok(crate::execution::ParameterRefresh{token:after,table})
+}
+
 pub fn edit_parameters(cli: &str, port: u16, expected: &Token, snapshot: &[u8],
                        draft: &Draft) -> Result<BuildOutput, String> {
     if draft.binding().document_id != expected.document_id ||

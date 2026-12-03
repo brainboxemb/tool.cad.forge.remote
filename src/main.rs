@@ -420,6 +420,16 @@ impl Editor {
     fn show_parameters(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let binding = self.execution.parameter_binding(self.document.active_id(), self.document.revision());
         let enabled = !self.close_prompt && !self.close_approved && !self.execution.busy();
+        if self.parameters.is_some()&&parameter_ui::refresh_button(ui,enabled&&!self.draft_dirty()&&self.execution.connected()&&self.execution.mode()==Mode::Native,&mut self.ui_controls){
+            match self.execution.begin_parameter_refresh(){
+                Ok(work)=>{
+                    self.trace.clear();self.trace_rows=Default::default();
+                    self.output="Reading current SolidCraft parameters…".into();self.start(work,ctx);
+                    return;
+                }
+                Err(error)=>self.output=error,
+            }
+        }
         if let Some(draft) = self.parameter_draft.as_mut() {
             let action = parameter_ui::show(ui, draft, binding.as_ref(), enabled, &mut self.ui_controls,
                 self.parameter_table.as_ref(), &mut self.parameter_filter);
@@ -438,6 +448,7 @@ impl Editor {
         } else {
             if self.execution.busy() { ui.label("CAD operation in progress…"); }
             else {
+                if self.parameter_table.as_ref().is_some_and(|table|parameter_ui::show_read_only(ui,&mut self.ui_controls,table,&mut self.parameter_filter)){return;}
                 if let Some(rows) = self.parameters.as_ref().and_then(Value::as_array) {
                             if rows.is_empty() { ui.label("No user parameters in the last generated design."); }
                             else {
@@ -484,12 +495,19 @@ impl Editor {
                     self.live_trace=None;
                     self.trace = trace.text(); self.trace_rows=trace;
                     let built = matches!(&reply, Reply::Built(_));
+                    let refreshed=matches!(&reply,Reply::Refreshed(_));
+                    if let Reply::Refreshed(Ok(observed))=&reply{
+                        self.parameters=observed.table.as_array().map(|rows|Value::Array(rows.iter().filter(|r|r["source"]=="user").cloned().collect()));
+                        self.parameter_table=Some(observed.table.clone());
+                    }
                     if let Reply::Built(Ok(output)) = &reply {
                         self.parameters = output.result["parameters"].as_array().map(|_| output.result["parameters"].clone());
                         self.parameter_table = output.result["parameter_table"].as_array().map(|_| output.result["parameter_table"].clone());
                     }
-                    self.output = self.execution.complete(reply).unwrap_or_else(|error| error);
-                    if built {
+                    let completed=self.execution.complete(reply);
+                    if refreshed&&completed.is_err(){self.clear_parameters();}
+                    self.output=completed.unwrap_or_else(|error|error);
+                    if built||refreshed {
                         self.parameter_draft = self.execution.parameter_binding(self.document.active_id(), self.document.revision())
                             .and_then(|binding| self.parameters.as_ref().and_then(|rows| Draft::from_snapshot(binding, rows).ok()));
                     }
@@ -498,6 +516,7 @@ impl Editor {
                     self.pending = None;
                     self.live_trace=None;
                     self.execution.worker_lost();
+                    self.clear_parameters();
                     self.output = "Worker ended. Reconnect and verify the CAD document.".into();
                 }
                 Err(mpsc::TryRecvError::Empty) => {}

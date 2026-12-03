@@ -27,9 +27,18 @@ impl From<Value> for BuildOutput {
     fn from(result: Value) -> Self { Self { result, snapshot: None } }
 }
 
+/// Read-only observation of one exact native document across a stable revision.
+pub struct ParameterRefresh {
+    pub token:mcp::Token,
+    pub table:Value,
+}
+
 pub trait Backend {
     fn connect(&self, mode: Mode, cli: &str, port: u16) -> Result<mcp::Token, String>;
     fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<BuildOutput, String>;
+    fn refresh_parameters(&self,_cli:&str,_port:u16,_token:&mcp::Token)->Result<ParameterRefresh,String>{
+        Err("Parameter refresh requires the native runtime".into())
+    }
     fn edit_parameters(&self, _cli: &str, _port: u16, _token: &mcp::Token,
                        _snapshot: &[u8], _draft: &Draft) -> Result<BuildOutput, String> {
         Err("Parameter editing requires the native runtime".into())
@@ -53,6 +62,9 @@ impl Backend for NativeBackend {
             Mode::Plugin => mcp::build(cli, port, source, token).map(Into::into),
         }
     }
+    fn refresh_parameters(&self,cli:&str,port:u16,token:&mcp::Token)->Result<ParameterRefresh,String>{
+        native::refresh_parameters(cli,port,token)
+    }
     fn edit_parameters(&self, cli: &str, port: u16, token: &mcp::Token,
                        snapshot: &[u8], draft: &Draft) -> Result<BuildOutput, String> {
         native::edit_parameters(cli, port, token, snapshot, draft)
@@ -62,12 +74,14 @@ impl Backend for NativeBackend {
 pub enum Work {
     Connect { mode: Mode, cli: String, port: u16 },
     Build { mode: Mode, cli: String, port: u16, source: String, token: mcp::Token },
+    RefreshParameters { cli:String,port:u16,token:mcp::Token },
     EditParameters { cli: String, port: u16, token: mcp::Token, snapshot: Arc<[u8]>, draft: Draft },
 }
 
 pub enum Reply {
     Connected(Result<mcp::Token, String>),
     Built(Result<BuildOutput, String>),
+    Refreshed(Result<ParameterRefresh,String>),
 }
 
 impl Work {
@@ -75,13 +89,14 @@ impl Work {
         match self {
             Self::Connect { mode, cli, port } => Reply::Connected(backend.connect(mode, &cli, port)),
             Self::Build { mode, cli, port, source, token } => Reply::Built(backend.build(mode, &cli, port, &source, &token)),
+            Self::RefreshParameters{cli,port,token}=>Reply::Refreshed(backend.refresh_parameters(&cli,port,&token)),
             Self::EditParameters { cli, port, token, snapshot, draft } => Reply::Built(backend.edit_parameters(&cli, port, &token, &snapshot, &draft)),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Pending { Connect, Build }
+enum Pending { Connect, Build, Refresh }
 
 pub struct Execution {
     mode: Mode,
@@ -164,6 +179,15 @@ impl Execution {
                        document_revision:token.revision.clone() })
     }
 
+    /// Only observe the currently bound native document; no implicit selection or mutation.
+    pub fn begin_parameter_refresh(&mut self)->Result<Work,String>{
+        self.require_idle()?;
+        if self.mode!=Mode::Native{return Err("Refresh requires native mode".into());}
+        let token=self.token.clone().ok_or("Connect before refreshing")?;
+        self.pending=Some(Pending::Refresh);
+        Ok(Work::RefreshParameters{cli:self.cli.clone(),port:self.port,token})
+    }
+
     pub fn begin_parameter_edit(&mut self, draft: &Draft, source_tab: u64,
                                 source_revision: u64) -> Result<Work, String> {
         self.require_idle()?;
@@ -191,6 +215,21 @@ impl Execution {
                         Ok(message)
                     }
                     Err(error) => Err(format!("Connection to 127.0.0.1:{} failed.\n{error}\nCheck the SolidCraft control setting, port and CLI path, then reconnect.", self.port)),
+                }
+            }
+            (Some(Pending::Refresh),Reply::Refreshed(result))=>{
+                self.pending=None;
+                let expected=self.token.take().ok_or("Missing refresh binding")?;
+                match result{
+                    Ok(observed) if observed.token.document_id==expected.document_id=>{
+                        let changed=observed.token.revision!=expected.revision;
+                        if changed{self.snapshot=None;}
+                        self.token=Some(observed.token);
+                        Ok(if self.snapshot.is_some(){"Parameters refreshed; generated snapshot still current."}else{
+                            "Parameters refreshed from SolidCraft. Read-only; Run again before editing."}.into())
+                    }
+                    Ok(_)=>{self.snapshot=None;Err("Active document changed; reconnect before Run.".into())}
+                    Err(error)=>{self.snapshot=None;Err(error)}
                 }
             }
             (Some(Pending::Build), Reply::Built(result)) => {
@@ -351,6 +390,29 @@ mod tests {
         assert!(state.busy());
         state.worker_lost();
         assert!(state.parameter_binding(1,3).is_none());
+    }
+
+    #[test]
+    fn refresh_preserves_snapshot_only_for_exact_revision(){
+        let mut state=Execution::default();
+        state.begin_connect().unwrap();
+        state.complete(Reply::Connected(Ok(mcp::Token{document_id:"original".into(),revision:"1".into(),host_build:None}))).unwrap();
+        state.begin_build("Box(1,2,3)").unwrap();
+        state.complete(Reply::Built(Ok(BuildOutput{result:json!({"connection":{"document_id":"generated","revision":8}}),
+            snapshot:Some(Arc::from(&b"immutable"[..]))}))).unwrap();
+        for revision in ["8","9"]{
+            let work=state.begin_parameter_refresh().unwrap();
+            assert!(matches!(work,Work::RefreshParameters{token,..} if token.document_id=="generated"&&token.revision=="8"));
+            assert!(state.busy());
+            state.complete(Reply::Refreshed(Ok(ParameterRefresh{token:mcp::Token{document_id:"generated".into(),
+                revision:revision.into(),host_build:None},table:json!([])}))).unwrap();
+            assert_eq!(state.parameter_binding(1,3).is_some(),revision=="8");
+            assert!(state.connected());
+        }
+        state.begin_parameter_refresh().unwrap();
+        assert!(state.complete(Reply::Refreshed(Ok(ParameterRefresh{token:mcp::Token{document_id:"wrong".into(),revision:"9".into(),
+            host_build:None},table:json!([])}))).is_err());
+        assert!(!state.connected()&&state.snapshot.is_none());
     }
 
     #[test]
