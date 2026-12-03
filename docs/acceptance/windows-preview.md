@@ -23,7 +23,7 @@ Prepare a temporary folder, save existing work in SolidCraft, and use only trust
 | W01 | Extract the ZIP and verify the hash | Executable, both manuals, manifest, native evidence and six examples present | |
 | W02 | Start Remote with no control token | Native editor opens; no installer or system Python required; Remote Control disabled | |
 | W03 | Open examples/box.py and edit/save a copy | Local file round trip; no automatic CAD build | |
-| W04 | Start SolidCraft 0.53.0 with control and connect | Correct desktop connected; Run available | |
+| W04 | Start SolidCraft 0.54.1 with control and connect | Correct desktop connected; Run available | |
 | W05 | Run box.py | New design tab, one closed 20×10×5 mm box (1000 mm³); previous design preserved | |
 | W06 | Run parameter_box.py | Parametric body; change width_mm to 80 and rebuild, or change native parameter in the generated design | |
 | W07 | Run parameter_plate.py | Plate with sketch-based feature, visually valid | |
@@ -59,3 +59,11 @@ Test normal SolidCraft Preferences control enablement and token-file discovery, 
 - In light and dark themes check text contrast, selected tabs, enabled/disabled Run and connection state.
 - Drag the visible diagnostics grip up and down. Collapse and Expand must preserve the preferred expanded height and leave the status bar visible. Check at minimum window size, then maximize and resize again.
 - Check that menu Copy/Paste operate on the source editor and do not execute a model. Run output and Communication retain their own copy actions.
+
+## Step0062 preview acceptance (#64)
+
+- Test Comment/Uncomment on a selected group and undo/redo.
+- Toggle a top-level region, save/reopen, restore original source, explicitly Run both states. No automatic build.
+- Try the Vent Plate and Bolted Flange examples, including parameter editing; existing CAD tabs must remain intact.
+- Verify closing through the window cross, including dirty-source prompt.
+- Incoming MCP is not part of this default portable preview. Windows GUI remains manual.

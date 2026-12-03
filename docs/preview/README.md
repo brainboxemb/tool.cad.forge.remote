@@ -6,4 +6,4 @@ Geen installer. Start met [user_manual.md](user_manual.md) voor de eerste Window
 
 ## Versie identificeren
 
-Open Help → About en gebruik Copy build information. `manifest.json` en `BUILD_ID.txt` bevatten de unieke ontwikkelbuild-ID, de Forge-stap, de exacte applicatie- en Runtime-revisies en het Actions-runnummer. Bewaar deze ID bij feedback, ook als de gedownloade ZIP een generieke naam heeft. De SolidCraft-doelversie is niet de gemeten versie van de verbonden applicatie. De volgende nieuwe preview bevat de afsluitdialoog; handmatige Windows-acceptatie blijft nodig.
+Open Help → About en gebruik Copy build information. `manifest.json` en `BUILD_ID.txt` bevatten de unieke ontwikkelbuild-ID, de Forge-stap, de exacte applicatie- en Runtime-revisies en het Actions-runnummer. Bewaar deze ID bij feedback, ook als de gedownloade ZIP een generieke naam heeft. De SolidCraft-doelversie is niet de gemeten versie van de verbonden applicatie. Deze kandidaat bevat Forge DEV Step0062, SolidCraft-doelversie 0.54.1, parameterbewerking, Comment/Uncomment en Regions. De optionele inkomende MCP-server is niet opgenomen. Handmatige Windows-acceptatie blijft nodig.

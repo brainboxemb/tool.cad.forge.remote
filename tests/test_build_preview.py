@@ -11,7 +11,9 @@ from buildctl.preview import package
 
 NATIVE_CASES = ("box", "parametric_box", "sketch_plate", "component",
                 "invalid_dimension", "syntax_error", "slot_straight", "slot_arc_center", "slot_arc_three_point",
-                "consumer_plate", "consumer_bracket", "hole_face", "face_through")
+                "consumer_plate", "consumer_bracket", "hole_face", "face_through",
+                "shape_pattern_linear", "shape_pattern_rectangular", "shape_pattern_circular",
+                "direct_vent_pattern", "bolted_flange")
 
 
 class PreviewTests(unittest.TestCase):
@@ -66,7 +68,7 @@ class PreviewTests(unittest.TestCase):
             (root / "build/build-identity.json").write_text(json.dumps(identity))
             with patch("buildctl.preview.subprocess.check_output", side_effect=["a"*40, json.dumps(identity)]):
                 manifest = package(root, binary, {"shared_runtime":{"revision":"b"*40},
-                                                  "toolchain":{"solidcraft":"0.53.0"}})
+                                                  "toolchain":{"solidcraft":"0.54.1"}})
             output = root / "build/preview"
             self.assertEqual((output / binary.name).read_bytes(), b"fixture")
             self.assertEqual(manifest["binary_sha256"], digest)

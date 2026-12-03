@@ -2,7 +2,7 @@
 
 ## 1. Wat is deze preview?
 
-Dit is een portable ontwikkelversie voor de eerste handmatige acceptatie. Geen installer, geen systeemwijzigingen door een installer en geen aparte Python- of Forge-plugin-installatie nodig. De ZIP bevat de editor, ingebouwde Forge-runtime, voorbeelden, CHANGELOG.md en kwalificatiebewijs. SolidCraft 0.53.0 en de bijbehorende CLI zijn afzonderlijke vereisten. De Windows GUI moet nog handmatig worden geaccepteerd; een groen headless rapport is geen Windows GUI-test.
+Dit is een portable ontwikkelversie voor de eerste handmatige acceptatie. Geen installer, geen systeemwijzigingen door een installer en geen aparte Python- of Forge-plugin-installatie nodig. De ZIP bevat de editor, ingebouwde Forge-runtime, voorbeelden, CHANGELOG.md en kwalificatiebewijs. SolidCraft 0.54.1 en de bijbehorende CLI zijn afzonderlijke vereisten. De Windows GUI moet nog handmatig worden geaccepteerd; een groen headless rapport is geen Windows GUI-test.
 
 Gebruik uitsluitend vertrouwde lokale Python-modellen: de Native runtime is geen sandbox. Werk bij de eerste test met een nieuw, niet-kritisch SolidCraft-document en bewaar belangrijk werk eerst.
 
@@ -18,7 +18,7 @@ De hash moet gelijk zijn aan `binary_sha256` in het manifest. Er is geen publiek
 
 ## 3. Starten
 
-1. Zorg dat SolidCraft 0.53.0 en de bijbehorende `solidcraft-cli.exe` beschikbaar zijn. Gebruik de volledige paden naar jouw installatie of uitgepakte SolidCraft-versie.
+1. Zorg dat SolidCraft 0.54.1 en de bijbehorende `solidcraft-cli.exe` beschikbaar zijn. Gebruik de volledige paden naar jouw installatie of uitgepakte SolidCraft-versie.
 2. Zet in SolidCraft **Preferences → Assistant → Agents through MCP → Let AI agents connect** aan. Controleer de daadwerkelijk luisterende poort; 27878 is de standaard, maar een bezette standaardpoort kan naar een volgende vrije poort leiden. Alternatief: start SolidCraft expliciet met control ingeschakeld:
 
 ```powershell
@@ -100,7 +100,7 @@ De ontwikkelcode is inmiddels gekwalificeerd met Forge DEV Step0061 en SolidCraf
 
 ## Regels tijdelijk uitschakelen
 
-Selecteer de gewenste regels in de Python-editor en klik **Comment** boven de editor. Zonder selectie wordt de huidige regel gebruikt. **Uncomment** verwijdert één commentaarlaag. Bestaande opmerkingen krijgen bij Comment bewust een extra laag, zodat dezelfde selectie met Uncomment exact kan worden hersteld. Lege regels blijven intact. Ctrl+Z en Ctrl+Shift+Z maken de bewerking ongedaan of opnieuw. De knoppen wijzigen alleen de broncode, voeren niets uit en slaan niets automatisch op. Een volledig uitgecommentarieerd Python-blok kan een ontbrekende suite opleveren; voeg zo nodig zelf `pass` toe. Named regions zijn nog niet beschikbaar in deze ontwikkelcheckpoint.
+Selecteer de gewenste regels in de Python-editor en klik **Comment** boven de editor. Zonder selectie wordt de huidige regel gebruikt. **Uncomment** verwijdert één commentaarlaag. Bestaande opmerkingen krijgen bij Comment bewust een extra laag, zodat dezelfde selectie met Uncomment exact kan worden hersteld. Lege regels blijven intact. Ctrl+Z en Ctrl+Shift+Z maken de bewerking ongedaan of opnieuw. De knoppen wijzigen alleen de broncode, voeren niets uit en slaan niets automatisch op. Een volledig uitgecommentarieerd Python-blok kan een ontbrekende suite opleveren; voeg zo nodig zelf `pass` toe. Zie de sectie Regions hieronder.
 
 ## Ontwikkelcheckpoint Step0062
 
