@@ -163,7 +163,7 @@ fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,sto
         .env_remove("FORGE_REMOTE_MCP_TOKEN");
     let limits=Limits{request:32*1024,reply:64*1024,total_in:2*1024*1024,total_out:16*1024*1024,
         stderr:1024*1024,requests:512,frames:8192,call:WRITE,run:LIFETIME,cleanup:Duration::from_secs(3)};
-    let mut peer=Peer::launch_group(command,limits).map_err(|e|format!("Agent launch failed: {e:?}"))?;
+    let mut peer=Peer::launch_streaming(command,limits).map_err(|e|format!("Agent launch failed: {e:?}"))?;
     let result=conversation(&mut peer,cwd_text,grant.as_ref(),rx,stop,shared,state);
     stop.store(true,Ordering::Release);
     peer.close_group().map_err(|_|"Agent process or pipe cleanup could not be verified; restart Remote before reconnecting".to_owned())?;
