@@ -47,6 +47,9 @@ class StructureTests(unittest.TestCase):
 
     def test_parallel_jobs_and_aggregate_gate(self):
         workflow = yaml.safe_load(Path(".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        triggers = workflow.get("on", workflow.get(True))
+        self.assertEqual(triggers["pull_request"]["types"], ["opened", "synchronize", "reopened"])
+        self.assertEqual(triggers["push"]["branches"], ["dev"])
         jobs = workflow["jobs"]
         self.assertEqual(jobs["verify"]["needs"], "plan")
         self.assertEqual(jobs["qualify"]["needs"], "plan")

@@ -21,3 +21,5 @@ resource interference, keep the platform at one worker rather than
 waiving tests. Unit test bounded scheduling, independent directories,
 failure retention and complete results. No product or test-contract
 changes. Stacked on CI #138, do not merge before parent and full preview.
+
+2026-12-03 actual full Linux/Windows run 47208708663 passed all 21 cases per platform. Native case wall interval was 43.7s Linux and 152.7s Windows; prior S63 serial same-inventory run 47202400245 was 128.5s and 275.1s, and recent S77 serial run 47202464471 was 91.4s and 166.3s. Runner performance differs; these are observed timings, not guaranteed speedup. Full parallel preview platform jobs completed in 427.8s/530.1s. #138 and #140 merged; reconcile qualified scheduler/runner blobs unchanged onto dev, retain fast PR profile for the CI-only reconciliation, and full extended preview after integration. Do not trigger a third redundant full PR qualification.
