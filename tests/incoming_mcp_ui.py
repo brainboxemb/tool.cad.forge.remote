@@ -307,6 +307,9 @@ def main():
         click("ui.assistant_close")
         wait(status,lambda v:not v["assistant"]["open"])
         rpc("editor.select_tab",{"id":binding["tab_id"]})
+        # Tab switching advances the owner revision even when source text is unchanged.
+        assert rpc("editor.get_source")["source"]==source
+        binding={"tab_id":rpc("editor.tabs")["active"],"revision":rpc("editor.get_source")["revision"]}
         case("assistant-mcp-source-grant-tab-revoke")
         assistant_endpoint=share_assistant()
         click("ui.assistant_disconnect")
