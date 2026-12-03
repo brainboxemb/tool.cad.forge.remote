@@ -1,6 +1,6 @@
 //! Local, opt-in ACP conversation worker. This is not a security sandbox.
 //! The selected agent executes with the owner's OS permissions.
-use super::{ConfigStatus, Event, Phase, Session, attachments::{Attachment,Kind}, wire::ConfigOption};
+use super::{ConfigStatus, Event, Phase, Session, attachments::{Attachment,Kind}, wire::ConfigOption,grant::McpGrant};
 use crate::process_transport::{Limits, Peer, strict_rpc::strict_json};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, SyncSender, TryRecvError}};
@@ -49,7 +49,8 @@ pub struct Connection {
     sequence:u64,
 }
 impl Connection {
-    pub fn start(launch:Launch)->Result<Self,String>{
+    pub fn start(launch:Launch)->Result<Self,String>{Self::start_with_grant(launch,None)}
+    pub fn start_with_grant(launch:Launch,grant:Option<McpGrant>)->Result<Self,String>{
         if !launch.executable.is_absolute()||!launch.directory.is_absolute()||launch.arguments.len()>64
             ||launch.arguments.iter().any(|a|a.len()>4096||a.chars().any(char::is_control)){
             return Err("Select an absolute executable and working directory.".into());
@@ -61,7 +62,8 @@ impl Connection {
         let flag=stop.clone();
         let worker=thread::Builder::new().name("assistant-acp".into()).spawn(move||{
             let mut state=Snapshot{phase:Phase::Initializing,..Snapshot::default()};
-            let result=run(launch,rx,&flag,&shared,&mut state);
+            let result=run(launch,grant,rx,&flag,&shared,&mut state);
+            flag.store(true,Ordering::Release);
             state.attachments.clear();state.config.clear();
             match result{
                 Ok(())=>{state.phase=Phase::Disconnected;state.error=None;}
@@ -82,6 +84,7 @@ impl Connection {
     }
     pub fn disconnect(&self){self.stop.store(true,Ordering::Release);}
     pub fn finished(&self)->bool{self.worker.is_finished()}
+    pub fn access_active(&self)->bool{!self.stop.load(Ordering::Acquire)&&!self.finished()}
 }
 impl Drop for Connection{fn drop(&mut self){self.disconnect();}}
 
@@ -95,7 +98,7 @@ fn sync(state:&mut Snapshot,session:&Session){
     state.attachments=session.attachments().to_vec();
     if let Some(last)=state.turns.last_mut(){last.events=session.events().to_vec();}
 }
-fn run(launch:Launch,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
+fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
     shared:&Mutex<Snapshot>,state:&mut Snapshot)->Result<(),String>{
     let cwd=launch.directory.canonicalize().map_err(|_|"Working directory is unavailable")?;
     if !cwd.is_dir(){return Err("Working directory is not a directory".into());}
@@ -109,7 +112,8 @@ fn run(launch:Launch,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
     let limits=Limits{request:32*1024,reply:64*1024,total_in:2*1024*1024,total_out:16*1024*1024,
         stderr:1024*1024,requests:512,frames:8192,call:WRITE,run:LIFETIME,cleanup:Duration::from_secs(3)};
     let mut peer=Peer::launch_group(command,limits).map_err(|e|format!("Agent launch failed: {e:?}"))?;
-    let result=conversation(&mut peer,cwd_text,rx,stop,shared,state);
+    let result=conversation(&mut peer,cwd_text,grant.as_ref(),rx,stop,shared,state);
+    stop.store(true,Ordering::Release);
     peer.close_group().map_err(|_|"Agent process or pipe cleanup could not be verified; restart Remote before reconnecting".to_owned())?;
     result
 }
@@ -117,7 +121,7 @@ fn send(peer:&mut Peer,message:serde_json::Value)->Result<(),String>{
     peer.send_frame(message.to_string().as_bytes(),Instant::now()+WRITE)
         .map_err(|e|format!("Agent transport write failed: {e:?}"))
 }
-fn conversation(peer:&mut Peer,cwd:&str,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
+fn conversation(peer:&mut Peer,cwd:&str,grant:Option<&McpGrant>,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
     shared:&Mutex<Snapshot>,state:&mut Snapshot)->Result<(),String>{
     let mut session=Session::default();
     let init=session.initialize(env!("CARGO_PKG_VERSION")).map_err(|_|"Could not initialize ACP")?;
@@ -165,12 +169,13 @@ fn conversation(peer:&mut Peer,cwd:&str,rx:mpsc::Receiver<(u64,Command)>,stop:&A
         match peer.try_read().map_err(|e|format!("Agent transport ended: {e:?}"))?{
             Some(frame)=>{
                 let message=strict_json(&frame).map_err(|_|"Invalid ACP JSON frame")?;
+                if grant.is_some_and(|g|g.echoed(&message)){return Err("Agent echoed a private MCP credential; access revoked".into());}
                 let before=session.phase();
                 if let Some(reply)=session.receive(&message).map_err(|e|format!("Agent protocol rejected: {e:?}"))?{
                     send(peer,reply)?;
                 }
                 if before==Phase::Initializing&&session.phase()==Phase::CreatingSession{
-                    let new=session.new_session(cwd).map_err(|_|"Could not create ACP session")?;
+                    let new=session.new_session_with_mcp(cwd,grant).map_err(|e|if e==super::Error::Unsupported{"Selected agent does not advertise ACP HTTP MCP support"}else{"Could not create ACP session"})?;
                     send(peer,new)?;deadline=Some(Instant::now()+HANDSHAKE);
                 }
                 if session.phase()==Phase::Ready{deadline=None;}
