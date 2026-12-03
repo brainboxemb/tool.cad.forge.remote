@@ -30,6 +30,8 @@ def main():
     peer=Path(__file__).parent/"fixtures"/"acp_chat_peer.py"
     adapter.write_text(f"#!{sys.executable}\n"+peer.read_text(encoding="utf-8"),encoding="utf-8")
     adapter.chmod(0o700)
+    worker_identity=json.loads(subprocess.check_output([sys.argv[1],"--validation-identity-json"],encoding="utf-8",timeout=15))
+    if worker_identity is not None:adapter.with_suffix(".validation_enabled").touch()
     copilot=Path(fake.name)/"copilot"
     copilot.write_bytes(adapter.read_bytes());copilot.chmod(0o700)
     process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token,
@@ -586,13 +588,21 @@ def main():
         unrelated=rpc("editor.get_source")["source"]
         type_control("ui.assistant_prompt","update fixture")
         click("ui.assistant_send")
-        wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready" and v["assistant"]["chat"]["turn_count"]==1,30)
+        wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready" and v["assistant"]["chat"]["turn_count"]==1,150 if worker_identity else 30)
         assert adapter.with_suffix(".models_done").is_file()
         assert rpc("editor.get_source")["source"]==unrelated
         assert status()["enabled"] and status()["model_mode"]
         rpc("editor.select_tab",{"id":new_tabs[0]["id"]})
         assert rpc("editor.get_source")["source"].startswith("# agent-updated fixture")
         assert rpc("ui.state")["ai_origin"]
+        if worker_identity:
+            validated=json.loads(adapter.with_suffix(".validation_done").read_text(encoding="utf-8"))
+            current=rpc("ui.state")["validation"]
+            assert current==validated,(current,validated)
+            click("ui.validation_status")
+            wait(lambda:rpc("ui.state"),lambda v:v["output_tab"]=="problems")
+            screenshot("assistant-validated-model-problems")
+            case("assistant-model-validate-and-correct")
         assert not {c["id"]:c for c in rpc("app.commands")}["build.start"]["enabled"]
         assert any(a["operation"]=="model_update" and a["outcome"]=="Completed on owner" for a in status()["activity"])
         assert any(a["operation"]=="model_update" and a["outcome"]=="Rejected" for a in status()["activity"])

@@ -19,7 +19,7 @@ toolchain:
       sha256: 447eb6fd9fd2a4df44682a64aee8d5ec7191cc817c38e9c2d150d04ace2142c4
 shared_runtime:
   repository: brainboxemb/lib.rs.cad.forge.runtime
-  revision: 3a63dfaa8a54862d0037026d8d95ea4b1d8dd5f0
+  revision: d2d26fec4284ad60c4674bd5ce4b448c6ae57b93
 actions:
   validate: {needs: []}
   mcp-dependency-refresh: {needs: [prepare-runtime]}
@@ -33,6 +33,8 @@ actions:
   unit: {needs: [dependencies]}
   stub: {needs: [unit]}
   prepare-forge: {needs: [prepare-runtime]}
+  prepare-validation: {needs: [prepare-runtime]}
+  validation-acceptance: {needs: []}
   runtime: {needs: [stub, prepare-forge]}
   worker-build: {needs: [runtime]}
   host: {needs: [validate]}
@@ -54,6 +56,8 @@ profiles:
   mcp-ui: {actions: [mcp-ui-test], platforms: [linux], gui: true}
   mcp-cross: {actions: [mcp-ui-test], platforms: [linux, windows], secondary_profile: mcp-win, gui: true}
   mcp-win: {actions: [mcp-windows-test], platforms: [linux]}
+  validation-cross: {actions: [prepare-validation, mcp-ui-test, validation-acceptance], platforms: [linux, windows], secondary_profile: validation-win, gui: true}
+  validation-win: {actions: [prepare-validation, mcp-windows-test, validation-acceptance], platforms: [linux]}
   mcp-sdk-lock: {actions: [mcp-sdk-lock], platforms: [linux]}
   mcp-sdk: {actions: [mcp-sdk-probe], platforms: [linux]}
   fast: {actions: [stub], platforms: [linux]}
@@ -67,15 +71,17 @@ profiles:
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
   consumer-native: {actions: [desktop-native], platforms: [linux]}
   preview: {actions: [desktop-e2e, package-preview], platforms: [linux, windows], secondary_profile: platform, gui: true}
-  assistant-preview: {actions: [assistant-preview-linux, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
-  assistant-preview-win: {actions: [assistant-preview-windows, package-assistant-preview], platforms: [linux]}
+  assistant-preview: {actions: [prepare-validation, assistant-preview-linux, validation-acceptance, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
+  assistant-preview-win: {actions: [prepare-validation, assistant-preview-windows, validation-acceptance, package-assistant-preview], platforms: [linux]}
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:
   native_workers: {linux: 3, windows: 2, macos: 2}
-  rust_actions: [mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  rust_actions: [prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   input_caches:
+    - actions: [prepare-validation]
+      paths: [.cache/validation-worker-targets]
     - actions: [prepare-forge]
       paths: [.cache/shared-runtime]
     - actions: [host]

@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from .configuration import read_config
 
-ACTIONS = frozenset("validate prepare-runtime dependencies unit stub prepare-forge runtime worker-build host staging-host-observe staging-host-adapter native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-sdk-lock mcp-sdk-probe mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
+ACTIONS = frozenset("validate prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-sdk-lock mcp-sdk-probe mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
 PLATFORMS = ("linux", "windows", "macos")
 
 
@@ -45,6 +45,14 @@ def load_config(path):
             gates=[a for a in ("assistant-preview-linux","assistant-preview-windows") if a in selected]
             if len(gates)!=1 or selected.index(gates[0])>selected.index("package-assistant-preview"):
                 raise ValueError(f"Assistant packaging requires preceding platform gate: {name}")
+        if "prepare-validation" in selected:
+            builds=[a for a in ("desktop-build","mcp-ui-build") if a in selected]
+            if len(builds)!=1 or "validation-acceptance" not in selected or not (
+                selected.index("prepare-validation")<selected.index(builds[0])<selected.index("validation-acceptance")
+            ):
+                raise ValueError(f"Validation worker requires paired application gate: {name}")
+            if "package-assistant-preview" in selected and selected.index("validation-acceptance")>selected.index("package-assistant-preview"):
+                raise ValueError(f"Validation acceptance must precede packaging: {name}")
         platforms = profile["platforms"]
         if not platforms or platforms[0] != "linux" or len(set(platforms)) != len(platforms) or not set(platforms) <= set(PLATFORMS):
             raise ValueError(f"Invalid platform list: {name}")

@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from . import identity, preview, runtime_dependency, forge_reference
+from . import identity, preview, runtime_dependency, forge_reference, validation_package
 from .console import echo
 
 
@@ -117,6 +117,13 @@ class Build:
 
     def prepare_forge(self):
         runtime_dependency.prepare_sources(ROOT, self.runtime_path, self._command)
+
+    def prepare_validation(self):
+        self.validation_identity = validation_package.build(ROOT, self.runtime_path, self.identity, self._command)
+        self.report["validation_identity"] = self.validation_identity
+
+    def validation_acceptance(self):
+        self.report["validation_acceptance"] = validation_package.qualify(ROOT, self._executable("forge-cad-remote"), self.identity)
 
     def _assistant_features(self):
         return ("--features", "incoming-mcp") if any(a in self.actions for a in ("assistant-preview-linux","assistant-preview-windows","package-assistant-preview")) else ()
@@ -231,6 +238,9 @@ class Build:
     def _cargo(self, name, action, *args, env=None):
         env = dict(os.environ if env is None else env)
         env.setdefault("FORGE_TEST_PYTHON", sys.executable)
+        env.pop("FORGE_REMOTE_VALIDATION_IDENTITY", None)
+        if getattr(self,"validation_identity",None):
+            env["FORGE_REMOTE_VALIDATION_IDENTITY"] = json.dumps(self.validation_identity,separators=(",",":"))
         env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
         env["FORGE_REMOTE_BUILD_IDENTITY"] = json.dumps(self.identity, separators=(",", ":"), ensure_ascii=True)
         self._command(name, "cargo", action, "--locked", *args, env=env)
