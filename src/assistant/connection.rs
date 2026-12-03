@@ -2,7 +2,7 @@
 //! The selected agent executes with the owner's OS permissions.
 use super::{ConfigStatus, Event, Phase, Session, attachments::{Attachment,Kind}, wire::ConfigOption,grant::McpGrant};
 use crate::process_transport::{Limits, Peer, strict_rpc::strict_json};
-use std::path::PathBuf;
+use std::{cell::RefCell,path::PathBuf};
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, SyncSender, TryRecvError}};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -44,7 +44,8 @@ pub struct Snapshot {
 pub struct Connection {
     commands:SyncSender<(u64,Command)>,
     stop:Arc<AtomicBool>,
-    snapshot:Arc<Mutex<Snapshot>>,
+    snapshot:Arc<Mutex<Arc<Snapshot>>>,
+    cached:RefCell<Arc<Snapshot>>,
     worker:JoinHandle<()>,
     sequence:u64,
 }
@@ -57,7 +58,9 @@ impl Connection {
         }
         let (commands,rx)=mpsc::sync_channel(4);
         let stop=Arc::new(AtomicBool::new(false));
-        let snapshot=Arc::new(Mutex::new(Snapshot{phase:Phase::Initializing,..Snapshot::default()}));
+        let initial=Arc::new(Snapshot{phase:Phase::Initializing,..Snapshot::default()});
+        let cached=RefCell::new(initial.clone());
+        let snapshot=Arc::new(Mutex::new(initial));
         let shared=snapshot.clone();
         let flag=stop.clone();
         let worker=thread::Builder::new().name("assistant-acp".into()).spawn(move||{
@@ -71,10 +74,11 @@ impl Connection {
             }
             publish(&shared,&state);
         }).map_err(|_|"Could not start Assistant worker".to_owned())?;
-        Ok(Self{commands,stop,snapshot,worker,sequence:0})
+        Ok(Self{commands,stop,snapshot,cached,worker,sequence:0})
     }
-    pub fn snapshot(&self)->Snapshot{
-        self.snapshot.lock().unwrap_or_else(|e|e.into_inner()).clone()
+    /// UI reads the latest immutable view or the previous view without waiting.
+    pub fn snapshot(&self)->Arc<Snapshot>{
+        read_snapshot(&self.snapshot,&self.cached)
     }
     pub fn submit(&mut self,command:Command)->Result<u64,String>{
         if self.stop.load(Ordering::Acquire)||self.finished(){return Err("Agent is disconnected".into());}
@@ -108,8 +112,19 @@ fn ordinary_drive_path(path:PathBuf)->Result<PathBuf,String>{
     }
 }
 
-fn publish(shared:&Mutex<Snapshot>,state:&Snapshot){
-    *shared.lock().unwrap_or_else(|e|e.into_inner())=state.clone();
+fn read_snapshot(shared:&Mutex<Arc<Snapshot>>,cached:&RefCell<Arc<Snapshot>>)->Arc<Snapshot>{
+    if let Ok(value)=shared.try_lock(){
+        let next=Arc::clone(&value);
+        drop(value);
+        *cached.borrow_mut()=next;
+    }
+    Arc::clone(&cached.borrow())
+}
+fn publish(shared:&Mutex<Arc<Snapshot>>,state:&Snapshot){
+    // Build the view before acquiring the lock; drop the old Arc after releasing it.
+    let next=Arc::new(state.clone());
+    let previous={let mut slot=shared.lock().unwrap_or_else(|e|e.into_inner());std::mem::replace(&mut *slot,next)};
+    drop(previous);
 }
 fn sync(state:&mut Snapshot,session:&Session){
     state.phase=session.phase();
@@ -119,7 +134,7 @@ fn sync(state:&mut Snapshot,session:&Session){
     if let Some(last)=state.turns.last_mut(){last.events=session.events().to_vec();}
 }
 fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
-    shared:&Mutex<Snapshot>,state:&mut Snapshot)->Result<(),String>{
+    shared:&Mutex<Arc<Snapshot>>,state:&mut Snapshot)->Result<(),String>{
     let cwd=launch.directory.canonicalize().map_err(|_|"Working directory is unavailable")?;
     #[cfg(windows)]
     let cwd=ordinary_drive_path(cwd)?;
@@ -144,7 +159,7 @@ fn send(peer:&mut Peer,message:serde_json::Value)->Result<(),String>{
         .map_err(|e|format!("Agent transport write failed: {e:?}"))
 }
 fn conversation(peer:&mut Peer,cwd:&str,grant:Option<&McpGrant>,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
-    shared:&Mutex<Snapshot>,state:&mut Snapshot)->Result<(),String>{
+    shared:&Mutex<Arc<Snapshot>>,state:&mut Snapshot)->Result<(),String>{
     let mut session=Session::default();
     let init=session.initialize(env!("CARGO_PKG_VERSION")).map_err(|_|"Could not initialize ACP")?;
     send(peer,init)?;
@@ -212,10 +227,34 @@ fn conversation(peer:&mut Peer,cwd:&str,grant:Option<&McpGrant>,rx:mpsc::Receive
         }
     }
 }
+
+#[cfg(test)]
+mod snapshot_tests{
+    use super::*;
+    #[test]
+    fn contended_snapshot_read_returns_previous_arc_and_recovers_final_state(){
+        let initial=Arc::new(Snapshot{phase:Phase::Initializing,..Snapshot::default()});
+        let shared=Mutex::new(initial.clone());
+        let cache=RefCell::new(initial.clone());
+        let mut writer=shared.lock().unwrap();
+        *writer=Arc::new(Snapshot{phase:Phase::Ready,..Snapshot::default()});
+        // Holding the lock on this same thread makes any blocking read deadlock.
+        assert!(Arc::ptr_eq(&read_snapshot(&shared,&cache),&initial));
+        drop(writer);
+        let ready=read_snapshot(&shared,&cache);
+        assert_eq!(ready.phase,Phase::Ready);
+        assert!(Arc::ptr_eq(&ready,&read_snapshot(&shared,&cache)));
+        publish(&shared,&Snapshot{phase:Phase::Failed,error:Some("fixture".into()),..Snapshot::default()});
+        let final_state=read_snapshot(&shared,&cache);
+        assert_eq!(final_state.phase,Phase::Failed);
+        assert_eq!(final_state.error.as_deref(),Some("fixture"));
+    }
+}
+
 #[cfg(all(test,windows))]
 mod windows_tests{
     use super::*;
-    fn wait(c:&Connection,check:impl Fn(&Snapshot)->bool)->Snapshot{
+    fn wait(c:&Connection,check:impl Fn(&Snapshot)->bool)->Arc<Snapshot>{
         let deadline=Instant::now()+Duration::from_secs(15);
         loop{
             let state=c.snapshot();

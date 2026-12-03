@@ -2,7 +2,7 @@
 use crate::{commands::Command, mcp_server::{ReadAccess, SourceBinding},
     mcp_proposal::{ProposalOwner, ProposalGrant, SourceContext, Review, MAX_PROPOSAL_JSON},workspace::Workspace};
 use serde_json::{Value,json};
-use std::{collections::VecDeque, marker::PhantomData, rc::Rc, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, SyncSender, TrySendError, TryRecvError}}, time::{Duration, Instant}};
+use std::{collections::VecDeque, marker::PhantomData, rc::Rc, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}, mpsc::{self, Receiver, SyncSender, TrySendError, TryRecvError}}, time::{Duration, Instant}};
 
 const CAPACITY: usize = 8;
 const MAX_ARGUMENT_BYTES: usize = 4096;
@@ -48,8 +48,41 @@ pub enum BridgeError { Disabled, Full, Expired, Closed, Invalid, Rejected, Cance
 
 pub type ReadResult = Result<Value, BridgeError>;
 
+/// Single-writer (UI owner) atomic grant state. Readers take one coherent
+/// generation/flags snapshot; no cross-thread mutex is needed for revocation.
 #[derive(Default)]
-struct State { generation: u64, enabled: bool, closed: bool }
+struct State(AtomicU64);
+impl State{
+    const ENABLED:u64=1;
+    const CLOSED:u64=2;
+    fn check(&self,generation:u64)->Result<(),BridgeError>{
+        let value=self.0.load(Ordering::Acquire);
+        if value&Self::CLOSED!=0{return Err(BridgeError::Closed);}
+        if value&Self::ENABLED==0||value>>2!=generation{return Err(BridgeError::Disabled);}
+        Ok(())
+    }
+    fn enabled(&self)->bool{self.0.load(Ordering::Acquire)&3==Self::ENABLED}
+    fn enable(&self)->Result<u64,BridgeError>{
+        let value=self.0.load(Ordering::Acquire);
+        if value&Self::CLOSED!=0{return Err(BridgeError::Closed);}
+        self.0.store(value|Self::ENABLED,Ordering::Release);
+        Ok(value>>2)
+    }
+    fn revoke(&self)->Result<(),BridgeError>{
+        let value=self.0.load(Ordering::Acquire);
+        if value&Self::CLOSED!=0{return Err(BridgeError::Closed);}
+        let generation=value>>2;
+        if generation==u64::MAX>>2{
+            self.close();return Err(BridgeError::Closed);
+        }
+        self.0.store((generation+1)<<2,Ordering::Release);
+        Ok(())
+    }
+    fn close(&self){
+        let value=self.0.load(Ordering::Acquire);
+        self.0.store((value&!Self::ENABLED)|Self::CLOSED,Ordering::Release);
+    }
+}
 
 struct Request {
     generation: u64,
@@ -65,14 +98,14 @@ enum Kind { Catalogue, Call(String, Value) }
 pub struct ReadClient {
     generation: u64,
     proposals:bool,
-    state: Arc<Mutex<State>>,
+    state: Arc<State>,
     sender: SyncSender<Request>,
 }
 
 pub struct PendingRead {
     deadline: Instant,
     generation: u64,
-    state: Arc<Mutex<State>>,
+    state: Arc<State>,
     cancelled: Arc<AtomicBool>,
     receiver: Receiver<ReadResult>,
 }
@@ -81,6 +114,7 @@ impl PendingRead {
     pub fn wait(self) -> ReadResult {
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() { return Err(BridgeError::Expired); }
+        self.state.check(self.generation)?;
         match self.receiver.recv_timeout(remaining) {
             Ok(result) if Instant::now() < self.deadline => {
                 self.deliver(result)
@@ -94,6 +128,7 @@ impl PendingRead {
     /// undispatched work; never keep a blocking worker alive after disconnect.
     pub fn try_wait(&self) -> Option<ReadResult> {
         if Instant::now() >= self.deadline { return Some(Err(BridgeError::Expired)); }
+        if let Err(error)=self.state.check(self.generation){return Some(Err(error));}
         match self.receiver.try_recv() {
             Ok(result) => Some(self.deliver(result)),
             Err(TryRecvError::Empty) => None,
@@ -103,9 +138,7 @@ impl PendingRead {
 
     fn deliver(&self, result: ReadResult) -> ReadResult {
         if Instant::now() >= self.deadline { return Err(BridgeError::Expired); }
-        let state = self.state.lock().map_err(|_| BridgeError::Closed)?;
-        if state.closed { return Err(BridgeError::Closed); }
-        if !state.enabled || state.generation != self.generation { return Err(BridgeError::Disabled); }
+        self.state.check(self.generation)?;
         result
     }
 }
@@ -132,9 +165,7 @@ impl ReadClient {
         if timeout.is_zero() || timeout > MAX_WAIT { return Err(BridgeError::Invalid); }
         let deadline = Instant::now() + timeout;
         let (reply, receiver) = mpsc::sync_channel(1);
-        let state = self.state.lock().map_err(|_| BridgeError::Closed)?;
-        if state.closed { return Err(BridgeError::Closed); }
-        if !state.enabled || state.generation != self.generation { return Err(BridgeError::Disabled); }
+        self.state.check(self.generation)?;
         let cancelled = Arc::new(AtomicBool::new(false));
         let request = Request { generation:self.generation, deadline, kind, reply, cancelled:cancelled.clone() };
         match self.sender.try_send(request) {
@@ -147,7 +178,7 @@ impl ReadClient {
 
 /// Created and kept by the UI thread; deliberately !Send and !Sync.
 pub struct ReadOwner {
-    state: Arc<Mutex<State>>,
+    state: Arc<State>,
     sender: SyncSender<Request>,
     receiver: Receiver<Request>,
     access: ReadAccess,
@@ -161,7 +192,7 @@ pub struct ReadOwner {
 impl Default for ReadOwner {
     fn default() -> Self {
         let (sender, receiver) = mpsc::sync_channel(CAPACITY);
-        Self { state:Arc::new(Mutex::new(State::default())), sender, receiver,
+        Self { state:Arc::new(State::default()), sender, receiver,
             access:ReadAccess::default(), proposals:ProposalOwner::default(),proposal_grant:None,activity:VecDeque::with_capacity(ACTIVITY_CAPACITY),sequence:0,_owner:PhantomData }
     }
 }
@@ -171,10 +202,8 @@ impl ReadOwner {
     pub fn enable(&mut self, source: Option<SourceBinding>) -> Result<ReadClient, BridgeError> {
         self.disable()?;
         self.access.enable(source).map_err(|_| BridgeError::Closed)?;
-        let mut state = self.state.lock().map_err(|_| BridgeError::Closed)?;
-        if state.closed { return Err(BridgeError::Closed); }
-        state.enabled = true;
-        Ok(ReadClient {generation:state.generation,proposals:false,state:self.state.clone(),sender:self.sender.clone()})
+        let generation=self.state.enable()?;
+        Ok(ReadClient {generation,proposals:false,state:self.state.clone(),sender:self.sender.clone()})
     }
 
     /// Local UI explicitly grants one proposal alongside access to the exact source.
@@ -187,7 +216,7 @@ impl ReadOwner {
     }
 
     pub fn enabled(&self)->bool{
-        self.state.lock().is_ok_and(|state|state.enabled && !state.closed)
+        self.state.enabled()
     }
 
     pub fn proposal_pending(&self)->bool{self.proposals.pending()}
@@ -238,20 +267,16 @@ impl ReadOwner {
     pub fn disable(&mut self) -> Result<(), BridgeError> {
         self.proposals.revoke();
         self.proposal_grant=None;
-        {
-            let mut state = self.state.lock().map_err(|_| BridgeError::Closed)?;
-            state.enabled = false;
-            state.generation = state.generation.checked_add(1).ok_or(BridgeError::Closed)?;
-        }
+        let revoked=self.state.revoke();
         self.access.disable().map_err(|_| BridgeError::Closed)?;
         self.reject_queued(BridgeError::Disabled);
-        Ok(())
+        revoked
     }
 
     pub fn close(&mut self) {
         self.proposals.revoke();
         self.proposal_grant=None;
-        if let Ok(mut state) = self.state.lock() { state.closed = true; state.enabled = false; }
+        self.state.close();
         let _ = self.access.disable();
         self.reject_queued(BridgeError::Closed);
     }
@@ -296,11 +321,7 @@ impl ReadOwner {
                 invoke: impl FnMut(Command, Value) -> Result<Value, String>) -> ReadResult {
         if request.cancelled.load(Ordering::Acquire) { return Err(BridgeError::Cancelled); }
         if Instant::now() >= request.deadline { return Err(BridgeError::Expired); }
-        {
-            let state = self.state.lock().map_err(|_| BridgeError::Closed)?;
-            if state.closed { return Err(BridgeError::Closed); }
-            if !state.enabled || request.generation != state.generation { return Err(BridgeError::Disabled); }
-        }
+        self.state.check(request.generation)?;
         let is_proposal=matches!(&request.kind,Kind::Call(name,_) if name==PROPOSE);
         let result = match &request.kind {
             Kind::Catalogue => self.catalogue()?,
@@ -326,8 +347,11 @@ impl ReadOwner {
     }
 
     fn reject_queued(&self, error: BridgeError) {
-        while let Ok(request) = self.receiver.try_recv() {
-            let _ = request.reply.try_send(Err(error));
+        // A producer may have passed its generation check just before revoke.
+        // Drain at most one queue capacity; late arrivals fail dispatch/delivery.
+        for _ in 0..CAPACITY {
+            let Ok(request)=self.receiver.try_recv() else{break;};
+            let _=request.reply.try_send(Err(error));
         }
     }
 }
@@ -391,6 +415,26 @@ mod tests {
             assert!(p.wait().is_ok());
         }
         assert!(!owner.poll(binding(),|_,_|panic!("empty queue")));
+    }
+
+    #[test]
+    fn delayed_old_producer_cannot_dispatch_after_new_grant(){
+        let mut owner=ReadOwner::default();
+        let old=owner.enable(Some(binding())).unwrap();
+        // Simulate a producer preempted immediately after its admission check.
+        old.state.check(old.generation).unwrap();
+        let new=owner.enable(None).unwrap();
+        let (reply,receiver)=mpsc::sync_channel(1);
+        let deadline=Instant::now()+WAIT;
+        let cancelled=Arc::new(AtomicBool::new(false));
+        old.sender.try_send(Request{generation:old.generation,deadline,
+            kind:Kind::Call("editor_read".into(),json!({"tab_id":1,"revision":0})),
+            reply,cancelled:cancelled.clone()}).unwrap();
+        assert!(owner.poll(binding(),|_,_|panic!("old grant dispatched")));
+        assert_eq!(receiver.try_recv().unwrap(),Err(BridgeError::Disabled));
+        let current=new.catalogue(WAIT).unwrap();
+        assert!(owner.poll(binding(),|_,_|panic!("catalogue")));
+        assert!(current.wait().is_ok());
     }
 
     #[test]
