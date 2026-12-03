@@ -113,6 +113,36 @@ pub fn set_enabled(source: &str, start: usize, enabled: bool) -> Result<String, 
     Ok(output)
 }
 
+/// Transform the region and remap the editor selection in character coordinates.
+pub fn transform(source:&str,start:usize,enabled:bool,anchor:usize,cursor:usize)
+    -> Result<crate::editor_comments::Edit,&'static str>{
+    let count=source.chars().count();
+    if anchor>count||cursor>count{return Err("Invalid editor selection");}
+    let regions=discover(source)?;
+    let region=regions.iter().find(|r|r.start==start).ok_or("Unknown region")?;
+    let result=set_enabled(source,start,enabled)?;
+    let map=|position|if enabled==region.enabled{position}else{map_position(source,region,enabled,position)};
+    Ok(crate::editor_comments::Edit{source:result,anchor:map(anchor),cursor:map(cursor)})
+}
+
+fn map_position(source:&str,region:&Region,enabled:bool,index:usize)->usize{
+    let mut offset=0usize;
+    let mut delta=0isize;
+    for (line,text) in source.split_inclusive('\n').enumerate(){
+        let len=text.chars().count();
+        let change=if line==region.start{Some((OPEN.len(),DISABLED.len()))}
+            else if line>region.start&&line<region.end{Some((0,PREFIX.len()))}else{None};
+        if let Some((at,size))=change{
+            let at=offset+at;
+            if index<at{break;}
+            if enabled&&index<at+size{return (at as isize+delta) as usize;}
+            delta+=if enabled{-(size as isize)}else{size as isize};
+        }
+        offset+=len;
+    }
+    (index as isize+delta) as usize
+}
+
 struct Statement { decorator:bool,last:u8 }
 impl Statement{
     fn incomplete(&self)->bool{self.decorator||self.last==b':'}
@@ -224,6 +254,17 @@ mod tests{
             "# region A\nx=f'{1}'\n# endregion",
             "# region A\nx=(1\n# endregion",
         ]{assert!(discover(s).is_err(),"{s}");}
+    }
+    #[test]
+    fn remap_reverse_selection_and_unicode(){
+        let s="# region A\n# café\nx=1\n# endregion\nlast";
+        let anchor=s.chars().count();
+        let cursor=s.find("# café").unwrap();
+        let off=transform(s,0,false,anchor,cursor).unwrap();
+        assert_eq!(off.anchor,off.source.chars().count());
+        assert_eq!(off.cursor,cursor+DISABLED.len()+PREFIX.len());
+        let on=transform(&off.source,0,true,off.anchor,off.cursor).unwrap();
+        assert_eq!((on.source,on.anchor,on.cursor),(s.to_owned(),anchor,cursor));
     }
     #[test]
     fn source_cap_and_unknown_region(){

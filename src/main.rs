@@ -754,6 +754,34 @@ impl eframe::App for Editor {
                     if response.clicked(){line_action=Some(action);}
                 }
             });
+            let mut region_action=None;
+            match forge_cad_remote::editor_regions::discover(self.document.source()){
+                Ok(regions) if !regions.is_empty()=>{
+                    egui::ScrollArea::horizontal().id_salt("source_regions").show(ui,|ui|{
+                        ui.horizontal(|ui|{
+                            ui.label("Regions:");
+                            for region in regions{
+                                let mut enabled=region.enabled;
+                                let response=ui.push_id((self.document.active_id(),region.start),|ui|
+                                    ui.add_enabled(self.enabled(Command::SetSource),
+                                        egui::Checkbox::new(&mut enabled,region.name))).inner
+                                    .on_hover_text("Include or exclude this section in the saved Python source");
+                                let id=format!("ui.region.{}",region.start);
+                                if ui.is_rect_visible(response.rect){
+                                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                                        "checked":region.enabled,"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                                            "width":response.rect.width(),"height":response.rect.height()}}));
+                                }
+                                if response.changed(){
+                                    region_action=Some((region.start,enabled,self.document.revision()));
+                                }
+                            }
+                        });
+                    });
+                }
+                Ok(_)=>{}
+                Err(error)=>{ui.colored_label(ui.visuals().warn_fg_color,format!("Regions unavailable: {error}"));}
+            }
             ui.separator();
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
                 let remembered=self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|range);
@@ -773,7 +801,7 @@ impl eframe::App for Editor {
                         self.source_selection=Some((self.document.active_id(),self.document.revision(),range));
                     }
                 }
-                if let Some(action)=line_action{
+                if line_action.is_some() || region_action.is_some(){
                     use egui::text::{CCursor,CCursorRange};
                     let count=self.document.source().chars().count();
                     // A pointer click on a toolbar button can remove TextEdit focus.
@@ -783,7 +811,15 @@ impl eframe::App for Editor {
                     let before=self.document.source().to_owned();
                     let selection=CCursorRange::two(CCursor::new(usize::from(previous.secondary.index).min(count)),
                         CCursor::new(usize::from(previous.primary.index).min(count)));
-                    match forge_cad_remote::editor_comments::transform(&before,selection.secondary.index.into(),selection.primary.index.into(),action){
+                    let anchor=selection.secondary.index.into();
+                    let cursor=selection.primary.index.into();
+                    let edit=if let Some(action)=line_action{
+                        forge_cad_remote::editor_comments::transform(&before,anchor,cursor,action)
+                    }else if let Some((start,enabled,revision))=region_action{
+                        if revision!=self.document.revision(){Err("Stale region source revision")}
+                        else{forge_cad_remote::editor_regions::transform(&before,start,enabled,anchor,cursor)}
+                    }else{unreachable!()};
+                    match edit{
                         Ok(edit) if edit.source!=before=>{
                             let after=CCursorRange::two(CCursor::new(edit.anchor),CCursor::new(edit.cursor));
                             let params=json!({"source":edit.source,"expected_revision":self.document.revision(),"replace_dirty":true});

@@ -264,6 +264,44 @@ def main():
         assert rpc("editor.get_source")["source"] == saved["source"]
         rpc("editor.close_tab", {"id":second})
         assert rpc("build.status")["state"] == "idle"
+        # Named region controls mutate actual Python bytes, not a hidden runtime filter.
+        click_control("editor.new")
+        region_tab=wait_for(lambda:rpc("editor.tabs"),lambda v:len(v["tabs"])==2,10)["active"]
+        region_source="value = 1\n# region Extra\n# café\nvalue += 5\n# endregion\nprint(value)\n"
+        region_off="value = 1\n# region [disabled] Extra\n#| # café\n#| value += 5\n# endregion\nprint(value)\n"
+        current=rpc("editor.get_source")
+        rpc("editor.set_source",{"source":region_source,"expected_revision":current["revision"],"replace_dirty":True})
+        def checked(state,wanted):
+            return any(c["command"]=="ui.region.1" and c.get("checked") is wanted
+                       for c in state["controls"])
+        wait_for(lambda:rpc("ui.state"),lambda v:checked(v,True),10)
+        click_control("ui.region.1")
+        wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==region_off,10)
+        wait_for(lambda:rpc("ui.state"),lambda v:checked(v,False),10)
+        subprocess.run(["xdotool","key","--clearmodifiers","ctrl+z"],check=True)
+        wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==region_source,10)
+        subprocess.run(["xdotool","key","--clearmodifiers","ctrl+shift+z"],check=True)
+        wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==region_off,10)
+        rpc("editor.save_as",{"path":"region-disabled.py"})
+        assert (source_workspace/"region-disabled.py").read_bytes()==region_off.encode()
+        disabled_output=subprocess.check_output([sys.executable,"-I",str(source_workspace/"region-disabled.py")],text=True).strip()
+        assert disabled_output=="1"
+        rpc("editor.close_tab",{"id":region_tab})
+        rpc("editor.open",{"path":"region-disabled.py"})
+        region_tab=rpc("editor.tabs")["active"]
+        wait_for(lambda:rpc("ui.state"),lambda v:checked(v,False),10)
+        click_control("ui.region.1")
+        wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==region_source,10)
+        rpc("editor.save_as",{"path":"region-enabled.py"})
+        assert (source_workspace/"region-enabled.py").read_bytes()==region_source.encode()
+        enabled_output=subprocess.check_output([sys.executable,"-I",str(source_workspace/"region-enabled.py")],text=True).strip()
+        assert enabled_output=="6"
+        rpc("editor.close_tab",{"id":region_tab})
+        rpc("editor.select_tab",{"id":first})
+        assert rpc("editor.get_source")["source"]==saved["source"]
+        assert rpc("build.status")["state"]=="idle"
+        region_evidence={"disabled_output":disabled_output,"enabled_output":enabled_output,
+                         "exact_saved_roundtrip":True,"undo_redo":True,"reopened_disabled":True}
         # Exercise the explicit collapse control and the real panel resize edge.
         initial_height = rpc("ui.state")["dock_height"]
         click_control("ui.dock_toggle")
@@ -277,7 +315,7 @@ def main():
                         "sleep","0.2","mousemove","--window",window,str(x),str(y-80),
                         "sleep","0.2","mouseup","1"],check=True)
         resized = wait_for(lambda:rpc("ui.state"),lambda v:v["dock_height"] > expanded["dock_height"]+30,10)
-        evidence = {"result": "pass", "dock_initial":initial_height,"dock_resized":resized["dock_height"], "external_paste":pasted, "version":info["version"], "revision":info["revision"], "build_identity":identity, "commands": sorted(commands), "ui_state": state,
+        evidence = {"result": "pass", "dock_initial":initial_height,"dock_resized":resized["dock_height"], "external_paste":pasted, "region_controls":region_evidence, "version":info["version"], "revision":info["revision"], "build_identity":identity, "commands": sorted(commands), "ui_state": state,
                     "clipboard": clipboard,
                     "about_screenshot": about_screenshot, "about_clipboard_matches": True,
                     "editor_screenshot": screenshot("native-editor.png")}
