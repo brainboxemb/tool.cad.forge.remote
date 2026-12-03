@@ -184,8 +184,8 @@ impl Setup {
 
         };
         if was_docked{
-            let max=(root.available_width()-200.0).max(300.0);
-            egui::Panel::right("assistant_dock").resizable(true).default_size(420.0)
+            let max=assistant_max_width(root.available_width());
+            egui::Panel::right("assistant_dock").resizable(true).default_size(420.0_f32.min(max))
                 .size_range(300.0..=max).show(root,|ui|{
                     if active{body(ui);}else{
                         egui::ScrollArea::vertical().id_salt("assistant_docked_setup").show(ui,|ui|body(ui));
@@ -297,4 +297,23 @@ fn valid(form:&Form)->bool{
         !form.name.trim().is_empty()&&!form.name.chars().any(char::is_control)&&
         Path::new(&form.executable).is_absolute()&&!form.executable.chars().any(char::is_control)&&
         form.arguments.lines().count()<=64&&!form.arguments.chars().any(|c|c.is_control()&&c!='\n')
+}
+
+// Reserve a usable document column at the supported minimum window size.
+fn assistant_max_width(available: f32) -> f32 {
+    (available - 400.0).max(300.0)
+}
+
+#[cfg(test)]
+mod workbench_tests {
+    use super::assistant_max_width;
+    #[test]
+    fn assistant_preserves_document_width_at_supported_sizes() {
+        for available in [720.0, 1040.0, 1600.0] {
+            let max = assistant_max_width(available);
+            assert!(max >= 300.0);
+            assert!(available - max >= 400.0);
+        }
+        assert_eq!(assistant_max_width(600.0), 300.0);
+    }
 }

@@ -906,6 +906,20 @@ impl eframe::App for Editor {
                 });
             });
         });
+        // Reserve the Assistant column before laying out document diagnostics.
+        #[cfg(feature="incoming-mcp")]
+        if !self.close_prompt && !self.close_approved {
+            let blocked=!self.enabled(Command::SetSource);
+            if let Some(id)=self.incoming.show(root,&ctx,&self.document,blocked,&mut self.ui_controls){
+                let result=self.incoming.approve(id,&self.document,blocked)
+                    .and_then(|(command,args)|self.execute(command,args,&ctx,false));
+                if result.is_ok(){
+                    self.document.mark_ai_origin();
+                    self.output="AI-originated source applied without running. Run is blocked in this tab.".into();
+                }else if let Err(error)=&result{self.output=error.clone();}
+                self.incoming.applied(result.is_ok());
+            }
+        }
         let showing = self.dock_expanded;
         let mut toggle = false;
         let maximum = (root.available_height() - 150.0).max(155.0);
@@ -928,7 +942,7 @@ impl eframe::App for Editor {
             }
             self.ui_controls.push(json!({"command":"ui.dock_grip","enabled":true,
                 "rect":{"x":grip.min.x,"y":grip.min.y,"width":grip.width(),"height":grip.height()}}));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.strong("Diagnostics");
                 for (tab, label, id) in [
                     (OutputTab::Output, "Run output", "ui.output_tab"),
@@ -981,19 +995,6 @@ impl eframe::App for Editor {
         });
         self.dock_height = panel.response.rect.height();
         self.dock_expanded = if toggle {!showing} else {showing};
-        #[cfg(feature="incoming-mcp")]
-        if !self.close_prompt && !self.close_approved {
-            let blocked=!self.enabled(Command::SetSource);
-            if let Some(id)=self.incoming.show(root,&ctx,&self.document,blocked,&mut self.ui_controls){
-                let result=self.incoming.approve(id,&self.document,blocked)
-                    .and_then(|(command,args)|self.execute(command,args,&ctx,false));
-                if result.is_ok(){
-                    self.document.mark_ai_origin();
-                    self.output="AI-originated source applied without running. Run is blocked in this tab.".into();
-                }else if let Err(error)=&result{self.output=error.clone();}
-                self.incoming.applied(result.is_ok());
-            }
-        }
         let docked=self.editor_docked;
         egui::CentralPanel::default().show(root, |ui| {
             if docked{
