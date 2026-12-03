@@ -268,12 +268,12 @@ impl Incoming{
         }
     }
 
-    pub fn poll(&mut self,workspace:&mut Workspace,execution:&Execution,blocked:bool,mut read:impl FnMut(&Workspace,Command,Value)->Result<Value,String>){
+    pub fn poll(&mut self,workspace:&mut Workspace,execution:&Execution,blocked:bool,mut validation:Option<&mut forge_cad_remote::validation::ValidationService>,mut read:impl FnMut(&Workspace,Command,Value)->Result<Value,String>){
         self.reconcile(workspace,blocked);
         if !self.server.as_ref().is_some_and(Server::ready){return;}
         let current=SourceContext::from_workspace(workspace,blocked);
         for _ in 0..8{
-            let polled=if self.model_mode{self.owner.poll_models(workspace,execution,blocked)}
+            let polled=if self.model_mode{self.owner.poll_models_with_validation(workspace,execution,blocked,validation.as_deref_mut())}
                 else if self.proposal_mode{self.owner.poll_with_proposals(current,|c,v|read(workspace,c,v))}
                 else{self.owner.poll(current.binding(),|c,v|read(workspace,c,v))};
             if !polled{break;}
