@@ -168,7 +168,7 @@ impl Peer{
             failure,limits,reader_stop,started,requests:0,total_in:0,reaped:false,joined:false,closed:false})
     }
 
-    fn exchange(&mut self,request:&[u8])->Result<Vec<u8>,Failure>{
+    pub(crate) fn exchange(&mut self,request:&[u8])->Result<Vec<u8>,Failure>{
         if let Some(reason)=current(&self.failure){self.shutdown(true);return Err(reason);}
         if self.closed{return Err(Failure::Cleanup);}
         let result=self.exchange_inner(request);
@@ -233,7 +233,7 @@ impl Peer{
         }
     }
 
-    fn read_frame(&mut self,deadline:Instant)->Result<Vec<u8>,Failure>{
+    pub(crate) fn read_frame(&mut self,deadline:Instant)->Result<Vec<u8>,Failure>{
         if self.closed{return Err(Failure::Cleanup);}
         let reply=recv_until(&self.replies,&self.failure,deadline,Failure::ReadTimeout,Failure::Eof)?;
         if let Some(reason)=current(&self.failure){return Err(reason);}

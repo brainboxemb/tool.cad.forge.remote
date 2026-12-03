@@ -230,6 +230,7 @@ class Build:
 
     def _cargo(self, name, action, *args, env=None):
         env = dict(os.environ if env is None else env)
+        env.setdefault("FORGE_TEST_PYTHON", sys.executable)
         env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
         env["FORGE_REMOTE_BUILD_IDENTITY"] = json.dumps(self.identity, separators=(",", ":"), ensure_ascii=True)
         self._command(name, "cargo", action, "--locked", *args, env=env)
