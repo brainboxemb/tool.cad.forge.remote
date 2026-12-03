@@ -39,7 +39,7 @@ impl Table {
             if name.trim().is_empty() || !names.insert(name.clone()) { return Err("Blank or duplicate parameter name".into()); }
             let named = match item["source"].as_str() {
                 Some("user") => true,
-                Some("feature") => false,
+                Some("feature" | "sketch" | "driven") => false,
                 _ => return Err("Unknown parameter source".into()),
             };
             let favorite = match item.get("favorite") {
@@ -103,12 +103,15 @@ mod tests {
         let t = Table::from_snapshot(&json!([
             {"name":"width","expression":"60","unit":"mm","source":"user","display_value":60,
              "comment":"Main width","favorite":true,"used_by":["d1"],"error":null},
-            {"name":"d1","expression":"width/2","unit":"mm","source":"feature","display_value":30,"favorite":false}
+            {"name":"d1","expression":"width/2","unit":"mm","source":"feature","display_value":30,"favorite":false},
+            {"name":"d2","expression":"20","unit":"mm","source":"sketch","display_value":20},
+            {"name":"d3","expression":"10","unit":"mm","source":"driven","display_value":10,"read_only":true}
         ])).unwrap();
-        assert_eq!(t.counts(), (1,1,1));
+        assert_eq!(t.counts(), (1,3,1));
         assert_eq!(t.visible(&Filter::default()).next().unwrap().used_by, vec!["d1"]);
         assert_eq!(t.visible(&Filter { search:"MAIN".into(), favorites_only:true, ..Filter::default() }).count(),1);
         assert_eq!(t.visible(&Filter { dimensions:true, ..Filter::default() }).next().unwrap().value,"30");
+        assert_eq!(t.visible(&Filter { dimensions:true, ..Filter::default() }).map(|r|r.name.as_str()).collect::<Vec<_>>(),vec!["d1","d2","d3"]);
         assert_eq!(t.visible(&Filter { dimensions:true, favorites_only:true, ..Filter::default() }).count(),0);
     }
 

@@ -206,6 +206,14 @@ Optional incoming-mcp development UI only. Explicit refresh invokes a bounded fi
 
 Original Remote source: MIT, root LICENSE and Cargo SPDX metadata. Retain NOTICE.md and LICENSES/ for upstream adaptations; new preview packaging includes them. Embedded runtime, Forge and dependencies retain their own licenses. A full binary redistribution inventory is still outstanding.
 
+## Parent communication snapshots (#66)
+
+Per-operation worker retains the existing bounded redacted trace. A nonblocking shared snapshot feeds the GUI while busy; final trace is authoritative. Linux delayed plugin stdio peer and actual GUI 47104716894 proved a request appears before completion. No native staging or Python live output claim. Follow-up retains transport/endpoint identities, actual wire frames and loss markers without credentials.
+
+## External MCP client templates (#87)
+
+Existing authenticated loopback listener only. Codex TOML and Claude Code JSON templates refer to FORGE_REMOTE_MCP_TOKEN, copied separately on explicit local click. The generic connection-details copy remains. No client configuration writes, process launch, new grants or secret in templates/control state. Existing real HTTP/GUI suite verifies copy operations and authorization. ACP Assistant is optional and uses no second CAD or MCP stack.
+
 ## Parameter metadata (#85)
 
 The full native display snapshot is read within the verified post-publication token bracket. The existing user-only Draft and worker verification remain independent. Metadata parsing is bounded and fail-closed; absence falls back to the old numeric draft. No new mutation authority.

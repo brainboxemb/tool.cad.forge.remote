@@ -356,6 +356,12 @@ def main():
             wait_for(lambda: rpc("ui.state"), lambda v: any(
                 c["command"] == "build.start" and c["enabled"] for c in v["controls"]), 10)
             click("build.start")
+            # The deterministic peer waits for the close-test release file.
+            # Observe the actual request trace while the operation is still pending.
+            live=wait_for(lambda:rpc("ui.state"),lambda v:"→ tools/call forge-preview.build-source" in v["communication"],10)
+            assert rpc("build.status")["state"]=="running"
+            assert "← tools/call forge-preview.build-source" not in live["communication"]
+            evidence["live_communication_before_completion"]=True
             try:
                 wait_for(lambda:rpc("build.status"), lambda v:v["state"] == "running", 10)
                 request_close(focus_editor())

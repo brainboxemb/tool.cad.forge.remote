@@ -36,6 +36,7 @@ impl Setup {
         egui::Window::new("Assistant (setup preview)").open(&mut open).resizable(true)
             .default_width(430.0).show(ctx, |ui| {
                 ui.label("ACP adapters on this computer");
+                ui.label("Optional integrated chat. Existing external agents can use Tools → MCP Server independently.");
                 ui.label("Discovery only. Chat, connection and execution are not available.");
                 let button = ui.add_enabled(self.pending.is_none(), egui::Button::new("Refresh installed agents"));
                 super::record(controls,"ui.assistant_refresh",&button);

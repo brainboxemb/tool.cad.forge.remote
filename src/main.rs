@@ -28,6 +28,7 @@ struct Editor {
     output: String,
     pending: Option<Receiver<(Reply, Vec<String>)>>,
     trace: String,
+    live_trace: Option<communication::LiveTrace>,
     parameters: Option<Value>,
     parameter_draft: Option<Draft>,
     parameter_table: Option<Value>,
@@ -64,6 +65,7 @@ impl Default for Editor {
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
             trace: String::new(),
+            live_trace: None,
             parameters: None,
             parameter_draft: None,
             parameter_table: None,
@@ -412,9 +414,11 @@ impl Editor {
     fn start(&mut self, work: Work, ctx: &egui::Context) {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
+        let live=communication::LiveTrace::default();
+        self.live_trace=Some(live.clone());
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            communication::begin();
+            communication::begin_live(live);
             let reply = work.run(&NativeBackend);
             let _ = tx.send((reply, communication::finish()));
             ctx.request_repaint();
@@ -422,10 +426,14 @@ impl Editor {
     }
 
     fn poll(&mut self) {
+        if let Some(trace)=self.live_trace.as_ref().and_then(communication::LiveTrace::snapshot){
+            self.trace=trace;
+        }
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok((reply, trace)) => {
                     self.pending = None;
+                    self.live_trace=None;
                     self.trace = trace.join("\n");
                     let built = matches!(&reply, Reply::Built(_));
                     if let Reply::Built(Ok(output)) = &reply {
@@ -440,6 +448,7 @@ impl Editor {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
+                    self.live_trace=None;
                     self.execution.worker_lost();
                     self.output = "Worker ended. Reconnect and verify the CAD document.".into();
                 }
@@ -452,6 +461,9 @@ impl Editor {
 impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
+        if self.pending.is_some(){
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         if ctx.input(|i| i.viewport().close_requested()) {
             #[cfg(feature="incoming-mcp")]
             self.incoming.close_requested();

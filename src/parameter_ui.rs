@@ -88,7 +88,6 @@ fn show_table(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
                         }
                     }
                     if draft.pending().contains_key(&row.name) { ui.label("Pending"); }
-                    else { ui.label(&row.expression); }
                 });
             } else { ui.label(&row.expression); }
             ui.label(&row.value);
