@@ -181,3 +181,7 @@ Scoped Linux development gate passed: 47072535889 (28 real MCP/HTTP cases includ
 
 ### Optional MCP proposal review
 The optional incoming-mcp feature reuses the bounded ReadOwner queue and ProposalOwner exact-revision contract. Only the local pointer review dispatches SetSource after revocation and listener shutdown. Workspace origin blocks Build for the live tab and session-tracked saved paths; it is not persistent provenance, a sandbox, or an OS security boundary. The mcp-ui profile runs independent HTTP and actual pointer/clipboard tests; core tests cover the source guard. No new preview or runtime pin was selected.
+
+## Step0061 development checkpoint
+
+Shared runtime fcfbad980014669c83bb50e21754c00ee3f439f1, SolidCraft target 0.54.1. Combined consumer profile qualifies the actual Linux desktop and native Windows binary without packaging. All 17 native cases include direct Plate/Vent feature pattern, staged eight-parameter Vent batch and independent body-pattern centers. Existing Step0056 packaged preview remains unchanged. Windows GUI still requires manual acceptance.

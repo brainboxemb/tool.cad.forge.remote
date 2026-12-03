@@ -1,3 +1,5 @@
 # Native acceptance fixtures
 
 The three model files are unchanged source fixtures from Forge DEV Step0040 commit d5eec1513d35057227e54950d51bc641b64a52c4 (examples/<name>/model.py). Expected native volumes and parameter-change observations match the plugin's existing native cases. Do not change them merely to satisfy the remote's output. They are test inputs, not frozen runtime dependencies.
+
+Step0061 candidate (a59f99f01434ff64b75fb6df09dbab1cb492231a, upstream #243): exact consumer_plate/model.py replaces the former explicit feature-context version; shape_pattern_linear, rectangular and circular are unchanged upstream model files. direct_vent_pattern.py is the exact _SOURCE triple-quoted fixture from step0061/tests/backend/test_direct_vent_pattern_native.py. The independent worker test measures body centers, vent-wall coordinates, actual parameter values and staged batch edits against geometry formulas, not Forge-reported geometry alone. These four new cases require the qualified Step0061 shared runtime pin; do not activate the native gate until migration is ready.
