@@ -99,7 +99,7 @@ impl Setup {
         let mut add=false;
         let mut remove=None;
         egui::Window::new("Assistant").open(&mut open).resizable(true)
-            .default_width(560.0).vscroll(true).show(ctx,|ui|{
+            .default_width(560.0).default_height(530.0).vscroll(true).show(ctx,|ui|{
             #[cfg(target_os="linux")]
             {
                 let selected=if self.form.is_none(){self.selected_launch()}else{None};

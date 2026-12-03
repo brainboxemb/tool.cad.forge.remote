@@ -250,7 +250,12 @@ def main():
         click("ui.assistant_send")
         wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>=2)
         click("ui.assistant_stop")
-        done=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready" and v["assistant"]["chat"]["turn_count"]==2)
+        try:
+            done=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready" and v["assistant"]["chat"]["turn_count"]==2)
+        except TimeoutError:
+            # Only counts/phase/ack metadata; never provider text or credentials.
+            print("Assistant cancellation state:",status()["assistant"]["chat"],flush=True)
+            raise
         assert done["assistant"]["chat"]["event_count"]==3 and not done["enabled"]
         wait(lambda:adapter.with_suffix(".complete").exists(),bool)
         # No model names, messages, paths or inherited credentials in control state.

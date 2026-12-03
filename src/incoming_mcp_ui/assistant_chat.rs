@@ -35,7 +35,9 @@ impl Chat {
             "config_count":snap.config.len(),
             "config_status":format!("{:?}",snap.config_status),
             "attachment_count":snap.attachments.len(),
-            "connect_available":self.available(selected)})
+            "connect_available":self.available(selected),
+            "acknowledged":snap.acknowledged,
+            "has_error":snap.error.is_some()||self.message.is_some()})
     }
     pub(super) fn show_connect(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>,
         selected:Option<(PathBuf,Vec<String>)>){
@@ -77,8 +79,13 @@ impl Chat {
         }
         let active=self.active();
         ui.separator();
+        let mut command=None;
         ui.horizontal(|ui|{
             ui.strong(format!("Agent: {:?}",snap.phase));
+            // Stop stays at the top even as the transcript grows.
+            let r=ui.add_enabled(active&&snap.phase==Phase::Prompting&&self.pending.is_none(),egui::Button::new("Stop"));
+            super::record(controls,"ui.assistant_stop",&r);
+            if r.clicked(){command=Some(Command::Cancel);}
             let r=ui.add_enabled(active,egui::Button::new("Disconnect"));
             super::record(controls,"ui.assistant_disconnect",&r);
             if r.clicked(){self.disconnect();}
@@ -88,7 +95,6 @@ impl Chat {
         }
         if self.connection.is_none(){return;}
         let ready=active&&snap.phase==Phase::Ready&&self.pending.is_none();
-        let mut command=None;
         if !snap.config.is_empty(){
             ui.add_enabled_ui(ready,|ui|{
                 for (i,option) in snap.config.iter().enumerate(){
@@ -113,7 +119,7 @@ impl Chat {
             if snap.config_status==ConfigStatus::Pending{ui.small("Waiting for agent confirmation…");}
             if snap.config_status==ConfigStatus::Rejected{ui.small("Agent did not accept the requested setting.");}
         }
-        egui::ScrollArea::vertical().id_salt("assistant_transcript").max_height(240.0)
+        egui::ScrollArea::vertical().id_salt("assistant_transcript").max_height(180.0).min_scrolled_height(80.0)
             .stick_to_bottom(true).show(ui,|ui|{
                 for turn in &snap.turns{
                     ui.strong("You");
@@ -162,9 +168,6 @@ impl Chat {
                 egui::Button::new("Send"));
             super::record(controls,"ui.assistant_send",&r);
             if r.clicked(){command=Some(Command::Prompt(self.prompt.clone()));}
-            let r=ui.add_enabled(active&&snap.phase==Phase::Prompting&&self.pending.is_none(),egui::Button::new("Stop"));
-            super::record(controls,"ui.assistant_stop",&r);
-            if r.clicked(){command=Some(Command::Cancel);}
         });
         if let Some(command)=command{
             let clear=matches!(&command,Command::Prompt(_));
