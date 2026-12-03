@@ -1,4 +1,5 @@
 //! Shared application core; no GUI or embedded interpreter is needed for core tests.
+pub mod assistant;
 pub mod commands;
 pub mod communication;
 pub mod document;

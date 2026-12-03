@@ -5,6 +5,13 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Structured live Communication timeline with logical MCP link and request IDs (#89).
+- Native Named/Dimensions parameter metadata table with counts, key markers and filter; staged numeric editing unchanged (#85).
+- External MCP server setup templates for Codex and Claude Code, separate from optional Assistant (#87).
+- Give Forge Remote independent graphite and daylight workbench palettes with teal accents and stronger semantic contrast (#82).
+- Declare the MIT project license and retain upstream source notices in future portable packages (#80).
+- Optional Assistant setup preview with local ACP adapter discovery (no agent launch or chat yet) (#76).
+- Optional MCP Agent window with exact source grant identity and bounded local owner activity (#68).
 - Named top-level Python region checkboxes with source-visible persistent disable state, exact reversible restoration and undo/redo (#55).
 - Local Comment and Uncomment editor buttons, preserving selected lines, indentation and undo/redo (#55 first milestone).
 - Optional incoming MCP one-shot source proposal review in the desktop: explicit local Apply/Reject, revocation, and session-local AI-origin Run guard (#43). No remote execution or preview release.
@@ -21,6 +28,8 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Qualify frozen Forge DEV Step0063 standard Enum inputs and three native geometry variants (#62).
+- Refresh parent operation communication during execution, rather than only on completion (#66 first slice).
 - Qualified Forge DEV Step0062 with SolidCraft 0.54.1 and Bolted Flange composite TOP, independent geometry and eight sequential plus batch parameter changes (#51). Development checkpoint only.
 - Qualified Forge DEV Step0061 with SolidCraft 0.54.1, direct Plate/Vent feature patterns and independent native parameter-edit regressions on Linux and Windows (#47). Development checkpoint only; no new preview package.
 - Development SolidCraft host target 0.54.1 and version-isolated host extraction; Linux native worker qualified against unchanged Step0056 runtime (#45). Combined Windows/desktop preview qualification pending.

@@ -96,12 +96,18 @@ fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempfile::TempDi
     match desktop.native_token() {
         Ok(current) if current.document_id != expected.document_id && published_tab(&mut desktop, &current, path) => {
             let parameters = desktop.native_call("parameters.list", json!({"filter":"user"}));
+            let table = desktop.native_call("parameters.list", json!({"filter":"all"}));
             let host_build = desktop.app_build().map(|value| value.as_json());
             match desktop.native_token() {
                 Ok(confirmed) if confirmed.document_id == current.document_id && confirmed.revision == current.revision => {
                     reply["connection"] = json!({"document_id": confirmed.document_id,
                         "revision": confirmed.revision.parse::<u64>().expect("native revision is numeric"),
                         "host_build": host_build});
+                    if let Ok(value) = table {
+                        if crate::parameters::table::Table::from_snapshot(&value["parameters"]).is_ok() {
+                            reply["parameter_table"] = value["parameters"].clone();
+                        }
+                    }
                     match parameters {
                         Ok(value) if value["parameters"].is_array() => reply["parameters"] = value["parameters"].clone(),
                         Ok(_) => reply["parameter_warning"] = json!("Unexpected parameter response"),
@@ -216,6 +222,7 @@ fn run_child_request(input: Value) -> Result<Value, String> {
     }
     let result: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid worker reply: {e}"))?;
     if let Some(lines) = result["communication"].as_array() {
+        communication::record("Native staging trace (buffered; no parent request IDs)");
         for line in lines.iter().filter_map(Value::as_str) { communication::record(line); }
     }
     if result["ok"] != true {

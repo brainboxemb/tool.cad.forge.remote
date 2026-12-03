@@ -8,6 +8,7 @@ import queue
 import secrets
 import socket
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -24,7 +25,12 @@ META = {"io.modelcontextprotocol/protocolVersion":"2026-07-28",
 
 def main():
     token = secrets.token_hex(32)
-    process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token),
+    fake = tempfile.TemporaryDirectory()
+    adapter = Path(fake.name) / "codex-acp"
+    adapter.write_text("#!/bin/sh\nprintf launched > \"$0.launched\"\nexit 99\n", encoding="utf-8")
+    adapter.chmod(0o700)
+    process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token,
+                               PATH=fake.name+os.pathsep+os.environ.get("PATH","")),
                                stdout=subprocess.PIPE,text=True,bufsize=1)
     lines = queue.Queue()
     def read():
@@ -100,6 +106,27 @@ def main():
             auth=info["headers"]["Authorization"]
             assert url.scheme=="http" and url.hostname=="127.0.0.1" and url.path=="/mcp"
             assert auth.startswith("Bearer ") and len(auth)==71
+            def copied_text(control, predicate):
+                subprocess.run(["xclip","-selection","clipboard","-i"],input="pending",text=True,check=True)
+                click(control)
+                def read():
+                    try:
+                        return subprocess.check_output(["xclip","-selection","clipboard","-o"],
+                            text=True,timeout=3,stderr=subprocess.DEVNULL)
+                    except subprocess.SubprocessError:
+                        return ""
+                return wait(read,predicate)
+            if not share and not proposal:
+                codex=copied_text("ui.mcp_copy_codex",lambda v:v.startswith("[mcp_servers.forge_remote]"))
+                assert codex == '[mcp_servers.forge_remote]\nurl = "'+info["url"]+'"\nbearer_token_env_var = "FORGE_REMOTE_MCP_TOKEN"\n'
+                claude=copied_text("ui.mcp_copy_claude",lambda v:'"mcpServers"' in v)
+                assert json.loads(claude)=={"mcpServers":{"forge_remote":{"type":"http","url":info["url"],"headers":{"Authorization":"Bearer ${FORGE_REMOTE_MCP_TOKEN}"}}}}
+                assert auth[7:] not in codex and auth[7:] not in claude
+                credential=copied_text("ui.mcp_copy_token",lambda v:v==auth[7:])
+                assert credential==auth[7:]
+                # Remove the credential from clipboard; never include it in evidence.
+                subprocess.run(["xclip","-selection","clipboard","-i"],input="cleared",text=True,check=True)
+
             assert auth not in json.dumps(rpc("ui.state"))
             return url.port,auth
         def http(endpoint,body,*,extra=None,auth=True,expected=200,path="/mcp"):
@@ -143,7 +170,24 @@ def main():
             evidence["cases"].append(name)
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
-        source="# shared café\nfrom forge import Box\nmodel = Box(20,10,5)\n"
+        assert status()["assistant"] == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[]}
+        click("ui.tools_menu")
+        click("ui.assistant_dialog")
+        wait(status,lambda v:v["assistant"]["open"])
+        assert not status()["assistant"]["scanned"]
+        click("ui.assistant_refresh")
+        discovered=wait(status,lambda v:v["assistant"]["scanned"])["assistant"]
+        assert not discovered["failed"] and not discovered["scanning"]
+        rows=discovered["candidates"]
+        assert {r["id"] for r in rows}=={"claude","codex","opencode"}
+        assert next(r for r in rows if r["id"]=="codex")["found"]
+        assert all(set(r)=={"id","name","found"} for r in rows)
+        assert fake.name not in json.dumps(discovered) and not status()["enabled"]
+        assert not adapter.with_suffix(".launched").exists()
+        click("ui.assistant_close")
+        wait(status,lambda v:not v["assistant"]["open"])
+        case("assistant-local-discovery-no-grant")
+        source="# shared café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
         rpc("editor.set_source",{"source":"# private tab","expected_revision":0,"replace_dirty":False})
         private=rpc("editor.tabs")["active"]
         rpc("editor.new")
@@ -156,6 +200,13 @@ def main():
         assert call(first,"editor_tabs")=={"active":None,"tabs":[]}
         assert "instance" not in call(first,"app_info")
         assert "port" not in call(first,"connection_status")
+        activity=wait(status,lambda v:any(a["operation"]=="app_info" and a["outcome"]=="Completed on owner" for a in v["activity"]))
+        assert activity["granted_binding"] is None
+        assert all(set(a)=={"sequence","operation","outcome"} for a in activity["activity"])
+        assert activity["activity_count"]<=64
+        click("ui.mcp_clear_activity")
+        wait(status,lambda v:v["activity_count"]==0)
+        case("agent-activity-and-clear")
         case("metadata-only")
         init=message("initialize",{"protocolVersion":"2025-11-25","capabilities":{},
             "clientInfo":{"name":"legacy","version":"1"}})
@@ -195,6 +246,12 @@ def main():
         denied=modern(second,"tools/call",{"name":"editor_read",
             "arguments":{"tab_id":private,"revision":binding["revision"]}},"editor_read")
         assert "error" in denied or denied.get("result",{}).get("isError") is True
+        agent=wait(status,lambda v:any(a["operation"]=="editor_read" and a["outcome"]=="Rejected" for a in v["activity"]))
+        assert agent["granted_binding"]==binding
+        assert any(a["operation"]=="editor_read" and a["outcome"]=="Completed on owner" for a in agent["activity"])
+        serialized=json.dumps(agent["activity"])
+        assert source not in serialized and second[1] not in serialized
+        case("agent-activity-source-grant")
         case("exact-source-grant")
         # Actual rendered dialog, with endpoint but no displayed credential.
         focus()
@@ -205,7 +262,22 @@ def main():
         Path("native-incoming-mcp.png").write_bytes(base64.b64decode(image["image"]["base64"],validate=True))
         rpc("editor.set_source",{"source":source+"# changed","expected_revision":binding["revision"],"replace_dirty":True})
         wait(status,lambda v:not v["enabled"]);wait(lambda:closed(second),bool)
+        stopped=status()
+        assert stopped["granted_binding"] is None and stopped["activity_count"]>0
+        case("agent-activity-survives-revoke")
         case("source-edit-revokes")
+        region_peer=enable(True)
+        click("ui.mcp_close")
+        wait(status,lambda v:not v["dialog_open"])
+        region_before=rpc("editor.get_source")
+        click("ui.region.2")
+        region_disabled=source.replace("# region Model","# region [disabled] Model").replace("model = Box(20,10,5)","#| model = Box(20,10,5)")+"# changed"
+        region_after=wait(lambda:rpc("editor.get_source"),lambda v:v["source"]==region_disabled)
+        assert region_after["revision"]>region_before["revision"]
+        wait(status,lambda v:not v["enabled"]);wait(lambda:closed(region_peer),bool)
+        click("ui.region.2")
+        wait(lambda:rpc("editor.get_source"),lambda v:v["source"]==source+"# changed")
+        case("region-checkbox-revokes-source-grant")
         third=enable(True)
         rpc("editor.select_tab",{"id":private})
         wait(status,lambda v:not v["enabled"]);wait(lambda:closed(third),bool)
@@ -245,7 +317,7 @@ def main():
         assert rpc("editor.get_source")==original
         case("proposal-local-reject")
         peer=enable(True,True)
-        candidate="# AI source café\nfrom forge import Box\nmodel = Box(20,10,5)\n"
+        candidate="# AI source café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
         accepted=call(peer,"editor_propose",proposal_args(candidate))
         wait(status,lambda v:v["proposal_pending"])
         assert rpc("editor.get_source")==original
@@ -259,6 +331,18 @@ def main():
         updated=rpc("editor.get_source")
         assert updated["source"]==candidate and updated["revision"]>original["revision"]
         assert rpc("ui.state")["ai_origin"]
+        if status()["dialog_open"]:
+            click("ui.mcp_close")
+            wait(status,lambda v:not v["dialog_open"])
+        click("ui.region.2")
+        disabled_candidate=candidate.replace("# region Model","# region [disabled] Model").replace("model = Box(20,10,5)","#| model = Box(20,10,5)")
+        wait(lambda:rpc("editor.get_source"),lambda v:v["source"]==disabled_candidate)
+        assert rpc("ui.state")["ai_origin"]
+        assert not {c["id"]:c for c in rpc("app.commands")}["build.start"]["enabled"]
+        click("ui.region.2")
+        updated=wait(lambda:rpc("editor.get_source"),lambda v:v["source"]==candidate)
+        assert rpc("ui.state")["ai_origin"]
+        case("region-toggle-preserves-ai-origin")
         rpc("editor.set_source",{"source":candidate+"# local edit","expected_revision":updated["revision"],"replace_dirty":True})
         assert rpc("ui.state")["ai_origin"]
         case("proposal-local-apply-origin-guard")
@@ -288,6 +372,7 @@ def main():
             process.terminate()
             try: process.wait(timeout=5)
             except subprocess.TimeoutExpired: process.kill();process.wait()
+        fake.cleanup()
         Path("build/incoming-mcp-ui.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
 
 

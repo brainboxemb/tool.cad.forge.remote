@@ -2,13 +2,46 @@
 use crate::{commands::Command, mcp_server::{ReadAccess, SourceBinding},
     mcp_proposal::{ProposalOwner, ProposalGrant, SourceContext, Review, MAX_PROPOSAL_JSON},workspace::Workspace};
 use serde_json::{Value,json};
-use std::{marker::PhantomData, rc::Rc, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, SyncSender, TrySendError, TryRecvError}}, time::{Duration, Instant}};
+use std::{collections::VecDeque, marker::PhantomData, rc::Rc, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, SyncSender, TrySendError, TryRecvError}}, time::{Duration, Instant}};
 
 const CAPACITY: usize = 8;
 const MAX_ARGUMENT_BYTES: usize = 4096;
 const MAX_TOOL_BYTES: usize = 64;
 const MAX_WAIT: Duration = Duration::from_secs(5);
 const PROPOSE:&str="editor_propose";
+const ACTIVITY_CAPACITY:usize=64;
+
+/// Local owner-dispatch metadata, never raw request/response data or wire traffic.
+#[derive(Clone,Debug)]
+pub struct Activity {
+    pub sequence:u64,
+    pub operation:&'static str,
+    pub outcome:&'static str,
+}
+
+fn operation(kind:&Kind)->&'static str{
+    match kind{
+        Kind::Catalogue=>"tools/list",
+        Kind::Call(name,_)=>match name.as_str(){
+            "app_info"=>"app_info","editor_tabs"=>"editor_tabs","editor_read"=>"editor_read",
+            "connection_status"=>"connection_status",PROPOSE=>"editor_propose",
+            _=>"unknown tool",
+        },
+    }
+}
+
+fn outcome(result:&ReadResult)->&'static str{
+    match result{
+        Ok(_)=>"Completed on owner",
+        Err(BridgeError::Disabled)=>"Grant revoked",
+        Err(BridgeError::Full)=>"Queue full",
+        Err(BridgeError::Expired)=>"Expired",
+        Err(BridgeError::Closed)=>"Closed",
+        Err(BridgeError::Invalid)=>"Invalid",
+        Err(BridgeError::Rejected)=>"Rejected",
+        Err(BridgeError::Cancelled)=>"Cancelled",
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BridgeError { Disabled, Full, Expired, Closed, Invalid, Rejected, Cancelled }
@@ -120,6 +153,8 @@ pub struct ReadOwner {
     access: ReadAccess,
     proposals:ProposalOwner,
     proposal_grant:Option<ProposalGrant>,
+    activity:VecDeque<Activity>,
+    sequence:u64,
     _owner: PhantomData<Rc<()>>,
 }
 
@@ -127,7 +162,7 @@ impl Default for ReadOwner {
     fn default() -> Self {
         let (sender, receiver) = mpsc::sync_channel(CAPACITY);
         Self { state:Arc::new(Mutex::new(State::default())), sender, receiver,
-            access:ReadAccess::default(), proposals:ProposalOwner::default(),proposal_grant:None,_owner:PhantomData }
+            access:ReadAccess::default(), proposals:ProposalOwner::default(),proposal_grant:None,activity:VecDeque::with_capacity(ACTIVITY_CAPACITY),sequence:0,_owner:PhantomData }
     }
 }
 
@@ -156,6 +191,9 @@ impl ReadOwner {
     }
 
     pub fn proposal_pending(&self)->bool{self.proposals.pending()}
+
+    pub fn activity(&self)->&VecDeque<Activity>{&self.activity}
+    pub fn clear_activity(&mut self){self.activity.clear();}
 
     pub fn catalogue(&self) -> ReadResult {
         let mut catalogue=self.access.catalogue().map_err(|_|BridgeError::Disabled)?;
@@ -241,8 +279,17 @@ impl ReadOwner {
         let is_proposal=matches!(&request.kind,Kind::Call(name,_) if name==PROPOSE);
         let result=self.dispatch(&request,active,current,invoke);
         let staged=is_proposal && result.is_ok();
-        if request.reply.try_send(result).is_err() && staged {let _=self.disable();}
+        let state=outcome(&result);
+        let sent=request.reply.try_send(result).is_ok();
+        self.record_activity(operation(&request.kind),if sent{state}else{"Reply receiver closed"});
+        if !sent && staged {let _=self.disable();}
         true
+    }
+
+    fn record_activity(&mut self,operation:&'static str,outcome:&'static str){
+        self.sequence=self.sequence.saturating_add(1);
+        if self.activity.len()==ACTIVITY_CAPACITY{self.activity.pop_front();}
+        self.activity.push_back(Activity{sequence:self.sequence,operation,outcome});
     }
 
     fn dispatch(&mut self, request: &Request, active: SourceBinding,current:Option<SourceContext>,
@@ -304,6 +351,31 @@ mod tests {
     use serde_json::json;
     const WAIT: Duration = Duration::from_secs(2);
     fn binding() -> SourceBinding { SourceBinding {tab_id:1,revision:0} }
+
+    #[test]
+    fn activity_bounded_and_never_contains_untrusted_strings(){
+        let mut owner=ReadOwner::default();
+        let client=owner.enable(None).unwrap();
+        for _ in 0..70{
+            let pending=client.call("secret-untrusted-name",json!({"secret":"private payload"}),WAIT).unwrap();
+            assert!(owner.poll(binding(),|_,_|panic!("unknown tool")));
+            assert_eq!(pending.wait(),Err(BridgeError::Rejected));
+        }
+        assert_eq!(owner.activity().len(),64);
+        assert_eq!(owner.activity()[0].sequence,7);
+        assert_eq!(owner.activity()[63].sequence,70);
+        assert!(owner.activity().iter().all(|a|a.operation=="unknown tool"&&a.outcome=="Rejected"));
+        owner.disable().unwrap();
+        assert_eq!(owner.activity().len(),64);
+        owner.clear_activity();
+        assert!(owner.activity().is_empty());
+        let client=owner.enable(None).unwrap();
+        let pending=client.catalogue(WAIT).unwrap();
+        owner.poll(binding(),|_,_|panic!("catalogue"));
+        pending.wait().unwrap();
+        assert_eq!(owner.activity()[0].sequence,71);
+        assert_eq!(owner.activity()[0].operation,"tools/list");
+    }
 
     #[test]
     fn bounded_queue_and_invalid_requests() {

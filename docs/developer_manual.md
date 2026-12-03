@@ -135,9 +135,9 @@ Cache scope matters: GitHub pull_request caches are scoped to that PR merge ref,
 
 The build controller creates build/build-identity.json from the actual checked-out Remote and pinned Runtime source inventory. The executable embeds the same JSON; packaging compares --version-json against that identity and rejects mismatches. About and app.info expose it, including archive_id, run ID and attempt. BUILD_ID.txt gives the unique archive identifier even when GitHub's artifact display name is generic. Untracked local Cargo builds explicitly report unknown values, not the current dev branch. No release tag is implied.
 
-## SolidCraft-inspired palette
+## Forge Remote workbench palettes
 
-`src/theme.rs` owns the Remote semantic colors, using the shipped SolidCraft v0.53.0 palette at `crates/theme/src/palettes.rs` (blob cf06ecac371da62928b0f16c4770c085840d1e1f). Preserve qualified spacing/layout; no new dependencies or upstream artwork. The light dim text uses the upstream form_dim token, and dark Run uses dark app-bar ink to maintain readable contrast. Unit tests check normal text, field, selected text, primary action and status contrast. Actual desktop acceptance captures native-editor.png and native-editor-dark.png with the same source and preserves clipboard, dock and geometry tests. Native OS title-bar appearance is not controlled by this palette.
+`src/theme.rs` owns the independent graphite and daylight semantic palettes. Dark uses charcoal/slate surfaces and a bright teal primary action; light uses cool mineral surfaces and deep teal. Preserve qualified spacing/layout and native title bar. Contrast tests cover primary and secondary text across all five backgrounds, semantic status/link colors across panel/header/field and action/selection foregrounds. Actual desktop acceptance captures native-editor.png and native-editor-dark.png. Historical SolidCraft palette reference remains documented in NOTICE.md; no upstream artwork.
 
 Step0050: shared runtime 33f69016bb117672c11a13cebaa797bf83cb382a is tree-identical to independently qualified c33e09bf (Linux 46973271206, Windows 46973281509). Native acceptance now retains all six prior cases and adds three actual slot cuts, including both curved constructors, with independently reopened SolidCraft geometry and analytic volume checks. No change to SolidCraft 0.53 or Cargo dependency versions.
 
@@ -193,3 +193,35 @@ Shared runtime 6d8f01ce9cd88b8aba9d85abb79ce0421e26a360. The 18 native consumer 
 ## Source-visible editor regions
 
 Region discovery/transform is pure core code in `src/editor_regions.rs`, independent of the runtime. Conservative top-level lexical scanning, revision-bound checkbox IDs by opening line, and existing SetSource dispatcher preserve source provenance and stale MCP grant semantics. Disabled sections use explicit marker plus `#| ` on every physical body line. No sidecar/preprocessor. Real Linux pointer/keyboard and CPython saved-file parity qualified at 47094205578. Integrated native/MCP and Windows GUI qualification remain separate. First scope intentionally excludes nested/indented/interpolated-string constructs.
+
+## MCP Agent activity (#68)
+
+ReadOwner records only fixed operation/outcome labels at owner dispatch with a monotonic sequence and 64-row cap. No request arguments, response data or token, no raw unknown tool name. Local window renders the active grant and history; the existing authenticated local test control exposes only the same metadata. A completed owner operation may still fail transport delivery. HTTP admission denials and pre-dispatch failures are outside this first view. Optional real Linux GUI qualification 47103737854; no permission or release change.
+
+## Assistant setup discovery (#76)
+
+Optional incoming-mcp development UI only. Explicit refresh invokes a bounded filesystem-only scan on a worker, derived from SolidCraft's discovery patterns. State exposes candidate ID/name/presence only; no paths, credentials, version probes, process launch, automatic scan or grant. Qualification uses fake candidates and real Linux pointer controls. Actual ACP process transport, chat, source grants and Windows UI remain separate.
+
+## Source licensing (#80)
+
+Original Remote source: MIT, root LICENSE and Cargo SPDX metadata. Retain NOTICE.md and LICENSES/ for upstream adaptations; new preview packaging includes them. Embedded runtime, Forge and dependencies retain their own licenses. A full binary redistribution inventory is still outstanding.
+
+## Parent communication snapshots (#66)
+
+Per-operation worker retains the existing bounded redacted trace. A nonblocking shared snapshot feeds the GUI while busy; final trace is authoritative. Linux delayed plugin stdio peer and actual GUI 47104716894 proved a request appears before completion. No native staging or Python live output claim. Follow-up retains transport/endpoint identities, actual wire frames and loss markers without credentials.
+
+## External MCP client templates (#87)
+
+Existing authenticated loopback listener only. Codex TOML and Claude Code JSON templates refer to FORGE_REMOTE_MCP_TOKEN, copied separately on explicit local click. The generic connection-details copy remains. No client configuration writes, process launch, new grants or secret in templates/control state. Existing real HTTP/GUI suite verifies copy operations and authorization. ACP Assistant is optional and uses no second CAD or MCP stack.
+
+## Parameter metadata (#85)
+
+The full native display snapshot is read within the verified post-publication token bracket. The existing user-only Draft and worker verification remain independent. Metadata parsing is bounded and fail-closed; absence falls back to the old numeric draft. No new mutation authority.
+
+## Assistant dynamic configuration (#93)
+
+Modern ACP configOptions are session-owned authoritative data. Pending selection is not optimistic; exact correlated response settles it, including dependent choices. Unsupported choices refused, prompt blocked during update, ordinary remote rejection retains confirmed data; auth/protocol failure disconnects. Fixed fixture only, no real provider or GUI yet.
+
+## Structured communication (#89)
+
+One bounded ring owns both typed parent-request rows and legacy text; the final ring is authoritative. Session IDs are operation-local. Worker staging summary is buffered and imported as notes, not asserted as parent wire events. No raw payloads or credentials; explicit loss counter. UI gate observes delayed actual peer TX then correlated result.

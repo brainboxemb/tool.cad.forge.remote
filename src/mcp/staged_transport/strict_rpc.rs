@@ -73,7 +73,7 @@ fn decode_reply(bytes:&[u8],id:u64)->Result<Value,Failure>{
 // serde_json validates the complete syntax. A second bounded walk of the
 // original bytes detects duplicate keys before using the normalized Value.
 // Decoding each key with the same parser catches escaped-equivalent names.
-fn strict_json(bytes:&[u8])->Result<Value,Failure>{
+pub(super) fn strict_json(bytes:&[u8])->Result<Value,Failure>{
     if bytes.is_empty()||bytes.len()>MAX_FRAME{return Err(Failure::Protocol);}
     let value:Value=serde_json::from_slice(bytes).map_err(|_|Failure::Protocol)?;
     let mut scan=Scan{bytes,pos:0};

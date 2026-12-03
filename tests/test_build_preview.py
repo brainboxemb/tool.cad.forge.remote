@@ -11,7 +11,9 @@ from buildctl.preview import package
 
 NATIVE_CASES = ("box", "parametric_box", "sketch_plate", "component",
                 "invalid_dimension", "syntax_error", "slot_straight", "slot_arc_center", "slot_arc_three_point",
-                "consumer_plate", "consumer_bracket", "hole_face", "face_through")
+                "consumer_plate", "consumer_bracket", "hole_face", "face_through",
+                "shape_pattern_linear", "shape_pattern_rectangular", "shape_pattern_circular",
+                "direct_vent_pattern", "bolted_flange")
 
 
 class PreviewTests(unittest.TestCase):
@@ -59,6 +61,10 @@ class PreviewTests(unittest.TestCase):
             (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n", encoding="utf-8")
             for manual in ("user_manual.md", "developer_manual.md"):
                 (root / "docs" / manual).write_text(manual, encoding="utf-8")
+            (root / "LICENSE").write_text("Project license", encoding="utf-8")
+            (root / "NOTICE.md").write_text("Attribution", encoding="utf-8")
+            (root / "LICENSES").mkdir()
+            (root / "LICENSES/solidcraft-MIT.txt").write_text("Upstream license", encoding="utf-8")
             (root / "tests/fixtures/models").mkdir(parents=True)
             (root / "tests/fixtures/models/parameter_box.py").write_text("# Example")
             (root / "build").mkdir()
@@ -66,7 +72,7 @@ class PreviewTests(unittest.TestCase):
             (root / "build/build-identity.json").write_text(json.dumps(identity))
             with patch("buildctl.preview.subprocess.check_output", side_effect=["a"*40, json.dumps(identity)]):
                 manifest = package(root, binary, {"shared_runtime":{"revision":"b"*40},
-                                                  "toolchain":{"solidcraft":"0.53.0"}})
+                                                  "toolchain":{"solidcraft":"0.54.1"}})
             output = root / "build/preview"
             self.assertEqual((output / binary.name).read_bytes(), b"fixture")
             self.assertEqual(manifest["binary_sha256"], digest)
@@ -78,5 +84,7 @@ class PreviewTests(unittest.TestCase):
             self.assertTrue((output / "manifest.json").is_file())
             self.assertEqual((output / "CHANGELOG.md").read_bytes(), (root / "CHANGELOG.md").read_bytes())
             self.assertTrue((output / "examples/syntax_error.py").is_file())
+            for path in ("LICENSE", "NOTICE.md", "LICENSES/solidcraft-MIT.txt"):
+                self.assertEqual((output / path).read_bytes(), (root / path).read_bytes())
             for manual in ("user_manual.md", "developer_manual.md"):
                 self.assertEqual((output / manual).read_text(encoding="utf-8"), manual)
