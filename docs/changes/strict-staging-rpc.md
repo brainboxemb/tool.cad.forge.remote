@@ -1,0 +1,5 @@
+# Strict bounded staging response envelope (#53)
+
+Refs #49/#50. This test-only fixed two-call experiment reuses the qualified direct-child framing and cleanup. Full serde_json syntax validation plus a bounded original-byte key walk rejects all duplicate keys including escaped-equivalent keys; depth limited to 24 and frame to 65536 bytes. Strict JSON-RPC response version, integer matching ID, result/error exclusivity, structuredContent.result object, explicit tool/native errors. Reject batches and notifications rather than silently discarding them in this fixed fixture. Protocol failure latches and terminates the child immediately. No production transport, new dependency or lock change. No handshake or actual CAD; real host response shape and notifications must be measured independently before widening the contract. Linux fake child acceptance: two valid commands, sixteen rejected response scenarios, fresh recovery, cleanup and no subsequent request. Step0061 consumer pin and existing preview unchanged.
+
+Candidate only.
