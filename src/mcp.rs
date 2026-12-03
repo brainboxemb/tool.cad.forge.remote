@@ -338,7 +338,7 @@ mod tests {
         let python = std::env::var("FORGE_TEST_PYTHON").expect("stub action supplies Python");
         let peer = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mcp_peer.py");
         let open = |scenario: &str| Session::start(&python,
-            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &[STATUS, BUILD]);
+            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &[STATUS, BUILD], "Fixture");
         let mut session = open("success").unwrap();
         let expected = session.status().unwrap();
         assert_eq!(expected.document_id, "stub-document");
@@ -362,7 +362,7 @@ mod tests {
         let python = std::env::var("FORGE_TEST_PYTHON").expect("stub action supplies Python");
         let peer = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mcp_peer.py");
         let open = |scenario: &str| Session::start(&python,
-            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &["execute", "open", "documents"]);
+            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &["execute", "open", "documents"], "Fixture");
         let mut session = open("native-success").unwrap();
         assert_eq!(session.app_build().unwrap().version, "0.53.0-fixture");
         for scenario in ["native-no-version","native-headless-version","native-bad-version"] {
