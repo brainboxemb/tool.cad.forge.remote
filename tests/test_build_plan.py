@@ -50,6 +50,13 @@ class PlanTests(unittest.TestCase):
             self.assertNotIn("mcp-ui-build", self.actions(profile))
             self.assertNotIn("mcp-windows-test", self.actions(profile))
 
+    def test_assistant_preview_isolated_and_ordered(self):
+        self.assertEqual(self.config["profiles"]["assistant-preview"]["platforms"],["linux","windows"])
+        self.assertEqual(self.actions("assistant-preview")[-3:],["desktop-e2e","assistant-preview-linux","package-assistant-preview"])
+        self.assertEqual(self.actions("assistant-preview-win")[-3:],["desktop-native","assistant-preview-windows","package-assistant-preview"])
+        for profile in ("fast","consumer","preview","qualify"):
+            self.assertNotIn("package-assistant-preview",self.actions(profile))
+
     def test_staging_host_observation_isolated(self):
         self.assertEqual(self.actions("staging-host-observe"), ["validate", "host", "staging-host-observe"])
         for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):

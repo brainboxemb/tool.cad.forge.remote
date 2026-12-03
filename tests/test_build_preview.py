@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from buildctl.preview import package
+from buildctl.preview import package, verify_assistant, REQUIRED_ASSISTANT_CASES
 
 
 NATIVE_CASES = ("box", "parametric_box", "sketch_plate", "component",
@@ -18,6 +18,21 @@ NATIVE_CASES = ("box", "parametric_box", "sketch_plate", "component",
 
 
 class PreviewTests(unittest.TestCase):
+    def test_assistant_preview_requires_exact_platform_features_and_cases(self):
+        features={"native_runtime":True,"incoming_mcp":True,"assistant_connect":True}
+        identity={"remote_commit":"a"*40}
+        for system,gate in (("Windows","windows-process"),("Linux","linux-gui")):
+            proof={"result":"passed","gate":gate,"cases":sorted(REQUIRED_ASSISTANT_CASES[gate]),
+                   "binary_sha256":"a"*64,"build_identity":identity}
+            verify_assistant(proof,features,"a"*64,identity,system)
+            for invalid in (dict(proof, cases=[]),dict(proof,result="failed"),
+                            dict(proof,binary_sha256="wrong"),dict(proof,build_identity={}),
+                            dict(proof,gate="wrong")):
+                with self.assertRaises(ValueError):
+                    verify_assistant(invalid,features,"a"*64,identity,system)
+            with self.assertRaises(ValueError):
+                verify_assistant(proof,dict(features,assistant_connect=False),"a"*64,identity,system)
+
     def test_exact_tested_binary_required(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
