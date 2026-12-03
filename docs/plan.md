@@ -98,3 +98,5 @@ Native shared runtime is qualified independently at 6f92d9a707adcdb7b1d636072ead
 2026-12-03 — #82 Linux UI gate 47111722676, job 144271934586, exact head a587afafc873dc242b281b20db22c8e9ce3fe0d5 PASS: 27 controller, 68 core, six explicit stdio, four GUI units including both palette tests and actual editor control acceptance; captured native-editor.png and native-editor-dark.png, artifact 15722481626. Reconcile MIT license #83, preserve source attribution, restore fast. No native geometry, Windows visual/manual qualification or new preview.
 
 2026-12-03 — #66 reconcile independent MIT/palette/Assistant checkpoints, retain existing qualified live snapshot and test. Repeat real Linux UI gate against integrated branch before merge; native child streaming and Python output remain separate. No preview.
+
+2026-12-03 — #66 integrated exact head 49894d5c7508c47de2402953efe4132a2dbf393e Linux UI 47115143680 job 144284003575 PASS: 27 controller, 69 core, six explicit stdio, four GUI units and real delayed peer `live_communication_before_completion=true`. Artifact 15726240702. Restore fast. No native child streaming, Python live output, packet capture or preview.
