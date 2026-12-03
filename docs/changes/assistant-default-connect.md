@@ -1,0 +1,3 @@
+# Assistant default model access and session context (#127)
+
+Connect is the explicit authoring-session start, no extra grant checkbox. Keep the existing scoped model grant, read-only and chat-only under Advanced, external MCP separate. Add a grant-aware system note with the real supported tools only, no source/token, standard capability route or first actual prompt context. Do not launch an extra hidden turn. No file or execution authority added. Retain the proven HTTP listener; actual Codex may need the SolidCraft-style stdio bridge, to be verified separately. Regression tests exercise default Connect and alternate modes, scope/revoke and both context routes. UI redesign and tool-event aggregation are independent.
