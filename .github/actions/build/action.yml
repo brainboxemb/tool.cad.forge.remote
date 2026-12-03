@@ -47,12 +47,15 @@ runs:
       uses: Swatinem/rust-cache@v2
       with:
         shared-key: ${{ steps.plan.outputs.cache_lane }}
+        workspaces: ${{ steps.plan.outputs.rust_workspaces }}
         cache-on-failure: true
     - if: steps.plan.outputs.cache_paths != ''
       uses: actions/cache@v4
       with:
         path: ${{ steps.plan.outputs.cache_paths }}
-        key: inputs-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-${{ steps.plan.outputs.input_key }}
+        key: inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-${{ steps.plan.outputs.input_key }}
+        restore-keys: |
+          inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-
     - name: Prepare configured runner dependencies
       shell: bash
       env:
