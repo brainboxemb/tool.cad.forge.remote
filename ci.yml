@@ -42,6 +42,9 @@ actions:
   desktop-native: {needs: [desktop-build, host]}
   desktop-e2e: {needs: [desktop-native]}
   package-preview: {needs: [desktop-native]}
+  assistant-preview-linux: {needs: [desktop-e2e]}
+  assistant-preview-windows: {needs: [desktop-native]}
+  package-assistant-preview: {needs: [desktop-native]}
 profiles:
   plan: {actions: [validate], platforms: [linux]}
   mcp-dependency-refresh: {actions: [mcp-dependency-refresh], platforms: [linux]}
@@ -58,6 +61,8 @@ profiles:
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
   consumer-native: {actions: [desktop-native], platforms: [linux]}
   preview: {actions: [desktop-e2e, package-preview], platforms: [linux, windows], secondary_profile: platform, gui: true}
+  assistant-preview: {actions: [assistant-preview-linux, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
+  assistant-preview-win: {actions: [assistant-preview-windows, package-assistant-preview], platforms: [linux]}
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:
@@ -76,5 +81,6 @@ runner:
   evidence_paths: [build/, "!build/preview/**", native-control.json, native-worker-evidence.json, native-headless-evidence.json, "native-*.png"]
   artifact:
     name: forge-cad-remote-preview
-    actions: [package-preview]
+    actions: [package-preview, package-assistant-preview]
+    assistant_name: forge-cad-remote-assistant-preview
     paths: [build/preview/]

@@ -50,7 +50,7 @@ def runner_plan(root: Path, config: dict, plan: dict) -> dict:
             "rust": config["toolchain"]["rust"], "input_key": fingerprint.hexdigest(),
             "cache_paths": list(dict.fromkeys(cache_paths)),
             "evidence_paths": policy["evidence_paths"], "artifact_paths": paths,
-            "artifact_name": artifact.get("name", "build")}
+            "artifact_name": artifact.get("assistant_name",artifact.get("name","build")) if "package-assistant-preview" in selected else artifact.get("name", "build")}
 
 
 def prepare_runner(config: dict, plan: dict) -> None:

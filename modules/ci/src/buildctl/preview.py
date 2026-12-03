@@ -18,7 +18,25 @@ REQUIRED_NATIVE_CASES = frozenset({
 })
 
 
-def package(root: Path, binary: Path, config: dict) -> dict:
+REQUIRED_ASSISTANT_CASES = {
+    "linux-gui": frozenset({"assistant-connect-two-turns-stream-config-cancel-cleanup",
+        "assistant-mcp-source-grant-tab-revoke","assistant-mcp-disconnect-revokes",
+        "proposal-local-apply-origin-guard","application-close-revokes"}),
+    "windows-process": frozenset({"job-normal","job-leader-exits","job-blocked","job-oversize","chat"}),
+}
+
+
+def verify_assistant(proof, features, digest, identity, system):
+    gate={"Linux":"linux-gui","Windows":"windows-process"}.get(system)
+    if gate is None or features!={"native_runtime":True,"incoming_mcp":True,"assistant_connect":True}:
+        raise ValueError("Assistant preview requires combined native and Assistant features")
+    if (proof.get("result")!="passed" or proof.get("gate")!=gate or
+            proof.get("binary_sha256")!=digest or proof.get("build_identity")!=identity or
+            not REQUIRED_ASSISTANT_CASES[gate]<=set(proof.get("cases",[]))):
+        raise ValueError("Missing or mismatched Assistant qualification")
+
+
+def package(root: Path, binary: Path, config: dict, *, assistant=False) -> dict:
     evidence = json.loads((root / "native-headless-evidence.json").read_text(encoding="utf-8"))
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     if evidence.get("result") != "passed" or evidence.get("binary_sha256") != digest:
@@ -31,12 +49,16 @@ def package(root: Path, binary: Path, config: dict) -> dict:
     embedded = json.loads(subprocess.check_output([str(binary.resolve()), "--version-json"], text=True, encoding="utf-8", timeout=15))
     if identity != embedded or identity["remote_commit"] != revision or identity["runtime"]["revision"] != config["shared_runtime"]["revision"]:
         raise ValueError("Preview identity differs from exact tested binary or pinned checkout")
+    if assistant:
+        proof=json.loads((root / "build/assistant-preview-evidence.json").read_text(encoding="utf-8"))
+        features=json.loads(subprocess.check_output([str(binary.resolve()),"--features-json"],text=True,encoding="utf-8",timeout=15))
+        verify_assistant(proof,features,digest,identity,platform.system())
     output = root / "build/preview"
     if output.exists():
         shutil.rmtree(output)
     output.mkdir(parents=True)
     shutil.copy2(binary, output / binary.name)
-    shutil.copy2(root / "docs/preview/README.md", output / "README.md")
+    shutil.copy2(root / ("docs/preview/assistant.md" if assistant else "docs/preview/README.md"), output / "README.md")
     shutil.copy2(root / "CHANGELOG.md", output / "CHANGELOG.md")
     for notice in ("LICENSE", "NOTICE.md"):
         shutil.copy2(root / notice, output / notice)
@@ -56,6 +78,11 @@ def package(root: Path, binary: Path, config: dict) -> dict:
                 "binary": binary.name, "binary_sha256": digest,
                 "native_cases": sorted(cases),
                 "gui_qualification": "linux-only; Windows UI is manual preview acceptance"}
+    if assistant:
+        manifest["status"]="experimental-assistant-preview"
+        manifest["features"]=features
+        manifest["assistant_qualification"]=proof["gate"]
+        shutil.copy2(root / "build/assistant-preview-evidence.json",output / "assistant-preview-evidence.json")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     shutil.copy2(root / "native-headless-evidence.json", output / "native-headless-evidence.json")
     (output / "BUILD_ID.txt").write_text(identity["archive_id"] + "\n", encoding="utf-8")

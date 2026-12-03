@@ -890,6 +890,11 @@ fn main() -> eframe::Result {
         println!("{}", build_identity::metadata());
         return Ok(());
     }
+    if std::env::args().nth(1).as_deref() == Some("--features-json") {
+        println!("{}",json!({"native_runtime":cfg!(feature="native-runtime"),"incoming_mcp":cfg!(feature="incoming-mcp"),
+            "assistant_connect":cfg!(all(feature="incoming-mcp",any(target_os="linux",windows)))}));
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("--native-worker") {
         native::worker_main();
         return Ok(());

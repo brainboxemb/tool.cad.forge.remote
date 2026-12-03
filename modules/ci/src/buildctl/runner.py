@@ -110,11 +110,14 @@ class Build:
     def prepare_forge(self):
         runtime_dependency.prepare_sources(ROOT, self.runtime_path, self._command)
 
+    def _assistant_features(self):
+        return ("--features", "incoming-mcp") if any(a in self.actions for a in ("assistant-preview-linux","assistant-preview-windows","package-assistant-preview")) else ()
+
     def runtime(self):
         # A combined desktop qualification uses the desktop feature graph once.
         # Standalone runtime/native profiles remain free of GUI dependencies.
         if "desktop-build" in self.actions:
-            self._cargo("runtime-unit", "test", "--lib")
+            self._cargo("runtime-unit", "test", *self._assistant_features(), "--lib")
         else:
             self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
 
@@ -138,8 +141,8 @@ class Build:
         self._gui("ui-test", self._executable("forge-cad-remote"))
 
     def desktop_build(self):
-        self._cargo("desktop-unit", "test", "--bin", "forge-cad-remote")
-        self._cargo("desktop-build", "build", "--bin", "forge-cad-remote")
+        self._cargo("desktop-unit", "test", *self._assistant_features(), "--bin", "forge-cad-remote")
+        self._cargo("desktop-build", "build", *self._assistant_features(), "--bin", "forge-cad-remote")
         self.report["artifact_sha256"] = hashlib.sha256(self._executable("forge-cad-remote").read_bytes()).hexdigest()
 
     def desktop_native(self):
@@ -147,6 +150,46 @@ class Build:
 
     def desktop_e2e(self):
         self._gui("desktop-e2e", self._executable("forge-cad-remote"), "--solidcraft", ".host")
+
+    def _assistant_evidence(self, gate, cases):
+        binary=self._executable("forge-cad-remote")
+        digest=hashlib.sha256(binary.read_bytes()).hexdigest()
+        if digest!=self.report.get("artifact_sha256"):
+            raise ValueError("Assistant qualification binary differs from desktop build")
+        proof={"result":"passed","gate":gate,"cases":sorted(cases),
+               "binary_sha256":digest,"build_identity":self.identity}
+        (self.output / "assistant-preview-evidence.json").write_text(json.dumps(proof,indent=2),encoding="utf-8")
+
+    def assistant_preview_linux(self):
+        if platform.system()!="Linux":
+            raise ValueError("Linux Assistant preview requires Linux")
+        proof=self.output / "incoming-mcp-ui.json"
+        proof.unlink(missing_ok=True)
+        self._command("assistant-preview-ui","xvfb-run","-a","-s","-screen 0 1280x900x24",
+                      sys.executable,"tests/incoming_mcp_ui.py",self._executable("forge-cad-remote"),
+                      env=dict(os.environ,WINIT_UNIX_BACKEND="x11"))
+        evidence=json.loads(proof.read_text(encoding="utf-8"))
+        if evidence.get("result")!="passed":
+            raise ValueError("Assistant GUI suite not passed")
+        self._assistant_evidence("linux-gui",evidence.get("cases",[]))
+
+    def assistant_preview_windows(self):
+        if platform.system()!="Windows":
+            raise ValueError("Windows Assistant preview requires Windows")
+        env=dict(os.environ,FORGE_TEST_PYTHON=sys.executable)
+        self._cargo("assistant-preview-windows","test",*self._assistant_features(),"--lib",
+                    "windows_tests","--","--ignored","--test-threads=1","--nocapture",env=env)
+        log=(self.logs / "assistant-preview-windows.log").read_text(encoding="utf-8")
+        cases=[]
+        for case in ("normal","leader-exits","blocked","oversize"):
+            if f"Windows ACP Job Object verified: {case}" in log:
+                cases.append("job-"+case)
+        if "Windows ACP chat verified: actual subprocess, model choice, two turns, stream, cancel and cleanup" in log:
+            cases.append("chat")
+        self._assistant_evidence("windows-process",cases)
+
+    def package_assistant_preview(self):
+        self.report["preview"]=preview.package(ROOT,self._executable("forge-cad-remote"),self.config,assistant=True)
 
     def package_preview(self):
         manifest = preview.package(ROOT, self._executable("forge-cad-remote"), self.config)

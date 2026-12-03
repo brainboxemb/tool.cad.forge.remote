@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from .configuration import read_config
 
-ACTIONS = frozenset("validate prepare-runtime dependencies unit stub prepare-forge runtime worker-build host staging-host-observe native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-sdk-lock mcp-sdk-probe mcp-dependency-refresh mcp-ui-build mcp-ui-test".split())
+ACTIONS = frozenset("validate prepare-runtime dependencies unit stub prepare-forge runtime worker-build host staging-host-observe native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-sdk-lock mcp-sdk-probe mcp-dependency-refresh mcp-ui-build mcp-ui-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
 PLATFORMS = ("linux", "windows", "macos")
 
 
@@ -41,6 +41,10 @@ def load_config(path):
         raise ValueError("Unknown default profile")
     for name, profile in profiles.items():
         selected = resolve(actions, profile["actions"])
+        if "package-assistant-preview" in selected:
+            gates=[a for a in ("assistant-preview-linux","assistant-preview-windows") if a in selected]
+            if len(gates)!=1 or selected.index(gates[0])>selected.index("package-assistant-preview"):
+                raise ValueError(f"Assistant packaging requires preceding platform gate: {name}")
         platforms = profile["platforms"]
         if not platforms or platforms[0] != "linux" or len(set(platforms)) != len(platforms) or not set(platforms) <= set(PLATFORMS):
             raise ValueError(f"Invalid platform list: {name}")
