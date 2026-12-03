@@ -1113,6 +1113,7 @@ dependencies = [
  "rfd",
  "rmcp",
  "serde_json",
+ "subc-jobobject",
  "tempfile",
  "tokio",
  "tower",
@@ -4414,6 +4415,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "subc-jobobject"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e3d7e6c5956a97be1ea73f11137aeb41835acb496ea637cf331efc581fe4667"
+dependencies = [
+ "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

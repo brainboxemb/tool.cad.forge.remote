@@ -1,6 +1,6 @@
 //! Isolated Assistant conversation state. No process, network, file or MCP authority.
 //! Inspired by SolidCraft's ChatBackend/event and AcpBackend separation.
-#[cfg(all(target_os="linux",feature="incoming-mcp"))]
+#[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
 pub mod connection;
 pub mod attachments;
 pub mod discovery;

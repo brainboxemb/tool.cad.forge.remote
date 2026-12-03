@@ -11,7 +11,7 @@ default = ["desktop", "native-runtime"]
 desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
 native-runtime = ["dep:forge-runtime"]
 
-incoming-mcp = ["desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom"]
+incoming-mcp = ["desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom", "dep:subc-jobobject"]
 
 [[bin]]
 name = "forge-cad-remote"
@@ -44,6 +44,9 @@ getrandom = { version = "=0.4.3", optional = true }
 # Linux bounded ACP process groups, same existing locked nix version.
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "=0.31.4", default-features = false, features = ["signal", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+subc-jobobject = { version = "=0.2.4", optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"

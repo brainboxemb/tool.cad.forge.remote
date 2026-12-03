@@ -50,7 +50,7 @@ pub struct Connection {
 }
 impl Connection {
     pub fn start(launch:Launch)->Result<Self,String>{
-        if !launch.executable.is_absolute()||!launch.directory.is_absolute()||launch.arguments.len()>64
+        if !executable_supported(&launch.executable)||!launch.executable.is_absolute()||!launch.directory.is_absolute()||launch.arguments.len()>64
             ||launch.arguments.iter().any(|a|a.len()>4096||a.chars().any(char::is_control)){
             return Err("Select an absolute executable and working directory.".into());
         }
@@ -85,6 +85,26 @@ impl Connection {
 }
 impl Drop for Connection{fn drop(&mut self){self.disconnect();}}
 
+/// Windows batch wrappers are not executable profiles: no implicit cmd.exe.
+pub fn executable_supported(path:&std::path::Path)->bool{
+    #[cfg(windows)]
+    {path.is_absolute()&&path.extension().and_then(|e|e.to_str()).is_some_and(|e|e.eq_ignore_ascii_case("exe"))}
+    #[cfg(not(windows))]
+    {path.is_absolute()}
+}
+#[cfg(windows)]
+fn ordinary_drive_path(path:PathBuf)->Result<PathBuf,String>{
+    use std::path::{Component,Prefix};
+    match path.components().next(){
+        Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_))=>Ok(path),
+        Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::VerbatimDisk(_))=>{
+            let text=path.to_str().ok_or("Working directory is not UTF-8")?;
+            Ok(PathBuf::from(text.strip_prefix(r"\\?\").ok_or("Invalid drive path")?))
+        }
+        _=>Err("Select a local drive working directory".into()),
+    }
+}
+
 fn publish(shared:&Mutex<Snapshot>,state:&Snapshot){
     *shared.lock().unwrap_or_else(|e|e.into_inner())=state.clone();
 }
@@ -98,6 +118,8 @@ fn sync(state:&mut Snapshot,session:&Session){
 fn run(launch:Launch,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
     shared:&Mutex<Snapshot>,state:&mut Snapshot)->Result<(),String>{
     let cwd=launch.directory.canonicalize().map_err(|_|"Working directory is unavailable")?;
+    #[cfg(windows)]
+    let cwd=ordinary_drive_path(cwd)?;
     if !cwd.is_dir(){return Err("Working directory is not a directory".into());}
     let cwd_text=cwd.to_str().ok_or("Working directory is not UTF-8")?;
     if stop.load(Ordering::Acquire){return Ok(());}

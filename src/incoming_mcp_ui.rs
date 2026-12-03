@@ -6,7 +6,7 @@ use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::Sourc
 use serde_json::{Value,json};
 
 mod assistant_setup;
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",windows))]
 mod assistant_chat;
 
 #[derive(Default)]

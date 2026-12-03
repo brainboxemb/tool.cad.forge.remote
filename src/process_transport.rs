@@ -59,6 +59,9 @@ struct WriteJob{bytes:Vec<u8>,done:SyncSender<Result<(),Failure>>}
 pub(crate) struct Peer {
     child:Child,
     group:bool,
+    #[cfg(all(windows,feature="incoming-mcp"))]
+    job:Option<subc_jobobject::JobObject>,
+    cleanup_ok:bool,
     writer:Option<SyncSender<WriteJob>>,
     replies:Receiver<Vec<u8>>,
     workers:Vec<JoinHandle<()>>,
@@ -72,18 +75,27 @@ impl Peer{
         Self::launch_inner(command,limits,false)
     }
 
-    #[cfg(all(target_os="linux",feature="incoming-mcp"))]
+    #[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
     pub(crate) fn launch_group(mut command:Command,limits:Limits)->Result<Self,Failure>{
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
+        #[cfg(target_os="linux")]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
         Self::launch_inner(command,limits,true)
     }
 
     fn launch_inner(mut command:Command,limits:Limits,group:bool)->Result<Self,Failure>{
         if QUARANTINED.load(Ordering::Acquire){return Err(Failure::Quarantined);}
         let started=Instant::now();
-        let mut child=command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-            .spawn().map_err(|_|Failure::Launch)?;
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(all(windows,feature="incoming-mcp"))]
+        let (mut child,job)=if group{
+            let contained=subc_jobobject::spawn_contained(&mut command).map_err(|_|Failure::Launch)?;
+            (contained.child,Some(contained.job))
+        }else{(command.spawn().map_err(|_|Failure::Launch)?,None)};
+        #[cfg(not(all(windows,feature="incoming-mcp")))]
+        let mut child=command.spawn().map_err(|_|Failure::Launch)?;
         // All three handles were explicitly piped. Any internal inconsistency is a
         // prototype failure, never a successful exchange.
         let mut input=child.stdin.take().expect("piped stdin");
@@ -129,7 +141,10 @@ impl Peer{
                 }
             }
         });
-        Ok(Self{child,group,writer:Some(writer),replies,workers:vec![write,read,stderr],
+        Ok(Self{child,group,cleanup_ok:true,
+            #[cfg(all(windows,feature="incoming-mcp"))]
+            job,
+            writer:Some(writer),replies,workers:vec![write,read,stderr],
             failure,limits,started,requests:0,total_in:0,reaped:false,joined:false,closed:false})
     }
 
@@ -187,7 +202,7 @@ impl Peer{
         Ok(())
     }
 
-    #[cfg(all(target_os="linux",feature="incoming-mcp"))]
+    #[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
     pub(crate) fn try_read(&mut self)->Result<Option<Vec<u8>>,Failure>{
         if self.closed{return Err(Failure::Cleanup);}
         if let Some(reason)=current(&self.failure){return Err(reason);}
@@ -213,10 +228,10 @@ impl Peer{
         match current(&self.failure){Some(reason)=>Err(reason),None=>Ok(())}
     }
 
-    #[cfg(all(target_os="linux",feature="incoming-mcp"))]
+    #[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
     pub(crate) fn close_group(&mut self)->Result<(),Failure>{
         self.shutdown(true);
-        if self.reaped&&self.joined&&current(&self.failure)!=Some(Failure::Cleanup){Ok(())}else{Err(Failure::Cleanup)}
+        if self.reaped&&self.joined&&self.cleanup_ok{Ok(())}else{Err(Failure::Cleanup)}
     }
 
     fn shutdown(&mut self,force:bool){
@@ -237,7 +252,12 @@ impl Peer{
             let term=signal(Signal::SIGTERM);
             thread::sleep(Duration::from_millis(100));
             let kill=signal(Signal::SIGKILL);
-            if !term||!kill {latch(&self.failure,Failure::Cleanup);QUARANTINED.store(true,Ordering::Release);let _=self.child.kill();}
+            if !term||!kill {self.cleanup_ok=false;latch(&self.failure,Failure::Cleanup);QUARANTINED.store(true,Ordering::Release);let _=self.child.kill();}
+            killed=true;
+        }
+        #[cfg(all(windows,feature="incoming-mcp"))]
+        if let Some(job)=self.job.as_ref(){
+            if job.terminate().is_err(){self.cleanup_ok=false;}
             killed=true;
         }
         loop {
@@ -247,7 +267,7 @@ impl Peer{
                     if !force&&!killed&&!status.success(){latch(&self.failure,Failure::ChildExit);}
                     break;
                 }
-                Err(_)=>{latch(&self.failure,Failure::Cleanup);break;}
+                Err(_)=>{self.cleanup_ok=false;latch(&self.failure,Failure::Cleanup);break;}
                 Ok(None)=>{}
             }
             if Instant::now()>=grace&&!killed{
@@ -257,6 +277,18 @@ impl Peer{
             if Instant::now()>=deadline{break;}
             thread::sleep(Duration::from_millis(5));
         }
+        #[cfg(all(windows,feature="incoming-mcp"))]
+        if let Some(job)=self.job.as_ref(){
+            loop{
+                match job.process_count(){
+                    Ok(0)=>break,
+                    Ok(_) if Instant::now()<deadline=>thread::sleep(Duration::from_millis(5)),
+                    _=>{self.cleanup_ok=false;break;}
+                }
+            }
+        }
+        #[cfg(all(windows,feature="incoming-mcp"))]
+        self.job.take();
         while self.workers.iter().any(|w|!w.is_finished())&&Instant::now()<deadline{
             thread::sleep(Duration::from_millis(5));
         }
@@ -265,7 +297,8 @@ impl Peer{
             if worker.is_finished(){if worker.join().is_err(){self.joined=false;}}
             // Never join an unconfirmed worker on the deadline path.
         }
-        if !self.reaped||!self.joined{
+        if !self.reaped||!self.joined||!self.cleanup_ok{
+            self.cleanup_ok=false;
             latch(&self.failure,Failure::Cleanup);
             QUARANTINED.store(true,Ordering::Release);
         }

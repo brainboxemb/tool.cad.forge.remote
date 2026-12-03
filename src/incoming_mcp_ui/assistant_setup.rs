@@ -35,7 +35,7 @@ pub(super) struct Setup {
     profiles:Vec<Profile>,
     next_id:u64,
     form:Option<Form>,
-    #[cfg(target_os="linux")]
+    #[cfg(any(target_os="linux",windows))]
     chat:super::assistant_chat::Chat,
 }
 
@@ -47,7 +47,7 @@ impl Setup {
                 json!({"id":r.id,"name":r.name,"found":r.found})).collect::<Vec<_>>(),
             "selected":self.selected,"profile_count":self.profiles.len(),
             "add_open":self.form.is_some(),"connect_available":false});
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         {
             result["chat"]=self.chat.status(self.form.is_none()&&self.selected_launch().is_some());
             result["connect_available"]=result["chat"]["connect_available"].clone();
@@ -56,24 +56,26 @@ impl Setup {
     }
 
     pub(super) fn busy(&self)->bool{
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         {self.chat.active()}
-        #[cfg(not(target_os="linux"))]
+        #[cfg(not(any(target_os="linux",windows)))]
         {false}
     }
     pub(super) fn close_requested(&mut self){
         self.open=false;self.form=None;
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         self.chat.disconnect();
     }
-    #[cfg(target_os="linux")]
+    #[cfg(any(target_os="linux",windows))]
     fn selected_launch(&self)->Option<(std::path::PathBuf,Vec<String>)>{
         let id=self.selected.as_deref()?;
         if let Some(p)=self.profiles.iter().find(|p|format!("profile:{}",p.id)==id){
-            return Some((p.executable.clone().into(),p.arguments.clone()));
+            let path=std::path::PathBuf::from(&p.executable);
+            return forge_cad_remote::assistant::connection::executable_supported(&path).then(||(path,p.arguments.clone()));
         }
         let row=self.rows.as_ref()?.iter().find(|r|r.id==id&&r.found)?;
-        Some((row.executable.clone()?,row.args.iter().map(|a|(*a).to_owned()).collect()))
+        let path=row.executable.clone()?;
+        forge_cad_remote::assistant::connection::executable_supported(&path).then(||(path,row.args.iter().map(|a|(*a).to_owned()).collect()))
     }
 
     pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>) {
@@ -89,7 +91,7 @@ impl Setup {
                 Err(TryRecvError::Empty)=>ctx.request_repaint_after(std::time::Duration::from_millis(100)),
             }
         }
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         self.chat.repaint(ctx);
         if !self.open{self.close_requested();return;}
         let active=self.busy();
@@ -100,12 +102,14 @@ impl Setup {
         let mut remove=None;
         egui::Window::new("Assistant").open(&mut open).resizable(true)
             .default_width(560.0).default_height(530.0).vscroll(true).show(ctx,|ui|{
-            #[cfg(target_os="linux")]
+            #[cfg(any(target_os="linux",windows))]
             {
                 let selected=if self.form.is_none(){self.selected_launch()}else{None};
+                #[cfg(windows)]
+                if self.selected.is_some()&&selected.is_none(){ui.label("Select an .exe or an explicit executable profile; .cmd/.bat adapters are not launched through a shell.");}
                 self.chat.show_connect(ui,controls,selected);
             }
-            #[cfg(not(target_os="linux"))]
+            #[cfg(not(any(target_os="linux",windows)))]
             {
                 let connect=ui.add_enabled(false,egui::Button::new("Connect"));
                 super::record(controls,"ui.assistant_connect",&connect);
@@ -150,7 +154,7 @@ impl Setup {
             }
             ui.small("Profiles are kept for this application session only.");
             }
-            #[cfg(target_os="linux")]
+            #[cfg(any(target_os="linux",windows))]
             self.chat.show(ui,controls);
             let button=ui.button("Close");
             super::record(controls,"ui.assistant_close",&button);
