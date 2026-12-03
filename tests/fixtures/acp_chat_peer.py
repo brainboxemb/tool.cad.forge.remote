@@ -80,7 +80,8 @@ def main():
     assert all(name not in os.environ for name in (
         "FORGE_REMOTE_CONTROL_TOKEN","FORGE_REMOTE_CONTROL_PORT","FORGE_REMOTE_MCP_TOKEN"))
     helper=subprocess.Popen([sys.executable,"-c",
-        "import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(120)"])
+        "import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(120)"],
+        **({"creationflags":subprocess.CREATE_NO_WINDOW,"stdin":sys.stdin,"stdout":sys.stdout,"stderr":sys.stderr} if os.name=="nt" else {}))
     path.with_suffix(".launched").write_text(json.dumps({"pid":os.getpid(),"helper":helper.pid}),encoding="utf-8")
     init=read()
     assert init["method"]=="initialize"
@@ -89,7 +90,8 @@ def main():
     reply(init,{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":True}}})
     new=read()
     assert new["method"]=="session/new"
-    assert new["params"]["cwd"]==str(path.parent)
+    assert Path(new["params"]["cwd"]).resolve()==path.parent
+    assert set(new["params"])=={"cwd","mcpServers"}
     servers=new["params"]["mcpServers"]
     if servers:
         assert len(servers)==1

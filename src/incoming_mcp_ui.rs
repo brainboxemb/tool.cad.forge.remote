@@ -6,7 +6,7 @@ use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::Sourc
 use serde_json::{Value,json};
 
 mod assistant_setup;
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",windows))]
 mod assistant_chat;
 
 #[derive(Default)]
@@ -61,7 +61,7 @@ impl Incoming{
             return None;
         }
         self.assistant.show(ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant);
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         if let Some((launch,share))=self.assistant.take_connect(){
             let grant=if !share{Ok(None)}else if self.server.is_some(){Err("External MCP grant already exists".into())}else{
                 self.share_source=true;self.offer_proposal=false;
@@ -193,7 +193,7 @@ impl Incoming{
 
     pub fn reconcile(&mut self,workspace:&Workspace,blocked:bool){
         if self.server.is_none(){return;}
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         if self.assistant_grant&&!self.assistant.access_active(){
             self.stop();self.message=Some("Assistant session ended; MCP access revoked.".into());return;
         }
