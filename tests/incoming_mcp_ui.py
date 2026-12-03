@@ -13,6 +13,7 @@ import threading
 import time
 from urllib.parse import urlparse
 
+from incoming_mcp_http import qualify as qualify_http_parser
 from x11_close import request_close
 from x11_controls import click_control as click_stable_control
 
@@ -173,6 +174,7 @@ def main():
         denied=modern(first,"tools/call",{"name":"run_model","arguments":{}},"run_model")
         assert "error" in denied or denied.get("result",{}).get("isError") is True
         case("unknown-tool")
+        qualify_http_parser(first, case)
         click("ui.mcp_close")
         wait(status,lambda v:not v["dialog_open"])
         assert "app_info" in tools(first)
