@@ -56,6 +56,9 @@ def load_config(path):
                 raise ValueError(f"Invalid secondary profile: {name}")
         elif secondary is not None:
             raise ValueError(f"Unexpected secondary profile: {name}")
+    workers = config["runner"].get("native_workers", {})
+    if set(workers) != set(PLATFORMS) or any(type(n) is not int or not 1 <= n <= 4 for n in workers.values()):
+        raise ValueError("Native worker count must be 1–4 for each platform")
     tc = config["toolchain"]
     if set(tc["host"]) != set(PLATFORMS):
         raise ValueError("Missing host platform")
