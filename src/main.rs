@@ -263,7 +263,7 @@ impl Editor {
         let busy = self.execution.busy();
         let dirty = self.document.any_dirty();
         let parameter_dirty = self.draft_dirty();
-        let response = egui::Modal::new(egui::Id::unique("close-application")).show(ctx, |ui| {
+        let response = egui::Modal::new(egui::Id::new("close-application")).show(ctx, |ui| {
             ui.heading("Close Forge CAD Remote?");
             if busy {
                 ui.label("An operation is still running. Finish it before closing; the CAD worker will not be abandoned.");
@@ -448,6 +448,7 @@ impl eframe::App for Editor {
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_prompt = true;
+            ctx.request_repaint();
         }
         self.capture.poll();
         self.poll_control(ctx);

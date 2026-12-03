@@ -14,6 +14,7 @@ import time
 import tempfile
 from pathlib import Path
 from x11_close import request_close
+from x11_controls import click_control as click_stable_control
 from solidcraft_host import executable
 
 
@@ -173,6 +174,9 @@ def main():
         def click_control(name):
             # SolidCraft may be in front after a native Run. Raise and focus the actual editor before every pointer action.
             window = focus_editor()
+            if name.startswith("ui.close_"):
+                click_stable_control(rpc, window, name)
+                return
             rect = next(c["rect"] for c in rpc("ui.state")["controls"] if c["command"] == name)
             subprocess.run(["xdotool", "mousemove", "--window", window,
                             str(int(rect["x"] + rect["width"] / 2)),

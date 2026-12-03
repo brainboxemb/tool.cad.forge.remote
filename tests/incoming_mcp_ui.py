@@ -14,6 +14,7 @@ import time
 from urllib.parse import urlparse
 
 from x11_close import request_close
+from x11_controls import click_control as click_stable_control
 
 META = {"io.modelcontextprotocol/protocolVersion":"2026-07-28",
         "io.modelcontextprotocol/clientInfo":{"name":"desktop-test","version":"1"},
@@ -62,11 +63,7 @@ def main():
             subprocess.run(["xdotool","windowraise",window,"windowfocus",window],check=True)
             return window
         def click(name):
-            state=wait(lambda:rpc("ui.state"),lambda v:any(c["command"]==name for c in v["controls"]))
-            rect=next(c["rect"] for c in state["controls"] if c["command"]==name)
-            subprocess.run(["xdotool","mousemove","--window",focus(),
-                str(int(rect["x"]+rect["width"]/2)),str(int(rect["y"]+rect["height"]/2)),
-                "click","1"],check=True)
+            click_stable_control(rpc, focus(), name)
         def status():
             return rpc("ui.state")["incoming_mcp"]
         def dialog():
@@ -214,6 +211,15 @@ def main():
              and any(x["command"]=="ui.close_discard" for x in v["controls"]))
         wait(lambda:closed(fourth),bool)
         case("application-close-revokes-endpoint")
+        click("ui.close_cancel")
+        wait(lambda:rpc("ui.state"),lambda v:not v["close_prompt"])
+        assert not status()["enabled"] and closed(fourth)
+        assert rpc("editor.tabs")["active"]==private
+        case("cancel-close-keeps-access-revoked")
+        fifth=enable()
+        request_close(focus())
+        wait(lambda:rpc("ui.state"),lambda v:v["close_prompt"] and not v["incoming_mcp"]["dialog_open"])
+        wait(lambda:closed(fifth),bool)
         click("ui.close_discard")
         assert process.wait(timeout=15)==0
         case("application-close-revokes")

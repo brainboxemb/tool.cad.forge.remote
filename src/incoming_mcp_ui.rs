@@ -26,6 +26,8 @@ impl Incoming{
     }
 
     pub fn show(&mut self,ctx:&egui::Context,workspace:&Workspace,controls:&mut Vec<Value>){
+        // A dismissed grant must not create another floating window/layer.
+        if !self.open { return; }
         let mut open=self.open;
         let mut action=0;
         egui::Window::new("MCP Server (read only)").open(&mut open).resizable(false)

@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Experimental non-default `incoming-mcp` feature: local read-only metadata or explicitly granted active Python revision, with revocable credentials and no edit/run tools (#37).
 - Edit numeric user parameters in Remote and Apply to a newly validated CAD tab; retain the Python source and original CAD design (#26).
 - Report the actual connected SolidCraft desktop version and commit in About and connection status, independently of the immutable target version (#23).
 - Help > About, copyable immutable development build identity, --version-json and portable manifest provenance (#19).
