@@ -55,6 +55,8 @@ def package(root: Path, binary: Path, config: dict, *, assistant=False) -> dict:
         features=json.loads(subprocess.check_output([str(binary.resolve()),"--features-json"],text=True,encoding="utf-8",timeout=15))
         verify_assistant(proof,features,digest,identity,platform.system())
         validation_manifest, validation_proof = validation_package.verify_pair(root,binary,identity)
+        if platform.system()=="Linux" and "assistant-model-validate-and-correct" not in proof["cases"]:
+            raise ValueError("Missing actual Assistant/Editor validation acceptance")
     output = root / "build/preview"
     if output.exists():
         shutil.rmtree(output)

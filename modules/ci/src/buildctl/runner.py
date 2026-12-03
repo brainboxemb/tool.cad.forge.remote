@@ -123,7 +123,7 @@ class Build:
         self.report["validation_identity"] = self.validation_identity
 
     def validation_acceptance(self):
-        self.report["validation_acceptance"] = validation_package.qualify(ROOT, self._executable("forge-cad-remote"), self.identity, self._command)
+        self.report["validation_acceptance"] = validation_package.qualify(ROOT, self._executable("forge-cad-remote"), self.identity)
 
     def _assistant_features(self):
         return ("--features", "incoming-mcp") if any(a in self.actions for a in ("assistant-preview-linux","assistant-preview-windows","package-assistant-preview")) else ()

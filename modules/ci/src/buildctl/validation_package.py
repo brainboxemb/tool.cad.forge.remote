@@ -7,7 +7,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tomllib
 
 NAME = "forge-validation-worker" + (".exe" if os.name == "nt" else "")
 CASES = {"private-denied", "syntax-error", "guessed-api", "valid-model", "stale-denied", "no-cad-run"}
@@ -56,8 +55,9 @@ def build(root: Path, runtime: Path, identity: dict, command) -> dict:
         for name in names:
             if (cache / name).is_dir() and not (local / name).exists():
                 (cache / name).rename(local / name)
+        env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
         command("shared-runtime-validation-worker", sys.executable, runtime / "modules/ci/run.py",
-                "--profile", "validation-worker-platform", "--action", "validation-worker-build")
+                "--profile", "validation-worker-platform", "--action", "validation-worker-build", env=env)
         manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
         worker_identity = verify_worker(package, manifest, identity, locks)
         if locks != [digest(runtime / name) for name in LOCKS]:
@@ -82,7 +82,7 @@ def embedded_identity(binary: Path) -> dict:
                                               encoding="utf-8", timeout=15))
 
 
-def qualify(root: Path, binary: Path, identity: dict, command) -> dict:
+def qualify(root: Path, binary: Path, identity: dict) -> dict:
     manifest = json.loads((root / "build/validation-worker.json").read_text(encoding="utf-8"))
     worker_identity = verify_worker(binary.parent, manifest, identity)
     if embedded_identity(binary) != worker_identity:
