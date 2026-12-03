@@ -6,6 +6,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 
 ### Added
 - Structured live Communication timeline with logical MCP link and request IDs (#89).
+- External MCP server setup templates for Codex and Claude Code, separate from optional Assistant (#87).
 - Give Forge Remote independent graphite and daylight workbench palettes with teal accents and stronger semantic contrast (#82).
 - Declare the MIT project license and retain upstream source notices in future portable packages (#80).
 - Optional Assistant setup preview with local ACP adapter discovery (no agent launch or chat yet) (#76).

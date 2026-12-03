@@ -30,7 +30,7 @@ impl Incoming{
     }
 
     pub fn menu(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>){
-        let response=ui.button("MCP Agent…");
+        let response=ui.button("MCP Server…");
         record(controls,"ui.mcp_dialog",&response);
         if response.clicked(){self.open=true;ui.close();}
         let assistant=ui.button("Assistant…");
@@ -60,9 +60,10 @@ impl Incoming{
         if !self.open { return None; }
         let mut open=self.open;
         let mut action=0;
-        egui::Window::new("MCP Agent (local)").open(&mut open).resizable(true).default_width(430.0)
+        egui::Window::new("MCP Server (local)").open(&mut open).resizable(true).default_width(430.0)
             .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
             ui.label("External MCP clients • local only");
+            ui.label("Use your existing agent directly. Assistant chat is optional and is not required.");
             ui.label("Execution: unavailable. Proposals require local review.");
             ui.separator();
             if let Some(server)=&self.server{
@@ -76,6 +77,18 @@ impl Incoming{
                 let copy=ui.button("Copy connection details");
                 record(controls,"ui.mcp_copy",&copy);
                 if copy.clicked(){ctx.copy_text(server.connection_details());}
+                ui.horizontal_wrapped(|ui|{
+                    let codex=ui.button("Copy Codex TOML");
+                    record(controls,"ui.mcp_copy_codex",&codex);
+                    if codex.clicked(){ctx.copy_text(server.codex_config());}
+                    let claude=ui.button("Copy Claude JSON");
+                    record(controls,"ui.mcp_copy_claude",&claude);
+                    if claude.clicked(){ctx.copy_text(server.claude_config());}
+                    let token=ui.button("Copy token");
+                    record(controls,"ui.mcp_copy_token",&token);
+                    if token.clicked(){ctx.copy_text(server.copy_token());}
+                });
+                ui.label("Templates use FORGE_REMOTE_MCP_TOKEN. Set it in the local client environment. Never commit or share the token; restart/reconfigure after a new grant.");
                 let stop=ui.button("Stop and revoke");
                 record(controls,"ui.mcp_stop",&stop);
                 if stop.clicked(){action=2;}

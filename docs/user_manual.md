@@ -110,9 +110,9 @@ De ontwikkelcode ondersteunt Forge DEV Step0062 en de parametrische Bolted Flang
 
 Maak een sectie van volledige Python-statements op het hoogste niveau met `# region Hulpfuncties` en `# endregion`. Boven de editor verschijnt de bijbehorende checkbox onder **Regions**. Schakel deze uit om de sectie tijdelijk niet mee te nemen bij Run. De bron zelf verandert: de beginregel wordt `# region [disabled] Hulpfuncties` en elke regel binnen de sectie krijgt `#| ` vooraan. Schakel weer in om exact de oorspronkelijke regels te herstellen. Ctrl+Z/Ctrl+Shift+Z werken ook voor deze wijziging. Opslaan bewaart de toestand; gewone Python buiten Remote respecteert dezelfde comments. Er wordt nooit automatisch gebouwd of opgeslagen. In deze eerste versie worden geneste/ingesprongen secties en interpolated f-/t-strings niet ondersteund; bij onduidelijke of beschadigde markeringen verschijnt een waarschuwing en worden de sectieknoppen niet aangeboden. Een andere sectie kan nog afhankelijk zijn van uitgeschakelde functies of variabelen; controleer de gewone Python-diagnostiek bij Run.
 
-## MCP Agent (optionele ontwikkelbuild)
+## MCP Server (optionele ontwikkelbuild)
 
-Via Tools → MCP Agent… kun je een lokale MCP-server inschakelen voor een externe AI-client. Het venster toont de verleende toegang, bij bronrechten het exacte tabblad en revisienummer, en maximaal 64 recent door de GUI-owner afgehandelde operaties. Clear wist de lokale activiteitenlijst; Stop and revoke trekt de toegang in. Deze lijst blijft zichtbaar na intrekking maar wordt niet naar schijf geschreven. De activiteitenlijst bevat geen broncode of tokens en is geen netwerkcapture. Een bronvoorstel vereist nog steeds lokale beoordeling; uitvoering door de agent is niet beschikbaar. De standaard Step0062 portable preview bevat dit optionele onderdeel niet.
+Via Tools → MCP Server… kun je een lokale MCP-server inschakelen voor een externe AI-client. Het venster toont de verleende toegang, bij bronrechten het exacte tabblad en revisienummer, en maximaal 64 recent door de GUI-owner afgehandelde operaties. Clear wist de lokale activiteitenlijst; Stop and revoke trekt de toegang in. Deze lijst blijft zichtbaar na intrekking maar wordt niet naar schijf geschreven. De activiteitenlijst bevat geen broncode of tokens en is geen netwerkcapture. Een bronvoorstel vereist nog steeds lokale beoordeling; uitvoering door de agent is niet beschikbaar. De standaard Step0062 portable preview bevat dit optionele onderdeel niet.
 
 ## Assistant setup (optionele ontwikkelbuild)
 
@@ -121,6 +121,17 @@ Tools → Assistant… opent een afzonderlijk setupvenster. Met Refresh installe
 ## Live Communication (ontwikkelcheckpoint)
 
 Het Communication-paneel toont de ouder-operatie gedurende de uitvoering (verversing circa 50 ms). Het traceoverzicht blijft begrensd en bevat geen JSON-payloads. De native staging-worker levert zijn eigen trace nog na afloop; Python Run output is nog niet live. De pijlen tonen de aanvraagpoging en het resultaat van de aanvraag, geen volledige netwerkcapture.
+
+## Externe agent verbinden (zonder Assistant)
+
+Tools → MCP Server… is de bestaande lokale MCP-server. Tools → Assistant… is de optionele geïntegreerde chatbediening, niet een tweede MCP-server of eigen AI-agent. Je kunt Codex of Claude Code dus rechtstreeks met de MCP-server verbinden zonder Assistant.
+
+1. Schakel MCP Server in met uitsluitend de benodigde rechten.
+2. Kies Copy Codex TOML voor een sectie in je lokale Codex config.toml of Copy Claude JSON voor een lokale, niet-gecommitteerde MCP-configuratie van Claude Code. Voeg de entry toe aan de bestaande configuratie; overschrijf andere servers niet.
+3. Gebruik Copy token om de tijdelijke token afzonderlijk in de procesomgeving van de lokale client in te stellen als FORGE_REMOTE_MCP_TOKEN. Zet de token niet in een repository, commandoregel, log of gedeelde configuratie. De templates zelf bevatten geen token. Start de client met deze omgeving; wis de clipboard na gebruik.
+4. Controleer in de client of forge_remote en de toegestane tools zichtbaar zijn. Stop and revoke stopt de server. Bij een nieuwe grant veranderen poort en token; vernieuw de configuratie en clientomgeving. Alleen een client op dezelfde computer kan verbinden.
+
+Configuratiebronnen: https://developers.openai.com/codex/mcp en https://code.claude.com/docs/en/mcp (HTTP en environment-referenties). De templates worden getest met de echte lokale GUI en bestaande HTTP-clienttests; daadwerkelijke Codex/Claude Code interoperabiliteit moet nog apart worden gekwalificeerd. Geen automatische installatie of uitvoering.
 
 ## Communication timeline (#89)
 

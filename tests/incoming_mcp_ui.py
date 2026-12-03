@@ -106,6 +106,27 @@ def main():
             auth=info["headers"]["Authorization"]
             assert url.scheme=="http" and url.hostname=="127.0.0.1" and url.path=="/mcp"
             assert auth.startswith("Bearer ") and len(auth)==71
+            def copied_text(control, predicate):
+                subprocess.run(["xclip","-selection","clipboard","-i"],input="pending",text=True,check=True)
+                click(control)
+                def read():
+                    try:
+                        return subprocess.check_output(["xclip","-selection","clipboard","-o"],
+                            text=True,timeout=3,stderr=subprocess.DEVNULL)
+                    except subprocess.SubprocessError:
+                        return ""
+                return wait(read,predicate)
+            if not share and not proposal:
+                codex=copied_text("ui.mcp_copy_codex",lambda v:v.startswith("[mcp_servers.forge_remote]"))
+                assert codex == '[mcp_servers.forge_remote]\nurl = "'+info["url"]+'"\nbearer_token_env_var = "FORGE_REMOTE_MCP_TOKEN"\n'
+                claude=copied_text("ui.mcp_copy_claude",lambda v:'"mcpServers"' in v)
+                assert json.loads(claude)=={"mcpServers":{"forge_remote":{"type":"http","url":info["url"],"headers":{"Authorization":"Bearer ${FORGE_REMOTE_MCP_TOKEN}"}}}}
+                assert auth[7:] not in codex and auth[7:] not in claude
+                credential=copied_text("ui.mcp_copy_token",lambda v:v==auth[7:])
+                assert credential==auth[7:]
+                # Remove the credential from clipboard; never include it in evidence.
+                subprocess.run(["xclip","-selection","clipboard","-i"],input="cleared",text=True,check=True)
+
             assert auth not in json.dumps(rpc("ui.state"))
             return url.port,auth
         def http(endpoint,body,*,extra=None,auth=True,expected=200,path="/mcp"):
