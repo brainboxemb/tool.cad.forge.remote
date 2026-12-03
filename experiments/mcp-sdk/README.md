@@ -1,0 +1,3 @@
+# Incoming MCP SDK experiment (#33)
+
+Independent test-only local HTTP listener using the actual Remote admission policy. RMCP 3.12.1 is an exact dependency candidate; no production dependency or lock change. Only a fixed synthetic tool is available. The private parent pipe conveys fresh OS-random bytes without logging them; the independent Python client exercises legacy and modern MCP requests and negative HTTP admission cases. This does not yet route UI-thread reads or provide application listener lifecycle, connection/parser-level deadlines, or complete stream resource limits. No production authorization or source execution.

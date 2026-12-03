@@ -34,6 +34,12 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("desktop-e2e", self.actions("platform"))
         self.assertEqual(self.config["profiles"]["qualify"]["platforms"], ["linux", "windows", "macos"])
 
+    def test_mcp_sdk_isolated(self):
+        self.assertEqual(self.actions("mcp-sdk-lock"), ["validate", "mcp-sdk-lock"])
+        self.assertEqual(self.actions("mcp-sdk"), ["validate", "mcp-sdk-probe"])
+        for profile in ("fast", "ui", "runtime", "preview", "qualify"):
+            self.assertNotIn("mcp-sdk-probe", self.actions(profile))
+
     def test_dag_errors(self):
         with self.assertRaises(ValueError):
             resolve({"a": {"needs": ["a"]}}, ["a"])

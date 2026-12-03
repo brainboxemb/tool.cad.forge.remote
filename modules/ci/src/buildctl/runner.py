@@ -55,6 +55,12 @@ class Build:
         self._command("build-plan-tests", sys.executable, "-m", "unittest", "discover",
                       "-s", "tests", "-p", "test_build_*.py")
 
+    def mcp_sdk_lock(self):
+        self._command("mcp-sdk-lock", sys.executable, "-m", "buildctl.mcp_sdk", "lock")
+
+    def mcp_sdk_probe(self):
+        self._command("mcp-sdk-probe", sys.executable, "-m", "buildctl.mcp_sdk", "probe")
+
     def prepare_runtime(self):
         self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
         self.report["shared_runtime_revision"] = self.config["shared_runtime"]["revision"]

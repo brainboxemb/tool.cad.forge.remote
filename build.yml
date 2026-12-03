@@ -1,3 +1,2 @@
-# Routine fast build; read-only MCP semantic core, no listener.
 schema: 1
-profile: fast
+profile: mcp-sdk-lock
