@@ -72,6 +72,7 @@ profiles:
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:
+  native_workers: {linux: 3, windows: 2, macos: 2}
   rust_actions: [mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   input_caches:
