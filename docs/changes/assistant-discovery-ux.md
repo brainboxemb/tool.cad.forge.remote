@@ -1,0 +1,3 @@
+# Assistant discovery feedback (#118)
+
+Windows preview screenshot shows no initial scan; Add agent opens before discovery with an empty list. Start one filesystem-only scan on first open, using the existing background worker. Keep explicit Refresh and no installation/launch/network activity. Always show the known ACP adapter names with honest scan status, distinguish missing from found but not launchable, and expose installation instructions for missing adapters. Ordinary Codex/Claude desktop apps do not by themselves establish ACP compatibility. Maintain custom profiles and avoid auto-selecting an unlaunchable candidate. Qualify first-open and refresh through the existing GUI fixture; actual local user installation remains unknown.
