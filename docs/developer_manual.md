@@ -170,3 +170,5 @@ The shared runtime pin is 28d0d5b78420bfc31dd6319f6dfb4d4b76e65d62 (32 IR fixtur
 ## Incoming MCP semantic core (development only)
 
 `src/mcp_server.rs` is a transport-independent read-only gateway. It is not connected to the UI or a network listener. It projects only reviewed fields from existing commands, requires an explicit grant bound to the exact active source tab/revision, and rechecks the grant generation on UI-thread dispatch. Source or grant changes invalidate queued reads. No SDK, listener, arbitrary source execution, or untrusted Python is enabled. Run/parameter reporting requires a separate run-bound contract. Existing outgoing SolidCraft MCP and local control API are unchanged.
+
+The isolated `mcp-sdk` profile uses the exact RMCP 3.12.1 candidate and a test-only loopback listener with a synthetic tool, exercising both MCP protocol revisions and the actual HTTP admission policy. See experiments/mcp-sdk/README.md and evidence 47065779782. This is not a running product MCP endpoint.
