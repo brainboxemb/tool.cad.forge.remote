@@ -62,6 +62,12 @@ class PlanTests(unittest.TestCase):
         for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):
             self.assertNotIn("staging-host-observe", self.actions(profile))
 
+    def test_staging_host_adapter_isolated(self):
+        self.assertEqual(self.actions("staging-host-adapter"),
+                         ["validate","prepare-runtime","dependencies","unit","stub","host","staging-host-adapter"])
+        for profile in ("fast","ui","runtime","native","preview","qualify","staging-host-observe"):
+            self.assertNotIn("staging-host-adapter",self.actions(profile))
+
     def test_dag_errors(self):
         with self.assertRaises(ValueError):
             resolve({"a": {"needs": ["a"]}}, ["a"])
