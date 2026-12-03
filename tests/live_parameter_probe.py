@@ -2,7 +2,7 @@
 import math
 
 
-def qualify(cad):
+def qualify(cad, refresh=None):
     def execute(command,params=None):
         return cad("engine.execute",{"command":command,"params":params or {}})
 
@@ -48,6 +48,8 @@ def qualify(cad):
     assert formula["rows"]["wall_mm"]["uses"]==["width_mm"]
     assert "wall_mm" in formula["rows"]["width_mm"]["used_by"]
     assert formula["binding"]["revision"]!=literal["binding"]["revision"]
+    if refresh is not None:
+        refresh(formula)
     # Record actual rejection semantics rather than assuming any invalid edit
     # rolls back. The target is disposable; never enable a production path on
     # the basis of an observed failure alone.

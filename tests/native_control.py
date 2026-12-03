@@ -600,13 +600,38 @@ def main():
             job=rpc("build.start")
             probe_build=wait_for(lambda:rpc("build.status"),lambda v:v["job_id"]==job["job_id"] and v["state"]!="running",220)
             assert probe_build["state"]=="success",probe_build
-            evidence["live_parameter_host"]=qualify_live_parameters(cad)
+            click_control("ui.parameters_tab")
+            wait_for(lambda:rpc("ui.state"),lambda v:v["output_tab"]=="parameters",10)
+            before_refresh=cad("document.revision")
+            click_control("ui.parameter_refresh")
+            wait_for(lambda:rpc("connection.status"),lambda v:v["state"]=="connected",30)
+            assert rpc("ui.state")["parameter_pending"]=={}
+            assert cad("document.revision")==before_refresh
+            def refresh_formula(formula):
+                click_control("ui.parameter_refresh")
+                current=wait_for(lambda:rpc("ui.state"),lambda v:v["parameter_pending"] is None and
+                    v["parameter_table"] is not None and
+                    any(r["name"]=="wall_mm" and r["display_value"]==8 for r in v["parameter_table"]),30)
+                assert {r["name"]:r for r in current["parameter_table"]}==formula["rows"]
+                assert rpc("connection.status")["document"]=={"document_id":formula["binding"]["document_id"],
+                    "revision":str(formula["binding"]["revision"])}
+                assert cad("document.revision")==formula["binding"]
+                assert not any(c["command"]=="ui.parameter.width_mm" and c["enabled"] for c in current["controls"])
+                assert rpc("build.status")["job_id"]==probe_build["job_id"]
+            evidence["live_parameter_host"]=qualify_live_parameters(cad,refresh_formula)
             # Direct host edits must not change the Python editor or unrelated tabs.
             assert rpc("editor.get_source")["source"]==probe_source
             current=cad("document.revision")
             cad("engine.execute",{"command":"document.activate","params":{"document_id":initial["document_id"]}})
             sentinel_again=cad("engine.execute",{"command":"inspect.measure","params":{}})
             assert abs(sentinel_again["bodies"][0]["volume_mm3"]-504)<.001
+            sentinel_revision=cad("document.revision")
+            click_control("ui.parameter_refresh")
+            wait_for(lambda:rpc("connection.status"),lambda v:v["state"]=="disconnected",30)
+            assert rpc("ui.state")["parameter_table"] is None
+            assert cad("document.revision")==sentinel_revision
+            evidence["parameter_refresh"]={"same_revision_snapshot_retained":True,"external_formula_read":True,
+                "stale_edit_invalidated":True,"wrong_active_document_rejected":True,"no_mutation":True}
             cad("engine.execute",{"command":"document.activate","params":{"document_id":current["document_id"]}})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         # Exercise the actual native close event, not an RPC shutdown shortcut.
