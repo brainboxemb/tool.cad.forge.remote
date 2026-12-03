@@ -30,7 +30,8 @@ pub fn transform(source: &str, anchor: usize, cursor: usize, action: Action)
         let body = line.trim_end_matches('\n').trim_end_matches('\r');
         let indent = body.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count();
         let rest = &body[indent..];
-        if offset <= last && lo < offset + len && !rest.trim().is_empty() {
+        let final_cursor = lo == hi && hi == count && offset + len == count && !line.ends_with('\n');
+        if ((offset <= last && lo < offset + len) || final_cursor) && !rest.trim().is_empty() {
             let at = offset + indent;
             match action {
                 Action::Comment => edits.push((at, 0, "# ")),
@@ -91,6 +92,7 @@ mod tests {
         assert_eq!(e.cursor, 7);
         let e = transform(s, 14, 14, Action::Comment).unwrap();
         assert_eq!(e.source, s);
+        assert_eq!(transform("last",4,4,Action::Comment).unwrap().source,"# last");
     }
     #[test]
     fn explicit_layers_and_manual_comments() {
