@@ -67,10 +67,23 @@ def main():
                 time.sleep(.1)
             raise TimeoutError("Expected UI/endpoint state not reached")
         def focus():
-            window=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(process.pid),
-                "--name","^Forge CAD Remote "],text=True).splitlines()[0]
-            subprocess.run(["xdotool","windowraise",window,"windowfocus",window],check=True)
-            return window
+            # X11 QueryTree can race a disappearing clipboard window. Retry only
+            # discovery/focus, never an actual click or its expected state.
+            deadline=time.monotonic()+5
+            last=None
+            while time.monotonic()<deadline and process.poll() is None:
+                try:
+                    windows=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(process.pid),
+                        "--name","^Forge CAD Remote "],text=True,timeout=2,stderr=subprocess.PIPE).splitlines()
+                    if windows:
+                        window=windows[0]
+                        subprocess.run(["xdotool","windowraise",window,"windowfocus",window],
+                            check=True,timeout=2,stderr=subprocess.PIPE)
+                        return window
+                except subprocess.SubprocessError as error:
+                    last=error
+                time.sleep(.1)
+            raise RuntimeError("Could not focus Forge CAD Remote window") from last
         def click(name):
             click_stable_control(rpc, focus(), name)
         def status():
