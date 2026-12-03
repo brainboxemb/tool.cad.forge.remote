@@ -369,6 +369,18 @@ def main():
             click("ui.communication_tab")
             wait_for(lambda:rpc("ui.state"),lambda v:v["output_tab"]=="communication",10)
             evidence["communication_screenshot"]=screenshot("native-communication-live.png")
+            # Keep the fake CAD request blocked: no release until the finally block below.
+            before=rpc("ui.state")
+            click("ui.set_theme")
+            themed=wait_for(lambda:rpc("ui.state"),lambda v:v["dark"]!=before["dark"],10)
+            assert themed["frame"]>before["frame"]
+            assert rpc("build.status")["state"]=="running"
+            click("ui.dock_toggle")
+            wait_for(lambda:rpc("ui.state"),lambda v:v["dock_expanded"]!=themed["dock_expanded"],10)
+            assert rpc("build.status")["state"]=="running"
+            click("ui.dock_toggle")
+            wait_for(lambda:rpc("ui.state"),lambda v:v["dock_expanded"]==themed["dock_expanded"],10)
+            evidence["ui_responsive_during_blocked_cad"]={"theme":True,"dock":True,"frame_advanced":True,"worker_still_running":True}
             try:
                 wait_for(lambda:rpc("build.status"), lambda v:v["state"] == "running", 10)
                 request_close(focus_editor())

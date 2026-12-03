@@ -197,7 +197,7 @@ impl Chat {
             }
         }
     }
-    fn snapshot(&self)->Snapshot{
+    fn snapshot(&self)->std::sync::Arc<Snapshot>{
         self.connection.as_ref().map(Connection::snapshot).unwrap_or_default()
     }
 }

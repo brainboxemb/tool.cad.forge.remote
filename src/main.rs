@@ -401,7 +401,7 @@ impl Editor {
         let document=&self.document;
         let execution=&self.execution;
         self.incoming.poll(document,blocked,|command,_|Self::read_command(document,execution,command));
-        if self.incoming.proposal_mode(){ctx.request_repaint_after(std::time::Duration::from_millis(250));}
+        if self.incoming.proposal_mode()||self.incoming.lifecycle_busy(){ctx.request_repaint_after(std::time::Duration::from_millis(250));}
     }
 
     fn poll_control(&mut self, ctx: &egui::Context) {
