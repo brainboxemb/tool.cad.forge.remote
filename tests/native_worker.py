@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from solidcraft_host import executable
+import flange_geometry
 
 
 def worker(remote, cli, source, workspace):
@@ -139,11 +140,78 @@ def check_consumer_edits(remote, cli, root, design, name):
     return {"before":before, "after":after, "source_preserved":True, "changes":changes}
 
 
+def check_body_pattern(native, kind):
+    count = 8 if kind == "shape_pattern_rectangular" else 4
+    check_measure(native, [240] * count)
+    centers = {tuple(round((lo + hi) / 2, 6)
+                     for lo, hi in zip(body["bbox"]["min"], body["bbox"]["max"]))
+               for body in native["bodies"]}
+    if kind == "shape_pattern_linear":
+        expected = {(i * 30, 0, 0) for i in range(4)}
+    elif kind == "shape_pattern_rectangular":
+        expected = {(i * 30, j * 20, 0) for i in range(4) for j in range(2)}
+    else:
+        expected = {(30, 0, 0), (0, 30, 0), (-30, 0, 0), (0, -30, 0)}
+    assert centers == expected, (centers, expected)
+    return sorted(centers)
+
+
+def check_vent_geometry(cli, design, values):
+    measured, = native_commands(cli, design, [("inspect.measure", {})])
+    height, columns, rows, pitch_x, pitch_y, vent_length, vent_width, offset_x, offset_y = (
+        values[k] for k in ("thickness_mm","columns_count","rows_count","pitch_x_mm","pitch_y_mm",
+                            "vent_length_mm","vent_width_mm","offset_x_mm","offset_y_mm"))
+    area = 120 * 80 - (4 - math.pi) * 8**2 - columns * rows * vent_length * vent_width
+    check_measure(measured, [area * height])
+    body = measured["bodies"][0]
+    for actual, expected in ((body["bbox"]["min"],(0,0,0)),(body["bbox"]["max"],(120,80,height))):
+        assert len(actual)==3 and all(math.isclose(a,b,abs_tol=1e-6) for a,b in zip(actual,expected)), body
+    faces, table = native_commands(cli, design, [("model.faces",{"body":body["name"]}),
+                                                ("parameters.list",{"filter":"user"})])
+    xs, ys = [], []
+    for face in faces["faces"]:
+        normal = face.get("plane_normal")
+        if normal is None:
+            continue
+        x,y,_ = face["point"]
+        if math.isclose(abs(normal[0]),1,abs_tol=1e-6) and 1<x<119:
+            xs.append(round(x,6))
+        if math.isclose(abs(normal[1]),1,abs_tol=1e-6) and 1<y<79:
+            ys.append(round(y,6))
+    expected_x={offset_x+i*pitch_x+side for i in range(columns) for side in (-vent_length/2,vent_length/2)}
+    expected_y={offset_y+i*pitch_y+side for i in range(rows) for side in (-vent_width/2,vent_width/2)}
+    assert set(xs)==expected_x and len(xs)==2*columns*rows, (xs,expected_x)
+    assert set(ys)==expected_y and len(ys)==2*columns*rows, (ys,expected_y)
+    assert {row["name"]:row["display_value"] for row in table["parameters"]}==values,table
+    assert all(row["unit"]=="mm" for row in table["parameters"] if row["name"].endswith("_mm")),table
+    return {"measure":measured,"parameters":table,"vent_walls":{"x":sorted(xs),"y":sorted(ys)}}
+
+
+def check_vent_edits(remote, cli, root, design):
+    values={"length_mm":120,"width_mm":80,"thickness_mm":4,"fillet_mm":8,
+            "vent_length_mm":6,"vent_width_mm":14,"offset_x_mm":21,"offset_y_mm":19,
+            "columns_count":6,"rows_count":3,"pitch_x_mm":16,"pitch_y_mm":22}
+    changes={"columns_count":5,"rows_count":2,"pitch_x_mm":18,"thickness_mm":6,
+             "vent_length_mm":8,"vent_width_mm":12,"offset_x_mm":23,"offset_y_mm":21}
+    original=design.read_bytes()
+    before=check_vent_geometry(cli,design,values)
+    dest=root/"direct-vent-parameter-edit"
+    reply=parameter_stage(remote,cli,design,before["parameters"],dest,changes)
+    assert reply["ok"] is True,reply
+    assert reply["result"]["change"]["errors"]==[],reply
+    after=check_vent_geometry(cli,dest/"edited.sc",dict(values,**changes))
+    check_measure(reply["result"]["measure"],[after["measure"]["bodies"][0]["volume_mm3"]])
+    assert design.read_bytes()==original
+    check_vent_geometry(cli,design,values)
+    return {"before":before,"after":after,"changes":changes,"source_preserved":True}
+
+
 def main():
     remote = Path(sys.argv[1]).resolve()
     cli = executable(Path(sys.argv[2]), "solidcraft-cli")
     fixtures = Path(__file__).parent / "fixtures" / "models"
     plate_area = 100 * 60 - (4 - math.pi) * 2**2 - 4 * math.pi * 4**2
+    flange_contract = flange_geometry.load_contract()
     cases = {
         "box": ("from forge import Box\nprint('hello from model')\nmodel = Box(20,10,5)\n", [1000]),
         "parametric_box": ((fixtures / "parameter_box.py").read_text(encoding="utf-8"), [30780]),
@@ -162,6 +230,13 @@ def main():
         "face_through": ((fixtures / "face_through.py").read_text(encoding="utf-8"), [24000 - math.pi * 4**2 * 10]),
         "consumer_bracket": ((fixtures / "consumer_bracket.py").read_text(encoding="utf-8"),
                              [bracket_volume(40, 30, 60, 6, 8)]),
+        "shape_pattern_linear": ((fixtures / "shape_pattern_linear.py").read_text(encoding="utf-8"), [240]*4),
+        "shape_pattern_rectangular": ((fixtures / "shape_pattern_rectangular.py").read_text(encoding="utf-8"), [240]*8),
+        "shape_pattern_circular": ((fixtures / "shape_pattern_circular.py").read_text(encoding="utf-8"), [240]*4),
+        "direct_vent_pattern": ((fixtures / "direct_vent_pattern.py").read_text(encoding="utf-8"),
+                                [(120*80-(4-math.pi)*8**2-18*6*14)*4]),
+        "bolted_flange": ((fixtures / "bolted_flange.py").read_text(encoding="utf-8"),
+                          [flange_contract["bodies"][0]["volume_mm3"]]),
     }
     negative = {
         "invalid_dimension": ("from forge import Box\nmodel = Box(0,10,5)\n", "INVALID_DIMENSION"),
@@ -239,6 +314,14 @@ def main():
 
                     if name in ("consumer_plate", "consumer_bracket"):
                         entry["staged_consumer_edit"] = check_consumer_edits(remote, cli, root, design, name)
+                    if name.startswith("shape_pattern_"):
+                        entry["pattern_centers"] = check_body_pattern(results[0],name)
+                    if name=="direct_vent_pattern":
+                        entry["staged_vent_edit"]=check_vent_edits(remote,cli,root,design)
+                    if name=="bolted_flange":
+                        entry["native_command_counts"]=flange_geometry.verify_trace(trace,flange_contract)
+                        entry["staged_flange_edits"]=flange_geometry.verify_staged_edits(
+                            native_commands,parameter_stage,remote,cli,root,design)
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)

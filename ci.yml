@@ -18,7 +18,7 @@ toolchain:
       sha256: 447eb6fd9fd2a4df44682a64aee8d5ec7191cc817c38e9c2d150d04ace2142c4
 shared_runtime:
   repository: brainboxemb/lib.rs.cad.forge.runtime
-  revision: 28d0d5b78420bfc31dd6319f6dfb4d4b76e65d62
+  revision: fcfbad980014669c83bb50e21754c00ee3f439f1
 actions:
   validate: {needs: []}
   mcp-dependency-refresh: {needs: [prepare-runtime]}
@@ -53,6 +53,8 @@ profiles:
   native: {actions: [native-test], platforms: [linux]}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
   platform: {actions: [package-preview], platforms: [linux]}
+  consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
+  consumer-native: {actions: [desktop-native], platforms: [linux]}
   preview: {actions: [desktop-e2e, package-preview], platforms: [linux, windows], secondary_profile: platform, gui: true}
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
