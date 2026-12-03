@@ -7,6 +7,7 @@ pub mod execution;
 pub mod mcp;
 pub mod mcp_server;
 pub mod mcp_bridge;
+pub mod mcp_proposal;
 pub mod mcp_http_policy;
 pub mod parameters;
 pub mod process;
