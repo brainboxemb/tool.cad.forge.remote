@@ -85,8 +85,11 @@ def bracket_volume(length, height, width, thickness, diameter):
 
 
 def check_consumer_geometry(cli, design, name, values):
-    measured, faces, table = native_commands(cli, design, [
-        ("inspect.measure", {}), ("model.faces", {}), ("parameters.list", {"filter":"user"}),
+    measured, = native_commands(cli, design, [("inspect.measure", {})])
+    assert measured["body_count"] == 1 and len(measured["bodies"]) == 1, measured
+    body = measured["bodies"][0]["name"]
+    faces, table = native_commands(cli, design, [
+        ("model.faces", {"body":body}), ("parameters.list", {"filter":"user"}),
     ])
     if name == "consumer_plate":
         thickness, sx, sy = (values[k] for k in ("thickness_mm", "hole_spacing_x_mm", "hole_spacing_y_mm"))
