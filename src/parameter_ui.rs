@@ -18,7 +18,7 @@ pub fn show(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
         let revert = ui.add_enabled(enabled && draft.dirty(), egui::Button::new("Revert pending"));
         record(ui, controls, "ui.parameter_revert", &revert);
         if revert.clicked() { draft.revert(); }
-        if draft.dirty() { ui.label("Apply or Revert before changing source or connection."); }
+        if draft.dirty() { ui.label("Not applied to CAD. Apply or Revert to unlock editing; Run asks before discarding."); }
     });
     if !valid { ui.label("Stale generated design; Run again to refresh."); }
     if let Some(table) = snapshot.and_then(|v| Table::from_snapshot(v).ok()) {
