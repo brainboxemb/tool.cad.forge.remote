@@ -282,6 +282,43 @@ def main():
         current=rpc("editor.get_source")
         rpc("editor.set_source",{"source":source,"expected_revision":current["revision"],"replace_dirty":False})
         binding={"tab_id":rpc("editor.tabs")["active"],"revision":rpc("editor.get_source")["revision"]}
+        # Reuse the same Assistant and existing MCP listener, with explicit opt-in.
+        def share_assistant():
+            marker=adapter.with_suffix(".mcp")
+            marker.unlink(missing_ok=True)
+            click("ui.tools_menu")
+            click("ui.assistant_dialog")
+            wait(status,lambda v:v["assistant"]["open"])
+            click("ui.assistant_share_source")
+            click("ui.assistant_connect")
+            ready=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready",30)
+            assert ready["enabled"] and ready["assistant_grant"] and ready["sharing_source"]
+            assert ready["granted_binding"]==binding and not ready["proposal_mode"]
+            proof=json.loads(marker.read_text(encoding="utf-8"))
+            assert proof["verified"] is True
+            return proof["port"],None
+        assistant_endpoint=share_assistant()
+        assert any(a["operation"]=="editor_read" and a["outcome"]=="Completed on owner" for a in status()["activity"])
+        rpc("editor.select_tab",{"id":private})
+        wait(status,lambda v:not v["enabled"] and not v["assistant_grant"])
+        wait(lambda:closed(assistant_endpoint),bool)
+        click("ui.assistant_disconnect")
+        wait(status,lambda v:not v["assistant"]["chat"]["active"])
+        click("ui.assistant_close")
+        wait(status,lambda v:not v["assistant"]["open"])
+        rpc("editor.select_tab",{"id":binding["tab_id"]})
+        # Tab switching advances the owner revision even when source text is unchanged.
+        assert rpc("editor.get_source")["source"]==source
+        binding={"tab_id":rpc("editor.tabs")["active"],"revision":rpc("editor.get_source")["revision"]}
+        case("assistant-mcp-source-grant-tab-revoke")
+        assistant_endpoint=share_assistant()
+        click("ui.assistant_disconnect")
+        wait(status,lambda v:not v["enabled"] and not v["assistant_grant"])
+        wait(lambda:closed(assistant_endpoint),bool)
+        wait(status,lambda v:not v["assistant"]["chat"]["active"])
+        click("ui.assistant_close")
+        wait(status,lambda v:not v["assistant"]["open"])
+        case("assistant-mcp-disconnect-revokes")
         first=enable()
         assert "result" in modern(first,"server/discover")
         assert tools(first)=={"app_info","connection_status","editor_tabs"}

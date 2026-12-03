@@ -60,6 +60,11 @@ impl Server {
     pub fn running(&self)->bool{self.worker.as_ref().is_some_and(|w|!w.is_finished())}
     pub fn url(&self)->String{format!("http://{}/mcp",self.address)}
 
+    #[cfg(target_os="linux")]
+    pub fn assistant_grant(&self)->Option<forge_cad_remote::assistant::grant::McpGrant>{
+        forge_cad_remote::assistant::grant::McpGrant::new(self.address.port(),self.endpoint.bearer_token().to_string())
+    }
+
     /// Deliberate UI clipboard action only. Never include in logs or control state.
     pub fn connection_details(&self)->String{
         json!({"url":self.url(),"headers":{"Authorization":format!("Bearer {}",self.endpoint.bearer_token())}}).to_string()
