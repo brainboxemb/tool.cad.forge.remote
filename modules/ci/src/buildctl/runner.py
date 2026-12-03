@@ -217,7 +217,8 @@ class Build:
         self.report["preview"] = manifest
 
     def _native_test(self, exe):
-        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host")
+        jobs = self.config["runner"]["native_workers"][SYSTEM[platform.system()]]
+        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host", "--jobs", str(jobs))
 
     def _gui(self, name, exe, *args):
         if platform.system() != "Linux":

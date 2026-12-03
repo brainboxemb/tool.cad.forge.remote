@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from .ci_support import ci_profile, dispatch_profile, prepare_runner, runner_plan, write_outputs
+from .ci_support import ci_profile, dispatch_profile, provision_runner, runner_plan, write_outputs
 from .plan import load_config, resolve, select
 from .runner import Build
 
@@ -41,7 +41,7 @@ def main() -> int:
     if args.dry_run:
         return 0
     if args.prepare_runner:
-        prepare_runner(config, plan)
+        provision_runner(ROOT, config, plan)
         return 0
     return Build(config, profile, actions).run()
 

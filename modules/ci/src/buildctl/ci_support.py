@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import platform
 import subprocess
+import time
 
 
 def ci_profile(config: dict, requested: str, extended: bool) -> str:
@@ -70,9 +71,9 @@ def runner_plan(root: Path, config: dict, plan: dict) -> dict:
             "artifact_name": artifact.get("assistant_name",artifact.get("name","build")) if "package-assistant-preview" in selected else artifact.get("name", "build")}
 
 
-def prepare_runner(config: dict, plan: dict) -> None:
+def prepare_runner(config: dict, plan: dict) -> dict:
     if platform.system() != "Linux":
-        return
+        return {"requested_packages": 0, "missing_packages": 0}
     selected = set(plan["actions"])
     packages = []
     for group in config["runner"].get("linux_packages", []):
@@ -90,6 +91,21 @@ def prepare_runner(config: dict, plan: dict) -> None:
                "-o", "Acquire::http::Timeout=30", "-o", "Acquire::https::Timeout=30"]
         subprocess.run([*apt, "update"], check=True)
         subprocess.run([*apt, "install", "-y", "--no-install-recommends", *missing], check=True)
+    return {"requested_packages": len(set(packages)), "missing_packages": len(missing)}
+
+
+def provision_runner(root: Path, config: dict, plan: dict) -> None:
+    """Record setup timing separately from the controller's actual build report."""
+    started = time.monotonic()
+    evidence = {"platform": platform.system(), "result": "failed"}
+    try:
+        evidence.update(prepare_runner(config, plan))
+        evidence["result"] = "passed"
+    finally:
+        evidence["seconds"] = round(time.monotonic() - started, 3)
+        output = root / "build"
+        output.mkdir(exist_ok=True)
+        (output / "runner-setup.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
 
 
 def write_outputs(path: Path, plan: dict) -> None:
