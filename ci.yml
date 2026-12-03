@@ -18,7 +18,7 @@ toolchain:
       sha256: 447eb6fd9fd2a4df44682a64aee8d5ec7191cc817c38e9c2d150d04ace2142c4
 shared_runtime:
   repository: brainboxemb/lib.rs.cad.forge.runtime
-  revision: fcfbad980014669c83bb50e21754c00ee3f439f1
+  revision: 6d8f01ce9cd88b8aba9d85abb79ce0421e26a360
 actions:
   validate: {needs: []}
   mcp-dependency-refresh: {needs: [prepare-runtime]}
@@ -34,6 +34,7 @@ actions:
   runtime: {needs: [stub, prepare-forge]}
   worker-build: {needs: [runtime]}
   host: {needs: [validate]}
+  staging-host-observe: {needs: [host]}
   native-test: {needs: [worker-build, host]}
   ui-build: {needs: [stub]}
   ui-test: {needs: [ui-build]}
@@ -51,6 +52,7 @@ profiles:
   ui: {actions: [ui-test], platforms: [linux], gui: true}
   runtime: {actions: [runtime], platforms: [linux]}
   native: {actions: [native-test], platforms: [linux]}
+  staging-host-observe: {actions: [staging-host-observe], platforms: [linux]}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
   platform: {actions: [package-preview], platforms: [linux]}
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
