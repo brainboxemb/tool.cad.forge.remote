@@ -133,6 +133,10 @@ Tools → MCP Server… is de bestaande lokale MCP-server. Tools → Assistant�
 
 Configuratiebronnen: https://developers.openai.com/codex/mcp en https://code.claude.com/docs/en/mcp (HTTP en environment-referenties). De templates worden getest met de echte lokale GUI en bestaande HTTP-clienttests; daadwerkelijke Codex/Claude Code interoperabiliteit moet nog apart worden gekwalificeerd. Geen automatische installatie of uitvoering.
 
+## Parameteroverzicht (#85)
+
+Named en Dimensions tonen de bevestigde tabel van SolidCraft, inclusief aantallen, favorieten (alleen lezen), commentaar en Used by. Filter zoekt ook afhankelijkheden. Alleen numerieke onafhankelijke invoer kan voorlopig worden aangepast; Pending wordt nog niet toegepast op het huidige document. Apply maakt een nieuwe CAD-tab. Value blijft de bevestigde waarde. Formules, favorieten wijzigen en CSV/JSON volgen later.
+
 ## Communication timeline (#89)
 
 Het Communication-paneel toont per lokale operatie tijd, verbinding, request-ID, richting, methode, resultaat en duur. TX attempt is een aanvraagpoging; RX result is een verwerkt resultaat; Outcome betekent dat de uitkomst onzeker of fout is. Verlies van oudere regels is zichtbaar. Native stagingregels komen voorlopig achteraf als notities; geen volledige pakketcapture. Copy communication blijft de vertrouwde tekstsamenvatting.

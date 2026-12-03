@@ -214,6 +214,10 @@ Per-operation worker retains the existing bounded redacted trace. A nonblocking 
 
 Existing authenticated loopback listener only. Codex TOML and Claude Code JSON templates refer to FORGE_REMOTE_MCP_TOKEN, copied separately on explicit local click. The generic connection-details copy remains. No client configuration writes, process launch, new grants or secret in templates/control state. Existing real HTTP/GUI suite verifies copy operations and authorization. ACP Assistant is optional and uses no second CAD or MCP stack.
 
+## Parameter metadata (#85)
+
+The full native display snapshot is read within the verified post-publication token bracket. The existing user-only Draft and worker verification remain independent. Metadata parsing is bounded and fail-closed; absence falls back to the old numeric draft. No new mutation authority.
+
 ## Structured communication (#89)
 
 One bounded ring owns both typed parent-request rows and legacy text; the final ring is authoritative. Session IDs are operation-local. Worker staging summary is buffered and imported as notes, not asserted as parent wire events. No raw payloads or credentials; explicit loss counter. UI gate observes delayed actual peer TX then correlated result.
