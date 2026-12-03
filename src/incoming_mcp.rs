@@ -88,8 +88,9 @@ impl Server {
     pub fn url(&self)->String{format!("http://{}/mcp",self.endpoint().address())}
 
     #[cfg(any(target_os="linux",windows))]
-    pub fn assistant_grant(&self)->Option<forge_cad_remote::assistant::grant::McpGrant>{
+    pub fn assistant_grant(&self,models:bool)->Option<forge_cad_remote::assistant::grant::McpGrant>{
         forge_cad_remote::assistant::grant::McpGrant::new(self.endpoint().address().port(),self.endpoint().bearer_token().to_string())
+            .map(|grant|if models{grant.with_model_authoring()}else{grant})
     }
 
     /// Deliberate UI clipboard action only. Never include in logs or control state.

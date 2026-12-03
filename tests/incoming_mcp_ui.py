@@ -235,7 +235,8 @@ def main():
         expected_cwd.write_text(str(Path(sys.argv[1]).resolve().parent),encoding="utf-8")
         wait(status,lambda v:v["assistant"]["connect_available"])
         assert not adapter.with_suffix(".launched").exists()
-        click("ui.assistant_connect")
+        click("ui.assistant_advanced")
+        click("ui.assistant_chat_only")
         ready=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
         assert ready["assistant"]["chat"]["config_count"]==1 and not ready["enabled"]
         assert adapter.with_suffix(".launched").exists() and not copilot.with_suffix(".launched").exists()
@@ -281,6 +282,8 @@ def main():
         case("assistant-connect-two-turns-stream-config-cancel-cleanup")
         case("assistant-connect-without-working-directory")
         expected_cwd.unlink()
+        if not any(c["command"]=="ui.assistant_directory" for c in rpc("ui.state")["controls"]):
+            click("ui.assistant_advanced")
         type_control("ui.assistant_directory",fake.name)
         click("ui.assistant_close")
         wait(status,lambda v:not v["assistant"]["open"])
@@ -299,8 +302,10 @@ def main():
             click("ui.tools_menu")
             click("ui.assistant_dialog")
             wait(status,lambda v:v["assistant"]["open"])
+            # Alternative read-only connection lives under Advanced.
+            if not any(c["command"]=="ui.assistant_share_source" for c in rpc("ui.state")["controls"]):
+                click("ui.assistant_advanced")
             click("ui.assistant_share_source")
-            click("ui.assistant_connect")
             ready=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready",30)
             assert ready["enabled"] and ready["assistant_grant"] and ready["sharing_source"]
             assert ready["granted_binding"]==binding and not ready["proposal_mode"]
@@ -506,7 +511,6 @@ def main():
         click("ui.tools_menu")
         click("ui.assistant_dialog")
         wait(status,lambda v:v["assistant"]["open"])
-        click("ui.assistant_share_models")
         click("ui.assistant_connect")
         ready=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready",30)
         assert ready["enabled"] and ready["assistant_grant"] and ready["model_mode"]

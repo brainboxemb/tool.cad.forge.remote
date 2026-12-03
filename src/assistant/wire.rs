@@ -155,3 +155,9 @@ pub fn set_config_option_params(session:&str,id:&str,value:&str)->Value {
 pub fn supports_http(result:&Value)->bool{
     result["agentCapabilities"]["mcpCapabilities"]["http"].as_bool()==Some(true)
 }
+
+/// Standard ACP session system prompt is opt-in. Match SolidCraft's capability
+/// detection; the caller uses a first-prompt context block if unsupported.
+pub fn supports_system_prompt(result:&Value)->bool{
+    result.pointer("/agentCapabilities/sessionCapabilities/systemPrompt").is_some_and(|v|!v.is_null())
+}

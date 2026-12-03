@@ -608,7 +608,6 @@ def main():
                 agent_click("ui.assistant_refresh")
                 wait_for(agent_status,lambda v:v["assistant"]["scanned"],15)
                 agent_click("ui.assistant_agent.codex")
-                agent_click("ui.assistant_share_models")
                 agent_click("ui.assistant_connect")
                 ready=wait_for(agent_status,lambda v:v["assistant"]["chat"]["phase"]=="Ready",30)
                 assert ready["enabled"] and ready["model_mode"]

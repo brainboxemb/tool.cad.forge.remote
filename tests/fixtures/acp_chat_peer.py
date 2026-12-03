@@ -146,14 +146,19 @@ def main():
     assert init["method"]=="initialize"
     assert init["params"]["clientCapabilities"]["fs"]=={"readTextFile":False,"writeTextFile":False}
     assert init["params"]["clientCapabilities"]["terminal"] is False
-    reply(init,{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":True}}})
+    reply(init,{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":True},"sessionCapabilities":{"systemPrompt":{}}}})
     new=read()
     assert new["method"]=="session/new"
     assert Path(new["params"]["cwd"]).resolve()==expected
-    assert set(new["params"])=={"cwd","mcpServers"}
     servers=new["params"]["mcpServers"]
+    assert set(new["params"])==({"cwd","mcpServers","systemPrompt"} if servers else {"cwd","mcpServers"})
     if servers:
         assert len(servers)==1
+        note=new["params"]["systemPrompt"]
+        assert note["mode"]=="append"
+        assert "Forge CAD Remote" in note["content"][0]["text"]
+        assert "filesystem" in note["content"][0]["text"]
+        assert servers[0]["headers"][0]["value"] not in json.dumps(note)
         continuation=qualify_mcp(servers[0],path)
         reply(new,{"sessionId":"fixture","configOptions":options("fast")})
         if continuation:

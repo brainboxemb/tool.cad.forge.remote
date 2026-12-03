@@ -241,7 +241,7 @@ impl Incoming{
         #[cfg(any(target_os="linux",windows))]
         if self.server.as_ref().is_some_and(Server::ready){
             if let Some(launch)=self.pending_launch.take(){
-                let grant=self.server.as_ref().and_then(Server::assistant_grant);
+                let grant=self.server.as_ref().and_then(|server|server.assistant_grant(self.model_mode));
                 if let Some(grant)=grant{
                     self.assistant_grant=true;
                     self.assistant.start_connect(launch,Ok(Some(grant)));

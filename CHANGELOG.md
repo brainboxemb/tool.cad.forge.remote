@@ -35,6 +35,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Assistant Connect automatically establishes scoped ForgeScript model access and supplies grant-aware CAD context; read-only and chat-only are advanced alternatives (#127).
 - Qualify frozen Forge DEV Step0063 standard Enum inputs and three native geometry variants (#62).
 - Refresh parent operation communication during execution, rather than only on completion (#66 first slice).
 - Qualified Forge DEV Step0062 with SolidCraft 0.54.1 and Bolted Flange composite TOP, independent geometry and eight sequential plus batch parameter changes (#51). Development checkpoint only.
