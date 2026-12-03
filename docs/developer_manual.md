@@ -193,3 +193,7 @@ Shared runtime 6d8f01ce9cd88b8aba9d85abb79ce0421e26a360. The 18 native consumer 
 ## Source-visible editor regions
 
 Region discovery/transform is pure core code in `src/editor_regions.rs`, independent of the runtime. Conservative top-level lexical scanning, revision-bound checkbox IDs by opening line, and existing SetSource dispatcher preserve source provenance and stale MCP grant semantics. Disabled sections use explicit marker plus `#| ` on every physical body line. No sidecar/preprocessor. Real Linux pointer/keyboard and CPython saved-file parity qualified at 47094205578. Integrated native/MCP and Windows GUI qualification remain separate. First scope intentionally excludes nested/indented/interpolated-string constructs.
+
+## MCP Agent activity (#68)
+
+ReadOwner records only fixed operation/outcome labels at owner dispatch with a monotonic sequence and 64-row cap. No request arguments, response data or token, no raw unknown tool name. Local window renders the active grant and history; the existing authenticated local test control exposes only the same metadata. A completed owner operation may still fail transport delivery. HTTP admission denials and pre-dispatch failures are outside this first view. Optional real Linux GUI qualification 47103737854; no permission or release change.
