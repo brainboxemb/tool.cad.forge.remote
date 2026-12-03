@@ -1,0 +1,3 @@
+# Neutral blue themes (#109)
+
+User feedback: light theme is too stark white; dark theme should use blue rather than teal or green. Use VS Code as general inspiration for neutral surfaces, without copying exact palette values or branded assets. Light editor near-white (246,246,247), light chrome (237,238,240). Dark editor graphite (26,26,28), dark chrome (32,32,34). Blue primary actions, selections, focus and connection indicator. Keep distinct warning and error colors. No layout or CAD behavior changes. Preserve all text and semantic contrast assertions and verify real GUI screenshots in the UI gate.
