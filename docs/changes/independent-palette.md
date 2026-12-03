@@ -1,0 +1,3 @@
+# Independent workbench palettes (#82)
+
+Maintainer approved independent design 2026-12-03. Replace earlier SolidCraft-referenced semantic RGB values with original graphite and daylight workbench palettes. Cool neutral hierarchy, teal actions, distinguishable green/amber/red status. No logo, icon, asset, layout, control or runtime change. Retain historical attribution. WCAG-style contrast target 4.5:1 for text, secondary text, link, status and action combinations checked in unit tests. Linux UI-only gate captures both rendered themes and runs existing editor controls; no native geometry or Windows claim. No new preview.

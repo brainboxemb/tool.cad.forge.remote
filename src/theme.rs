@@ -1,6 +1,5 @@
-//! Remote-specific semantic palette based on SolidCraft v0.53.0 shipped colors.
-//! Reference: https://github.com/tangency-labs/solidcraft/blob/v0.53.0/crates/theme/src/palettes.rs
-//! No SolidCraft UI code, icons or dependency imported.
+//! Original Forge Remote semantic palettes: graphite and daylight workbench.
+//! Earlier revisions referenced SolidCraft v0.53.0 palettes; see NOTICE.md.
 use eframe::egui::{self, Color32, Stroke, Visuals};
 
 struct Palette {
@@ -81,42 +80,42 @@ fn visuals(dark: bool) -> Visuals {
 fn palette(dark: bool) -> Palette {
     let rgb = Color32::from_rgb;
     if dark {
+        // Graphite workbench: calm cool surfaces, luminous teal action.
         Palette {
-            panel: rgb(39, 43, 52),
-            header: rgb(47, 52, 62),
-            field: rgb(30, 34, 41),
-            border: rgb(63, 69, 82),
-            text: rgb(222, 226, 232),
-            dim: rgb(148, 155, 168),
-            accent: rgb(58, 136, 238),
-            selection: rgb(42, 70, 110),
-            selected_ink: rgb(156, 199, 245),
-            hover: rgb(54, 61, 74),
-            run: rgb(58, 136, 238),
-            // Dark app-bar ink gives 4.66:1 on this bright accent; white does not.
-            on_run: rgb(28, 31, 38),
-            success: rgb(143, 219, 154),
-            warning: rgb(236, 170, 70),
-            error: rgb(240, 100, 96),
+            panel: rgb(32, 39, 47),
+            header: rgb(43, 52, 62),
+            field: rgb(23, 29, 36),
+            border: rgb(81, 94, 108),
+            text: rgb(229, 236, 242),
+            dim: rgb(180, 195, 207),
+            accent: rgb(76, 199, 204),
+            selection: rgb(34, 83, 91),
+            selected_ink: rgb(179, 245, 242),
+            hover: rgb(53, 65, 77),
+            run: rgb(76, 199, 204),
+            on_run: rgb(15, 36, 41),
+            success: rgb(128, 216, 169),
+            warning: rgb(246, 195, 103),
+            error: rgb(255, 143, 147),
         }
     } else {
+        // Daylight workbench: soft mineral surfaces, deep teal action.
         Palette {
-            panel: rgb(250, 251, 252),
-            header: rgb(236, 238, 242),
-            field: Color32::WHITE,
-            border: rgb(208, 212, 220),
-            text: rgb(38, 42, 50),
-            // SolidCraft form_dim is readable on the denser header/hover fills too.
-            dim: rgb(74, 88, 104),
-            accent: rgb(38, 120, 218),
-            selection: rgb(214, 230, 250),
-            selected_ink: rgb(26, 80, 127),
-            hover: rgb(226, 234, 246),
-            run: rgb(35, 110, 173),
-            on_run: Color32::WHITE,
-            success: rgb(39, 107, 44),
-            warning: rgb(122, 74, 5),
-            error: rgb(161, 52, 44),
+            panel: rgb(245, 248, 250),
+            header: rgb(232, 238, 243),
+            field: rgb(255, 255, 255),
+            border: rgb(156, 172, 184),
+            text: rgb(26, 40, 52),
+            dim: rgb(72, 92, 107),
+            accent: rgb(0, 106, 115),
+            selection: rgb(206, 234, 235),
+            selected_ink: rgb(0, 76, 83),
+            hover: rgb(222, 231, 237),
+            run: rgb(0, 106, 115),
+            on_run: rgb(255, 255, 255),
+            success: rgb(26, 112, 68),
+            warning: rgb(140, 83, 9),
+            error: rgb(177, 45, 57),
         }
     }
 }
@@ -145,8 +144,14 @@ mod tests {
             for bg in [p.panel, p.header, p.field, p.hover, p.selection] {
                 assert!(contrast(p.text, bg) >= 4.5, "normal text: dark={dark}, bg={bg:?}");
             }
-            assert!(contrast(p.dim, p.panel) >= 4.5);
-            assert!(contrast(p.dim, p.field) >= 4.5);
+            for bg in [p.panel, p.header, p.field, p.hover, p.selection] {
+                assert!(contrast(p.dim, bg) >= 4.5, "secondary text: dark={dark}, bg={bg:?}");
+            }
+            for bg in [p.panel, p.header, p.field] {
+                for fg in [p.success, p.warning, p.error, p.accent, p.selected_ink] {
+                    assert!(contrast(fg, bg) >= 4.5, "semantic color: dark={dark}, fg={fg:?}, bg={bg:?}");
+                }
+            }
             assert!(contrast(p.selected_ink, p.selection) >= 4.5);
             assert!(contrast(p.on_run, p.run) >= 4.5);
             assert!(contrast(p.success, p.panel) >= 4.5);
