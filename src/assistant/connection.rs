@@ -294,7 +294,9 @@ mod windows_tests{
         wait(&c,|s|s.config_status==ConfigStatus::Confirmed);
         c.submit(Command::Prompt("first turn".into())).unwrap();
         wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|!t.events.is_empty()));
-        wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        let first=wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        assert_eq!(first.turns[0].events,vec![Event::Text("First response".into()),
+            Event::Tool{id:"streamed-tool".into(),title:"Inspect model".into(),status:super::super::ToolStatus::Completed},Event::Ended]);
         c.submit(Command::Prompt("second turn".into())).unwrap();
         wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|t.events.contains(&Event::PermissionDenied)));
         c.submit(Command::Cancel).unwrap();

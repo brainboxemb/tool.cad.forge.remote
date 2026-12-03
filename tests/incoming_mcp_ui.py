@@ -247,7 +247,8 @@ def main():
         click("ui.assistant_send")
         streamed=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>0)
         assert streamed["assistant"]["chat"]["turn_count"]==1 and not streamed["enabled"]
-        wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
+        first_done=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
+        assert first_done["assistant"]["chat"]["event_count"]==3
         type_control("ui.assistant_prompt","second turn")
         click("ui.assistant_send")
         wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>=2)

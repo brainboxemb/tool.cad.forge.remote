@@ -159,7 +159,7 @@ impl Chat {
                         if let Event::Text(chunk)=event{text.push_str(chunk);continue;}
                         if !text.is_empty(){ui.label(std::mem::take(&mut text));}
                         match event{
-                            Event::Tool{title,status,..}=>{ui.small(format!("{status:?}: {title}"));}
+                            Event::Tool{title,status,..}=>{ui.label(format!("{status:?}: {}",if title.is_empty(){"Tool activity"}else{title}));}
                             Event::PermissionDenied=>{ui.small("Permission request cancelled; no Remote tools granted.");}
                             Event::Ended=>{ui.small("Turn finished.");}
                             Event::Text(_)=>{}

@@ -241,3 +241,5 @@ Workspace is the sole source owner. Model IDs and document-local revisions, not 
 ## Agreed runtime target
 
 All ForgeModel source runs, whether authored locally or via Assistant, will use the same shared RustPython/Forge WASM guest and Wasmtime host in Remote. The SolidCraft plugin uses a WIT adapter to the same runtime contract. Keep the existing CAD worker and model/run controller; the host adapter owns the backend, scoped transactions and publication. Native Python is temporary and trusted-only until that migration is qualified. No second agent runtime, no native fallback for AI source, and no claim that the current preview implements WASM.
+
+ACP tool_call/tool_call_update are merged by toolCallId within the current turn, preserving omitted fields. The 256 retained-entry bound counts distinct activities/text entries, not repeated deltas; the existing transport quotas count every frame. Regression fixture sends 300 sparse deltas and verifies completion and a second prompt on Linux and Windows.
