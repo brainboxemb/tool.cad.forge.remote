@@ -201,3 +201,7 @@ ReadOwner records only fixed operation/outcome labels at owner dispatch with a m
 ## Assistant setup discovery (#76)
 
 Optional incoming-mcp development UI only. Explicit refresh invokes a bounded filesystem-only scan on a worker, derived from SolidCraft's discovery patterns. State exposes candidate ID/name/presence only; no paths, credentials, version probes, process launch, automatic scan or grant. Qualification uses fake candidates and real Linux pointer controls. Actual ACP process transport, chat, source grants and Windows UI remain separate.
+
+## Source licensing (#80)
+
+Original Remote source: MIT, root LICENSE and Cargo SPDX metadata. Retain NOTICE.md and LICENSES/ for upstream adaptations; new preview packaging includes them. Embedded runtime, Forge and dependencies retain their own licenses. A full binary redistribution inventory is still outstanding.
