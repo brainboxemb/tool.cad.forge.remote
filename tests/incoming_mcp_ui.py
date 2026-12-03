@@ -200,7 +200,7 @@ def main():
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
         initial_assistant=status()["assistant"]
-        assert {k:v for k,v in initial_assistant.items() if k!="chat"} == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
+        assert {k:v for k,v in initial_assistant.items() if k!="chat"} == {"open":False,"docked":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
         assert initial_assistant["chat"]["phase"]=="Disconnected" and not initial_assistant["chat"]["active"]
         click("ui.tools_menu")
         click("ui.assistant_dialog")
@@ -291,6 +291,27 @@ def main():
         screenshot("reduced-host")
         subprocess.run(["xdotool","windowsize",window,size["WIDTH"],size["HEIGHT"]],check=True)
         case("assistant-reduced-host-keeps-composer")
+        before_move=rpc("editor.get_source")
+        before_tabs=rpc("editor.tabs")
+        before_chat=status()["assistant"]["chat"]
+        click("ui.assistant_dock_toggle")
+        docked=wait(status,lambda v:v["assistant"]["docked"])
+        assert docked["assistant"]["chat"]["phase"]=="Ready"
+        assert docked["assistant"]["chat"]["turn_count"]==before_chat["turn_count"]
+        assert rpc("editor.get_source")==before_move and rpc("editor.tabs")==before_tabs
+        screenshot("assistant-docked")
+        click("ui.editor_dock_toggle")
+        wait(lambda:rpc("ui.state"),lambda v:not v["editor_docked"])
+        assert rpc("editor.get_source")==before_move and rpc("editor.tabs")==before_tabs
+        screenshot("editor-floating")
+        click("ui.editor_dock_toggle")
+        wait(lambda:rpc("ui.state"),lambda v:v["editor_docked"])
+        assert rpc("editor.get_source")==before_move and rpc("editor.tabs")==before_tabs
+        click("ui.assistant_dock_toggle")
+        floating=wait(status,lambda v:not v["assistant"]["docked"])
+        assert floating["assistant"]["chat"]["phase"]=="Ready"
+        assert floating["assistant"]["chat"]["turn_count"]==before_chat["turn_count"]
+        case("assistant-editor-dock-undock-preserve-state")
         type_control("ui.assistant_prompt","second turn")
         click("ui.assistant_send")
         wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>=2)
