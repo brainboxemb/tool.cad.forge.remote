@@ -189,3 +189,7 @@ Shared runtime fcfbad980014669c83bb50e21754c00ee3f439f1, SolidCraft target 0.54.
 ## Step0062 development checkpoint
 
 Shared runtime 6d8f01ce9cd88b8aba9d85abb79ce0421e26a360. The 18 native consumer cases passed both Linux and Windows; Bolted Flange independently verified after each staged parameter edit and batch, including through rays and cylindrical wall geometry. Linux real desktop passed on the qualified head before the disjoint Comment/Uncomment integration. Integrated UI/consumer regression and Windows GUI acceptance remain separate before preview; no new package.
+
+## Source-visible editor regions
+
+Region discovery/transform is pure core code in `src/editor_regions.rs`, independent of the runtime. Conservative top-level lexical scanning, revision-bound checkbox IDs by opening line, and existing SetSource dispatcher preserve source provenance and stale MCP grant semantics. Disabled sections use explicit marker plus `#| ` on every physical body line. No sidecar/preprocessor. Real Linux pointer/keyboard and CPython saved-file parity qualified at 47094205578. Integrated native/MCP and Windows GUI qualification remain separate. First scope intentionally excludes nested/indented/interpolated-string constructs.

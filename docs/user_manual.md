@@ -105,3 +105,7 @@ Selecteer de gewenste regels in de Python-editor en klik **Comment** boven de ed
 ## Ontwikkelcheckpoint Step0062
 
 De ontwikkelcode ondersteunt Forge DEV Step0062 en de parametrische Bolted Flange met SolidCraft 0.54.1. De 18 native cases zijn op Linux en Windows getest. De bestaande portable Step0056-preview blijft ongewijzigd; dit is nog geen nieuwe gebruikersdownload.
+
+## Secties aan- en uitzetten (Regions)
+
+Maak een sectie van volledige Python-statements op het hoogste niveau met `# region Hulpfuncties` en `# endregion`. Boven de editor verschijnt de bijbehorende checkbox onder **Regions**. Schakel deze uit om de sectie tijdelijk niet mee te nemen bij Run. De bron zelf verandert: de beginregel wordt `# region [disabled] Hulpfuncties` en elke regel binnen de sectie krijgt `#| ` vooraan. Schakel weer in om exact de oorspronkelijke regels te herstellen. Ctrl+Z/Ctrl+Shift+Z werken ook voor deze wijziging. Opslaan bewaart de toestand; gewone Python buiten Remote respecteert dezelfde comments. Er wordt nooit automatisch gebouwd of opgeslagen. In deze eerste versie worden geneste/ingesprongen secties en interpolated f-/t-strings niet ondersteund; bij onduidelijke of beschadigde markeringen verschijnt een waarschuwing en worden de sectieknoppen niet aangeboden. Een andere sectie kan nog afhankelijk zijn van uitgeschakelde functies of variabelen; controleer de gewone Python-diagnostiek bij Run.
