@@ -140,3 +140,7 @@ Named en Dimensions tonen de bevestigde tabel van SolidCraft, inclusief aantalle
 ## Communication timeline (#89)
 
 Het Communication-paneel toont per lokale operatie tijd, verbinding, request-ID, richting, methode, resultaat en duur. TX attempt is een aanvraagpoging; RX result is een verwerkt resultaat; Outcome betekent dat de uitkomst onzeker of fout is. Verlies van oudere regels is zichtbaar. Native stagingregels komen voorlopig achteraf als notities; geen volledige pakketcapture. Copy communication blijft de vertrouwde tekstsamenvatting.
+
+## Assistant agent picker (#91)
+
+Selecteer een gedetecteerde agent (Codex, Claude Code, OpenCode, GitHub Copilot CLI). Refresh zoekt alleen naar lokale adapters. Add agent… maakt een tijdelijk profiel voor een geïnstalleerde agent of aangepast uitvoerbaar bestand met argumenten per regel. API endpoint en Connect zijn in dit setupcheckpoint nog niet beschikbaar. Not installed geeft installatie-instructies; niets wordt automatisch geïnstalleerd of gestart.

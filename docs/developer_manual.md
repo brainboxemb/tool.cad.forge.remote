@@ -225,3 +225,7 @@ Modern ACP configOptions are session-owned authoritative data. Pending selection
 ## Structured communication (#89)
 
 One bounded ring owns both typed parent-request rows and legacy text; the final ring is authoritative. Session IDs are operation-local. Worker staging summary is buffered and imported as notes, not asserted as parent wire events. No raw payloads or credentials; explicit loss counter. UI gate observes delayed actual peer TX then correlated result.
+
+## Assistant picker (#91)
+
+Discovery keeps local executable paths for local profile prefill only. Control state contains IDs/presence and profile count, never paths, names of user profiles or arguments. In-memory profiles are inert; no process spawn or API key storage. Actual GUI acceptance before merge.
