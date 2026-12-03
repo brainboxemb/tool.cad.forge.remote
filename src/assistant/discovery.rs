@@ -12,21 +12,27 @@ struct Known {
     id: &'static str,
     name: &'static str,
     programs: &'static [&'static str],
+    args: &'static [&'static str],
+    install: &'static str,
 }
 
 // Initial candidates from upstream. Discovery does not imply compatibility.
 const KNOWN: &[Known] = &[
-    Known { id: "claude", name: "Claude Code", programs: &["claude-agent-acp", "claude-code-acp"] },
-    Known { id: "codex", name: "Codex", programs: &["codex-acp"] },
-    Known { id: "opencode", name: "OpenCode", programs: &["opencode"] },
+    Known { id: "claude", name: "Claude Code", programs: &["claude-agent-acp", "claude-code-acp"], args: &[], install: "npm install -g @agentclientprotocol/claude-agent-acp" },
+    Known { id: "codex", name: "Codex", programs: &["codex-acp"], args: &[], install: "npm install -g @agentclientprotocol/codex-acp" },
+    Known { id: "opencode", name: "OpenCode", programs: &["opencode"], args: &["acp"], install: "npm install -g opencode-ai" },
+    Known { id: "copilot", name: "GitHub Copilot CLI", programs: &["copilot"], args: &["--acp"], install: "npm install -g @github/copilot" },
 ];
 
-/// A name and presence flag only; do not retain or publish installation paths.
+/// Local discovery data. Never serialize executable paths or arguments in control state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
     pub id: &'static str,
     pub name: &'static str,
     pub found: bool,
+    pub executable: Option<PathBuf>,
+    pub args: &'static [&'static str],
+    pub install: &'static str,
 }
 
 /// Run only on an explicit local request, off the window thread.
@@ -74,16 +80,16 @@ fn local_directory(path: &Path) -> bool {
 }
 
 fn detect_in(dirs: &[PathBuf]) -> Vec<Candidate> {
-    KNOWN.iter().map(|k| Candidate {
-        id: k.id, name: k.name,
-        found: k.programs.iter().any(|program| find_in(program, dirs)),
+    KNOWN.iter().map(|k| {
+        let executable=k.programs.iter().find_map(|program| find_in(program, dirs));
+        Candidate { id:k.id,name:k.name,found:executable.is_some(),executable,args:k.args,install:k.install }
     }).collect()
 }
 
-fn find_in(program: &str, dirs: &[PathBuf]) -> bool {
+fn find_in(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     let names = names_for(program, cfg!(windows));
     dirs.iter().take(MAX_DIRS).filter(|d| d.is_absolute() && local_directory(d))
-        .flat_map(|d| names.iter().map(move |n| d.join(n))).any(|p| candidate_file(&p))
+        .flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| candidate_file(p))
 }
 
 fn names_for(program: &str, windows: bool) -> Vec<String> {

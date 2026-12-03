@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Assistant agent picker with GitHub Copilot CLI, missing-agent hints and temporary Add agent profiles (#91).
 - Structured live Communication timeline with logical MCP link and request IDs (#89).
 - Native Named/Dimensions parameter metadata table with counts, key markers and filter; staged numeric editing unchanged (#85).
 - External MCP server setup templates for Codex and Claude Code, separate from optional Assistant (#87).
