@@ -197,3 +197,7 @@ Region discovery/transform is pure core code in `src/editor_regions.rs`, indepen
 ## MCP Agent activity (#68)
 
 ReadOwner records only fixed operation/outcome labels at owner dispatch with a monotonic sequence and 64-row cap. No request arguments, response data or token, no raw unknown tool name. Local window renders the active grant and history; the existing authenticated local test control exposes only the same metadata. A completed owner operation may still fail transport delivery. HTTP admission denials and pre-dispatch failures are outside this first view. Optional real Linux GUI qualification 47103737854; no permission or release change.
+
+## Assistant setup discovery (#76)
+
+Optional incoming-mcp development UI only. Explicit refresh invokes a bounded filesystem-only scan on a worker, derived from SolidCraft's discovery patterns. State exposes candidate ID/name/presence only; no paths, credentials, version probes, process launch, automatic scan or grant. Qualification uses fake candidates and real Linux pointer controls. Actual ACP process transport, chat, source grants and Windows UI remain separate.

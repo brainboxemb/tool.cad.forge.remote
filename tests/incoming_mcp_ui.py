@@ -8,6 +8,7 @@ import queue
 import secrets
 import socket
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -24,7 +25,12 @@ META = {"io.modelcontextprotocol/protocolVersion":"2026-07-28",
 
 def main():
     token = secrets.token_hex(32)
-    process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token),
+    fake = tempfile.TemporaryDirectory()
+    adapter = Path(fake.name) / "codex-acp"
+    adapter.write_text("#!/bin/sh\nprintf launched > \"$0.launched\"\nexit 99\n", encoding="utf-8")
+    adapter.chmod(0o700)
+    process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token,
+                               PATH=fake.name+os.pathsep+os.environ.get("PATH","")),
                                stdout=subprocess.PIPE,text=True,bufsize=1)
     lines = queue.Queue()
     def read():
@@ -143,6 +149,23 @@ def main():
             evidence["cases"].append(name)
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
+        assert status()["assistant"] == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[]}
+        click("ui.tools_menu")
+        click("ui.assistant_dialog")
+        wait(status,lambda v:v["assistant"]["open"])
+        assert not status()["assistant"]["scanned"]
+        click("ui.assistant_refresh")
+        discovered=wait(status,lambda v:v["assistant"]["scanned"])["assistant"]
+        assert not discovered["failed"] and not discovered["scanning"]
+        rows=discovered["candidates"]
+        assert {r["id"] for r in rows}=={"claude","codex","opencode"}
+        assert next(r for r in rows if r["id"]=="codex")["found"]
+        assert all(set(r)=={"id","name","found"} for r in rows)
+        assert fake.name not in json.dumps(discovered) and not status()["enabled"]
+        assert not adapter.with_suffix(".launched").exists()
+        click("ui.assistant_close")
+        wait(status,lambda v:not v["assistant"]["open"])
+        case("assistant-local-discovery-no-grant")
         source="# shared café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
         rpc("editor.set_source",{"source":"# private tab","expected_revision":0,"replace_dirty":False})
         private=rpc("editor.tabs")["active"]
@@ -328,6 +351,7 @@ def main():
             process.terminate()
             try: process.wait(timeout=5)
             except subprocess.TimeoutExpired: process.kill();process.wait()
+        fake.cleanup()
         Path("build/incoming-mcp-ui.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
 
 
