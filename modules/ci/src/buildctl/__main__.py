@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from .ci_support import dispatch_profile, prepare_runner, runner_plan, write_outputs
+from .ci_support import ci_profile, dispatch_profile, prepare_runner, runner_plan, write_outputs
 from .plan import load_config, resolve, select
 from .runner import Build
 
@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[4]
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", default=os.environ.get("BUILD_PROFILE", ""))
+    parser.add_argument("--extended", action="store_true", default=os.environ.get("BUILD_EXTENDED") == "1")
     parser.add_argument("--target", default=os.environ.get("BUILD_TARGET", ""))
     parser.add_argument("--action", action="append")
     parser.add_argument("--dry-run", action="store_true")
@@ -23,11 +24,11 @@ def main() -> int:
     if args.action and (args.github_output or args.prepare_runner):
         parser.error("CI uses a configured profile, not an action override")
     config = load_config(ROOT / "build.yml")
-    profile = select(config, dispatch_profile(config, args.profile, args.target))
+    profile = select(config, dispatch_profile(config, ci_profile(config, args.profile, args.extended), args.target))
     spec = config["profiles"][profile]
     actions = resolve(config["actions"], args.action or spec["actions"])
     runtime = "runtime" in actions
-    desktop = any(a in actions for a in ("ui-build", "desktop-build"))
+    desktop = any(a in actions for a in ("ui-build", "desktop-build", "mcp-ui-build"))
     lane = ("full" if runtime else "ui") if desktop else ("runtime" if runtime else "core")
     runners = {"windows": "windows-latest", "macos": "macos-latest"}
     base = {"profile": profile, "actions": actions, "platforms": spec["platforms"],

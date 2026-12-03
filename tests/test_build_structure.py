@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import tomllib
 import unittest
+import yaml
 
 from buildctl.configuration import read_config
 from buildctl.ci_support import runner_plan, write_outputs
@@ -43,3 +44,22 @@ class StructureTests(unittest.TestCase):
             write_outputs(output, plan)
             self.assertIn("matrix=[]", output.read_text())
             self.assertIn("rust_enabled=false", output.read_text())
+
+    def test_parallel_jobs_and_aggregate_gate(self):
+        workflow = yaml.safe_load(Path(".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        self.assertEqual(jobs["verify"]["needs"], "plan")
+        self.assertEqual(jobs["qualify"]["needs"], "plan")
+        self.assertEqual(set(jobs["result"]["needs"]), {"plan", "verify", "qualify"})
+        self.assertEqual(jobs["result"]["name"], "ci")
+        self.assertEqual(jobs["result"]["if"], "always()")
+        self.assertEqual(jobs["qualify"]["strategy"]["fail-fast"], False)
+
+    def test_cache_paths_and_workspaces_are_action_scoped(self):
+        config = read_config(Path("build.yml"))
+        base = {"profile":"plan","actions":["validate"],"matrix":[],
+                "secondary_profile":"","cache_lane":"plan"}
+        plan = runner_plan(Path("."), config, base)
+        self.assertEqual(plan["rust_workspaces"], [". -> target"])
+        self.assertEqual(plan["cache_paths"], [])
+        self.assertIn(config["extended_profile"], config["profiles"])
