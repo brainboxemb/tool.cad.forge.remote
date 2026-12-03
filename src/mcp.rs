@@ -284,7 +284,14 @@ fn bounded_text(value: &Value, limit: usize) -> Option<String> {
 }
 
 #[cfg(test)]
+mod staged_transport;
+
+#[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore = "requires Python stdio fixture; run the stub action"]
+    fn bounded_stage_direct_child() { super::staged_transport::qualify(); }
+
     use super::*;
     #[test]
     fn only_observed_app_identity_is_accepted() {
