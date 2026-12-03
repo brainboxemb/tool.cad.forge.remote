@@ -18,16 +18,25 @@ use forge_cad_remote::{commands::Command, workspace::Workspace, document_io, exe
 use serde_json::{Value, json};
 use forge_cad_remote::communication;
 use forge_cad_remote::parameters::Draft;
+use forge_cad_remote::file_worker::{Action as FileAction,Job as FileJob};
 
 use eframe::egui;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+
+struct PendingFile {
+    job:FileJob,
+    reply:Option<SyncSender<Result<Value,String>>>,
+    close_after:bool,
+    opening:bool,
+}
 
 struct Editor {
     document: Workspace,
     execution: Execution,
     output: String,
     pending: Option<Receiver<(Reply, communication::Snapshot)>>,
+    file_pending:Option<PendingFile>,
     trace: String,
     trace_rows: communication::Snapshot,
     live_trace: Option<communication::LiveTrace>,
@@ -66,6 +75,7 @@ impl Default for Editor {
             execution: Execution::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
+            file_pending:None,
             trace: String::new(),
             trace_rows: Default::default(),
             live_trace: None,
@@ -109,7 +119,7 @@ impl Editor {
     }
 
     fn enabled(&self, command: Command) -> bool {
-        let idle = !self.execution.busy() && !self.close_prompt && !self.close_approved;
+        let idle = !self.execution.busy() && self.file_pending.is_none() && !self.close_prompt && !self.close_approved;
         match command {
             Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle && !self.draft_dirty(),
             Command::Save | Command::SaveAs => idle,
@@ -145,35 +155,12 @@ impl Editor {
                 self.clear_parameters();
                 Ok(self.document.tab_list())
             }
-            Command::Save => {
-                let path = self.document.path().ok_or("Choose Save As for an untitled file")?.to_owned();
-                self.document.save_as(path, true)?;
-                self.output = "Saved local source.".into();
-                Ok(self.document.snapshot())
-            }
+            Command::Save | Command::Open | Command::SaveAs => Err("File commands require worker dispatch".into()),
             Command::SetSource => {
                 let source = params["source"].as_str().ok_or("Missing source")?;
                 let revision = params["expected_revision"].as_u64().ok_or("Missing source revision")?;
                 self.document.set_source(source, revision, params["replace_dirty"] == true)?;
                 self.clear_parameters();
-                Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
-            }
-            Command::Open | Command::SaveAs => {
-                let name = params["path"].as_str().ok_or("Missing path")?;
-                let writing = command == Command::SaveAs;
-                let path = if remote {
-                    document_io::remote_path(self.workspace.as_deref().ok_or("No workspace grant")?, name, writing)?
-                } else {
-                    PathBuf::from(name)
-                };
-                if writing {
-                    self.document.save_as(path, !remote)?;
-                    self.output = "Saved local source.".into();
-                } else {
-                    self.document.open(path)?;
-                    self.clear_parameters();
-                    self.output = "Opened local source. No build executed.".into();
-                }
                 Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
             }
             Command::Connect => {
@@ -209,7 +196,7 @@ impl Editor {
                 self.clear_parameters();
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,
+            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,"file_busy":self.file_pending.is_some(),
                 "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameters,"parameter_table":self.parameter_table,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),
                 "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
@@ -225,9 +212,72 @@ impl Editor {
     }
 
     fn ui_command(&mut self, command: Command, params: Value, ctx: &egui::Context) {
-        if let Err(error) = self.execute(command, params, ctx, false) {
-            self.output = error;
+        let result=if matches!(command,Command::Open|Command::Save|Command::SaveAs){
+            self.begin_file_command(command,params,false,None,ctx)
+        }else{self.execute(command,params,ctx,false).map(|_|())};
+        if let Err(error)=result{self.output=error;}
+    }
+
+    fn begin_file_command(&mut self,command:Command,params:Value,remote:bool,
+        reply:Option<SyncSender<Result<Value,String>>>,ctx:&egui::Context)->Result<(),String>{
+        command.validate(&params)?;
+        if remote&&!self.remote_enabled(command){return Err("Command requires a local action or an explicit workspace grant".into());}
+        if !self.enabled(command){return Err(format!("Command disabled: {}",command.id()));}
+        let action=match command{
+            Command::Save=>FileAction::Save{path:self.document.path().ok_or("Choose Save As for an untitled file")?.to_owned(),overwrite:true,full_snapshot:true},
+            Command::Open|Command::SaveAs=>{
+                let name=params["path"].as_str().ok_or("Missing path")?.to_owned();
+                if remote{
+                    let root=self.workspace.clone().ok_or("No workspace grant")?;
+                    if command==Command::Open{FileAction::RemoteOpen{root,name}}
+                    else{FileAction::RemoteSave{root,name}}
+                }else if command==Command::Open{FileAction::Open(vec![PathBuf::from(name)])}
+                else{FileAction::Save{path:PathBuf::from(name),overwrite:true,full_snapshot:false}}
+            }
+            _=>return Err("Not a file command".into()),
+        };
+        self.start_file(action,reply,false,ctx)
+    }
+
+    fn start_file(&mut self,action:FileAction,reply:Option<SyncSender<Result<Value,String>>>,
+        close_after:bool,ctx:&egui::Context)->Result<(),String>{
+        if self.file_pending.is_some()||self.execution.busy(){return Err("A conflicting operation is running".into());}
+        let opening=action.opens();
+        let wake=ctx.clone();
+        let job=FileJob::start(&self.document,action,move||wake.request_repaint())?;
+        self.file_pending=Some(PendingFile{job,reply,close_after,opening});
+        self.output=if opening{"Opening source…"}else{"Saving source…"}.into();
+        ctx.request_repaint();
+        Ok(())
+    }
+
+    fn poll_file(&mut self,ctx:&egui::Context){
+        let Some(done)=self.file_pending.as_ref().and_then(|pending|pending.job.poll()) else{return;};
+        let pending=self.file_pending.take().expect("polled file job");
+        let result=done.and_then(|completion|completion.commit(&mut self.document));
+        let result=match result{
+            Ok((changed,result))=>{
+                if changed{self.clear_parameters();}
+                result
+            }
+            Err(error)=>Err(error),
+        };
+        match &result{
+            Ok(_)=>self.output=if pending.opening{"Opened local source. No build executed."}else{"Saved local source."}.into(),
+            Err(error)=>{
+                self.output=error.clone();
+                if pending.close_after&&self.close_prompt{self.close_error=Some(error.clone());}
+            }
         }
+        let close=pending.close_after&&self.close_prompt&&result.is_ok();
+        if let Some(reply)=pending.reply{let _=reply.try_send(result);}
+        if close{self.approve_close(ctx);}
+    }
+
+    fn cancel_close(&mut self){
+        if let Some(pending)=self.file_pending.as_mut(){pending.close_after=false;}
+        self.close_prompt=false;
+        self.close_error=None;
     }
 
     fn record_control(&mut self, command: Command, response: &egui::Response) {
@@ -253,10 +303,10 @@ impl Editor {
         if !self.enabled(command) { return; }
         if command == Command::Open {
             if let Some(paths) = rfd::FileDialog::new().add_filter("Python", &["py"]).pick_files() {
-                for path in paths {
-                    if let Some(name) = path.to_str() {
-                        self.ui_command(Command::Open, json!({"path":name}), ctx);
-                    } else { self.output = "Non-UTF-8 path is unsupported.".into(); }
+                if paths.iter().any(|path|path.to_str().is_none()){
+                    self.output="Non-UTF-8 path is unsupported.".into();
+                }else if let Err(error)=self.start_file(FileAction::Open(paths),None,false,ctx){
+                    self.output=error;
                 }
             }
         } else {
@@ -273,7 +323,7 @@ impl Editor {
 
     fn show_close_prompt(&mut self, ctx: &egui::Context) {
         if !self.close_prompt { return; }
-        let busy = self.execution.busy();
+        let busy = self.execution.busy()||self.file_pending.is_some();
         #[cfg(feature="incoming-mcp")]
         let busy = busy || self.incoming.assistant_busy();
         let dirty = self.document.any_dirty();
@@ -281,7 +331,7 @@ impl Editor {
         let response = egui::Modal::new(egui::Id::new("close-application")).show(ctx, |ui| {
             ui.heading("Close Forge CAD Remote?");
             if busy {
-                ui.label("An operation is still running. The CAD or Assistant worker must finish before closing.");
+                ui.label("An operation is still running. The CAD, file or Assistant worker must finish before closing.");
             } else if dirty {
                 ui.label("One or more Python tabs contain unsaved changes.");
             } else {
@@ -313,16 +363,20 @@ impl Editor {
             action
         });
         match response.inner {
-            1 => { self.close_prompt = false; self.close_error = None; }
+            1 => self.cancel_close(),
             2 => {
-                match self.document.save_all(|id| rfd::FileDialog::new()
-                    .add_filter("Python", &["py"]).set_file_name(format!("model-{id}.py")).save_file()) {
-                    Ok(()) => self.approve_close(ctx),
-                    Err(error) => self.close_error = Some(error),
+                let mut paths=std::collections::HashMap::new();
+                for id in self.document.untitled_dirty_tabs(){
+                    let Some(path)=rfd::FileDialog::new().add_filter("Python",&["py"])
+                        .set_file_name(format!("model-{id}.py")).save_file() else{
+                        self.close_error=Some("Save cancelled; unsaved tabs remain open.".into());return;
+                    };
+                    paths.insert(id,path);
                 }
+                if let Err(error)=self.start_file(FileAction::SaveAll(paths),None,true,ctx){self.close_error=Some(error);}
             }
             3 => self.approve_close(ctx),
-            _ if response.should_close() => { self.close_prompt = false; self.close_error = None; }
+            _ if response.should_close() => self.cancel_close(),
             _ => {}
         }
     }
@@ -366,17 +420,23 @@ impl Editor {
         for _ in 0..8 {
             let Some(request) = self.control.as_ref().and_then(|rx| rx.try_recv().ok()) else { break };
             if std::time::Instant::now() >= request.deadline {
-                let _ = request.reply.send(Err("Request expired before dispatch".into()));
+                let _ = request.reply.try_send(Err("Request expired before dispatch".into()));
                 continue;
             }
-            let result = self.execute(request.command, request.params, ctx, true);
-            let _ = request.reply.send(result);
+            if matches!(request.command,Command::Open|Command::Save|Command::SaveAs){
+                if let Err(error)=self.begin_file_command(request.command,request.params,true,Some(request.reply.clone()),ctx){
+                    let _=request.reply.try_send(Err(error));
+                }
+            }else{
+                let result = self.execute(request.command, request.params, ctx, true);
+                let _ = request.reply.try_send(result);
+            }
         }
     }
 
     fn show_parameters(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let binding = self.execution.parameter_binding(self.document.active_id(), self.document.revision());
-        let enabled = !self.close_prompt && !self.close_approved && !self.execution.busy();
+        let enabled = !self.close_prompt && !self.close_approved && !self.execution.busy() && self.file_pending.is_none();
         if let Some(draft) = self.parameter_draft.as_mut() {
             let action = parameter_ui::show(ui, draft, binding.as_ref(), enabled, &mut self.ui_controls,
                 self.parameter_table.as_ref(), &mut self.parameter_filter);
@@ -466,7 +526,8 @@ impl Editor {
 impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
-        if self.pending.is_some(){
+        self.poll_file(ctx);
+        if self.pending.is_some()||self.file_pending.is_some(){
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -476,7 +537,7 @@ impl eframe::App for Editor {
             let assistant_busy=self.incoming.assistant_busy();
             #[cfg(not(feature="incoming-mcp"))]
             let assistant_busy=false;
-            if !assistant_busy && (self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy())) {
+            if !assistant_busy && self.file_pending.is_none() && (self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy())) {
                 return;
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -535,7 +596,7 @@ impl eframe::App for Editor {
                 self.incoming.applied(result.is_ok());
             }
         }
-        let busy = self.execution.busy();
+        let busy = self.execution.busy()||self.file_pending.is_some();
         if !busy && !self.close_prompt && !self.close_approved {
             for (key, modifiers, command) in [
                 (egui::Key::N, egui::Modifiers::COMMAND, Command::New),

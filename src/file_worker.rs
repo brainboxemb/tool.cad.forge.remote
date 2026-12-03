@@ -84,7 +84,7 @@ impl Completion{
         if owner.revision()!=self.revision||owner.active_id()!=self.active{
             return Err("File result no longer matches editor; verify disk before retrying".into());
         }
-        let changed=self.opens&&self.workspace.revision()!=self.revision;
+        let changed=self.opens&&(self.result.is_ok()||self.workspace.revision()!=self.revision);
         *owner=self.workspace;
         Ok((changed,self.result))
     }
