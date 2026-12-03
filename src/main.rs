@@ -771,9 +771,9 @@ impl eframe::App for Editor {
                     let previous=output.cursor_range.or_else(||output.state.cursor.char_range())
                         .unwrap_or_else(||CCursorRange::one(CCursor::new(count)));
                     let before=self.document.source().to_owned();
-                    let selection=CCursorRange::two(CCursor::new(previous.secondary.index.min(count)),
-                        CCursor::new(previous.primary.index.min(count)));
-                    match forge_cad_remote::editor_comments::transform(&before,selection.secondary.index,selection.primary.index,action){
+                    let selection=CCursorRange::two(CCursor::new(usize::from(previous.secondary.index).min(count)),
+                        CCursor::new(usize::from(previous.primary.index).min(count)));
+                    match forge_cad_remote::editor_comments::transform(&before,selection.secondary.index.into(),selection.primary.index.into(),action){
                         Ok(edit) if edit.source!=before=>{
                             let after=CCursorRange::two(CCursor::new(edit.anchor),CCursor::new(edit.cursor));
                             let params=json!({"source":edit.source,"expected_revision":self.document.revision(),"replace_dirty":true});
