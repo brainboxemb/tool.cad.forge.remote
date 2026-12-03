@@ -22,7 +22,7 @@ REQUIRED_ASSISTANT_CASES = {
     "linux-gui": frozenset({"assistant-connect-two-turns-stream-config-cancel-cleanup",
         "assistant-mcp-source-grant-tab-revoke","assistant-mcp-disconnect-revokes",
         "proposal-local-apply-origin-guard","application-close-revokes"}),
-    "windows-process": frozenset({"job-normal","job-leader-exits","job-blocked","job-oversize","chat"}),
+    "windows-process": frozenset({"job-normal","job-leader-exits","job-blocked","job-oversize","chat","npm-node"}),
 }
 
 

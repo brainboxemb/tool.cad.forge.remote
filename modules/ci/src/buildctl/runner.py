@@ -193,6 +193,8 @@ class Build:
                 cases.append("job-"+case)
         if "Windows ACP chat verified: actual subprocess, model choice, two turns, stream, cancel and cleanup" in log:
             cases.append("chat")
+        if "Windows ACP npm adapter verified: discovered Node executable and absolute script argument" in log:
+            cases.append("npm-node")
         self._assistant_evidence("windows-process",cases)
 
     def package_assistant_preview(self):
