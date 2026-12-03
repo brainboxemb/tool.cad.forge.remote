@@ -1,7 +1,7 @@
 """Shared runner selection and package provisioning tests."""
 import unittest
 from unittest.mock import patch, call, Mock
-from buildctl.ci_support import dispatch_profile, prepare_runner
+from buildctl.ci_support import ci_profile, dispatch_profile, prepare_runner
 
 
 class DispatchTests(unittest.TestCase):
@@ -10,6 +10,16 @@ class DispatchTests(unittest.TestCase):
         "preview": {"platforms": ["linux", "windows"], "secondary_profile": "platform"},
         "platform": {"platforms": ["linux"]},
     }}
+
+    def test_extended_selection_is_not_a_pr_override(self):
+        config = {**self.config, "extended_profile": "preview"}
+        self.assertEqual(ci_profile(config, "", False), "preview")
+        self.assertEqual(ci_profile(config, "fast", False), "fast")
+        self.assertEqual(ci_profile(config, "", True), "preview")
+        with self.assertRaises(ValueError):
+            ci_profile(config, "fast", True)
+        with self.assertRaises(ValueError):
+            ci_profile(self.config, "", True)
 
     def test_explicit_windows(self):
         with patch("buildctl.ci_support.platform.system", return_value="Windows"):
@@ -30,7 +40,12 @@ class DispatchTests(unittest.TestCase):
         with patch("buildctl.ci_support.platform.system", return_value="Linux"), patch("buildctl.ci_support.subprocess.run") as run:
             run.side_effect = [Mock(returncode=0, stdout="installed"), Mock(returncode=1, stdout=""), Mock(), Mock()]
             prepare_runner(config, {"actions": ["build"]})
-            self.assertEqual(run.call_args_list[-2:], [call(["sudo", "apt-get", "update"], check=True), call(["sudo", "apt-get", "install", "-y", "b"], check=True)])
+            apt = ["sudo", "apt-get", "-o", "Acquire::Retries=2",
+                   "-o", "Acquire::http::Timeout=30", "-o", "Acquire::https::Timeout=30"]
+            self.assertEqual(run.call_args_list[-2:], [
+                call([*apt, "update"], check=True),
+                call([*apt, "install", "-y", "--no-install-recommends", "b"], check=True),
+            ])
         with patch("buildctl.ci_support.platform.system", return_value="Linux"), patch("buildctl.ci_support.subprocess.run") as run:
             run.return_value = Mock(returncode=0, stdout="installed")
             prepare_runner(config, {"actions": ["build"]})

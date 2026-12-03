@@ -84,7 +84,7 @@ class Build:
         print("MCP_PRODUCT_LOCK_BASE64_END")
 
     def mcp_ui_build(self):
-        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--lib")
+        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--lib", env=dict(os.environ, FORGE_TEST_PYTHON=sys.executable))
         self._cargo("mcp-ui-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
         self._cargo("mcp-ui-build", "build", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
 
@@ -125,7 +125,7 @@ class Build:
         # A combined desktop qualification uses the desktop feature graph once.
         # Standalone runtime/native profiles remain free of GUI dependencies.
         if "desktop-build" in self.actions:
-            self._cargo("runtime-unit", "test", *self._assistant_features(), "--lib")
+            self._cargo("runtime-unit", "test", *self._assistant_features(), "--lib", env=dict(os.environ, FORGE_TEST_PYTHON=sys.executable))
         else:
             self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
 
@@ -217,7 +217,8 @@ class Build:
         self.report["preview"] = manifest
 
     def _native_test(self, exe):
-        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host")
+        jobs = self.config["runner"]["native_workers"][SYSTEM[platform.system()]]
+        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host", "--jobs", str(jobs))
 
     def _gui(self, name, exe, *args):
         if platform.system() != "Linux":
