@@ -261,7 +261,11 @@ def main():
         wait(status,lambda v:v["assistant"]["chat"]["config_status"]=="Confirmed")
         type_control("ui.assistant_prompt","first turn")
         click("ui.assistant_send")
-        streamed=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>0)
+        try:
+            streamed=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>0)
+        except TimeoutError:
+            print("Assistant stream state:",status()["assistant"]["chat"],flush=True)
+            raise
         layout={c["command"]:c["rect"] for c in rpc("ui.state")["controls"]}
         conversation=layout["ui.assistant_conversation"]
         prompt=layout["ui.assistant_prompt"]
@@ -269,7 +273,8 @@ def main():
         screenshot("streaming")
         case("assistant-conversation-above-fixed-composer")
         assert streamed["assistant"]["chat"]["turn_count"]==1 and not streamed["enabled"]
-        wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
+        first_done=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
+        assert first_done["assistant"]["chat"]["event_count"]==3
         screenshot("completed")
         # Resize the actual host window; the dialog must keep its composer
         # separate from its conversation even under reduced available space.

@@ -179,6 +179,10 @@ def main():
     assert first["method"]=="session/prompt"
     assert first["params"]=={"sessionId":"fixture","prompt":[{"type":"text","text":"first turn"}]}
     update("agent_message_chunk",content={"type":"text","text":"First response"})
+    update("tool_call",toolCallId="streamed-tool",title="Inspect model",status="in_progress")
+    for _ in range(300):
+        update("tool_call_update",toolCallId="streamed-tool",content=[])
+    update("tool_call_update",toolCallId="streamed-tool",status="completed")
     time.sleep(2.0)
     reply(first,{"stopReason":"end_turn"})
     second=read()

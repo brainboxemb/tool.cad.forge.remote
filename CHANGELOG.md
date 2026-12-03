@@ -50,6 +50,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Display connection state and Reconnect; retain a verified native connection across successful runs and opening another Python model.
 
 ### Fixed
+- Coalesce streaming ACP tool updates by tool ID, preserving title and status across sparse updates instead of exhausting the transcript event budget (#125).
 - Native window close and File > Exit now offer explicit save/discard/cancel for modified tabs; active CAD operations are not abandoned (#21).
 - Launch the Windows desktop without a command prompt; suppress console windows for CLI/worker children (#7).
 - Default SolidCraft control port is 27878.
