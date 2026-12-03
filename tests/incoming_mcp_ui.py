@@ -156,6 +156,13 @@ def main():
         assert call(first,"editor_tabs")=={"active":None,"tabs":[]}
         assert "instance" not in call(first,"app_info")
         assert "port" not in call(first,"connection_status")
+        activity=wait(status,lambda v:any(a["operation"]=="app_info" and a["outcome"]=="Completed on owner" for a in v["activity"]))
+        assert activity["granted_binding"] is None
+        assert all(set(a)=={"sequence","operation","outcome"} for a in activity["activity"])
+        assert activity["activity_count"]<=64
+        click("ui.mcp_clear_activity")
+        wait(status,lambda v:v["activity_count"]==0)
+        case("agent-activity-and-clear")
         case("metadata-only")
         init=message("initialize",{"protocolVersion":"2025-11-25","capabilities":{},
             "clientInfo":{"name":"legacy","version":"1"}})
@@ -195,6 +202,12 @@ def main():
         denied=modern(second,"tools/call",{"name":"editor_read",
             "arguments":{"tab_id":private,"revision":binding["revision"]}},"editor_read")
         assert "error" in denied or denied.get("result",{}).get("isError") is True
+        agent=wait(status,lambda v:any(a["operation"]=="editor_read" and a["outcome"]=="Rejected" for a in v["activity"]))
+        assert agent["granted_binding"]==binding
+        assert any(a["operation"]=="editor_read" and a["outcome"]=="Completed on owner" for a in agent["activity"])
+        serialized=json.dumps(agent["activity"])
+        assert source not in serialized and second[1] not in serialized
+        case("agent-activity-source-grant")
         case("exact-source-grant")
         # Actual rendered dialog, with endpoint but no displayed credential.
         focus()
@@ -205,6 +218,9 @@ def main():
         Path("native-incoming-mcp.png").write_bytes(base64.b64decode(image["image"]["base64"],validate=True))
         rpc("editor.set_source",{"source":source+"# changed","expected_revision":binding["revision"],"replace_dirty":True})
         wait(status,lambda v:not v["enabled"]);wait(lambda:closed(second),bool)
+        stopped=status()
+        assert stopped["granted_binding"] is None and stopped["activity_count"]>0
+        case("agent-activity-survives-revoke")
         case("source-edit-revokes")
         region_peer=enable(True)
         click("ui.mcp_close")

@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Optional MCP Agent window with exact source grant identity and bounded local owner activity (#68).
 - Named top-level Python region checkboxes with source-visible persistent disable state, exact reversible restoration and undo/redo (#55).
 - Local Comment and Uncomment editor buttons, preserving selected lines, indentation and undo/redo (#55 first milestone).
 - Optional incoming MCP one-shot source proposal review in the desktop: explicit local Apply/Reject, revocation, and session-local AI-origin Run guard (#43). No remote execution or preview release.
