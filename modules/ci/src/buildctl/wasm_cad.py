@@ -37,10 +37,10 @@ def lock():
     if LOCK.exists():
         raise ValueError("Experimental lock already exists; no implicit refresh")
     shutil.copyfile(HOST / "Cargo.lock", LOCK)
-    command("cargo", "metadata", "--manifest-path", EXPERIMENT / "Cargo.toml",
-            "--format-version", "1")
-    command("cargo", "metadata", "--locked", "--manifest-path", EXPERIMENT / "Cargo.toml",
-            "--format-version", "1")
+    for flags in ([],["--locked"]):
+        subprocess.run(["cargo","metadata","--manifest-path",str(EXPERIMENT/"Cargo.toml"),
+                        "--format-version","1",*flags],cwd=ROOT,check=True,timeout=600,
+                       stdout=subprocess.DEVNULL)
     verify_lock()
     shutil.copyfile(LOCK, OUTPUT / "wasm-cad-Cargo.lock")
     encoded = base64.b64encode(LOCK.read_bytes()).decode("ascii")
