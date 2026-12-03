@@ -135,9 +135,9 @@ Cache scope matters: GitHub pull_request caches are scoped to that PR merge ref,
 
 The build controller creates build/build-identity.json from the actual checked-out Remote and pinned Runtime source inventory. The executable embeds the same JSON; packaging compares --version-json against that identity and rejects mismatches. About and app.info expose it, including archive_id, run ID and attempt. BUILD_ID.txt gives the unique archive identifier even when GitHub's artifact display name is generic. Untracked local Cargo builds explicitly report unknown values, not the current dev branch. No release tag is implied.
 
-## SolidCraft-inspired palette
+## Forge Remote workbench palettes
 
-`src/theme.rs` owns the Remote semantic colors, using the shipped SolidCraft v0.53.0 palette at `crates/theme/src/palettes.rs` (blob cf06ecac371da62928b0f16c4770c085840d1e1f). Preserve qualified spacing/layout; no new dependencies or upstream artwork. The light dim text uses the upstream form_dim token, and dark Run uses dark app-bar ink to maintain readable contrast. Unit tests check normal text, field, selected text, primary action and status contrast. Actual desktop acceptance captures native-editor.png and native-editor-dark.png with the same source and preserves clipboard, dock and geometry tests. Native OS title-bar appearance is not controlled by this palette.
+`src/theme.rs` owns the independent graphite and daylight semantic palettes. Dark uses charcoal/slate surfaces and a bright teal primary action; light uses cool mineral surfaces and deep teal. Preserve qualified spacing/layout and native title bar. Contrast tests cover primary and secondary text across all five backgrounds, semantic status/link colors across panel/header/field and action/selection foregrounds. Actual desktop acceptance captures native-editor.png and native-editor-dark.png. Historical SolidCraft palette reference remains documented in NOTICE.md; no upstream artwork.
 
 Step0050: shared runtime 33f69016bb117672c11a13cebaa797bf83cb382a is tree-identical to independently qualified c33e09bf (Linux 46973271206, Windows 46973281509). Native acceptance now retains all six prior cases and adds three actual slot cuts, including both curved constructors, with independently reopened SolidCraft geometry and analytic volume checks. No change to SolidCraft 0.53 or Cargo dependency versions.
 
