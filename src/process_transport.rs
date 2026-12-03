@@ -75,7 +75,7 @@ impl Peer{
         Self::launch_inner(command,limits,false)
     }
 
-    #[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
+    #[cfg(any(all(test,target_os="linux"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
     pub(crate) fn launch_group(mut command:Command,limits:Limits)->Result<Self,Failure>{
         #[cfg(target_os="linux")]
         {
@@ -244,7 +244,7 @@ impl Peer{
         let mut killed=false;
         // Reserve the leader PID until the final group signal. Do not reap first:
         // a surviving descendant could still own our pipes. No sandbox claim.
-        #[cfg(all(target_os="linux",feature="incoming-mcp"))]
+        #[cfg(all(target_os="linux",any(test,feature="incoming-mcp")))]
         if self.group {
             use nix::{errno::Errno,sys::signal::{killpg,Signal},unistd::Pid};
             let pid=i32::try_from(self.child.id()).ok().filter(|p|*p>1);
@@ -476,3 +476,6 @@ mod windows_tests{
         assert!(!QUARANTINED.load(Ordering::Acquire));
     }
 }
+
+#[cfg(all(test,target_os="linux"))]
+mod solidcraft_stage;

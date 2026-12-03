@@ -137,6 +137,17 @@ class Build:
     def staging_host_observe(self):
         self._command("staging-host-observe", sys.executable, "tests/staging_host_probe.py")
 
+    def staging_host_adapter(self):
+        if platform.system()!="Linux":
+            raise ValueError("Fixed staging adapter gate requires Linux")
+        root=ROOT/".host"/self.config["toolchain"]["solidcraft"]
+        candidates=[p for p in root.rglob("solidcraft-cli") if p.is_file()]
+        if len(candidates)!=1:
+            raise ValueError("Expected one checksum-qualified SolidCraft CLI")
+        env=dict(os.environ,FORGE_TEST_SOLIDCRAFT_CLI=str(candidates[0].resolve()))
+        self._cargo("staging-host-adapter","test","--no-default-features","--lib",
+                    "process_transport::solidcraft_stage::actual_host","--","--ignored","--nocapture",env=env)
+
     def native_test(self):
         self._native_test(self._executable("examples/native_worker"))
 
