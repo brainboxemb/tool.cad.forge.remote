@@ -15,3 +15,5 @@ The future process transport must implement strict bounded JSON framing (includi
 ## Acceptance
 
 Fast Linux core tests for handshake/version, exact IDs, stale-session updates, stream/cancel, denied permission/file calls, malformed envelopes, text/event bounds and config options. No runtime, preview or package change. Actual deterministic ACP process, UI, real client interoperability and Windows qualification remain pending. No claim that tests have passed until CI evidence is checked.
+
+2026-12-03 — #72 exact head 7eeecea887ae9b9d265cc4a790d1351dad5231a5 passed Linux fast 47107656045, job 144257632715: 27 controller, 66 core (five new Assistant tests), four explicit stdio; evidence artifact 15720426987. Merged #73 to dev at f51aa583ff7767fe5d4fe41861cbbcf4238d41ca. No real process, GUI or Windows qualification.
