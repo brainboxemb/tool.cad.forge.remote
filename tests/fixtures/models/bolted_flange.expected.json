@@ -1,0 +1,1614 @@
+{
+  "tolerance_mm": 0.0001,
+  "tolerance_mm3": 0.01,
+  "bodies": [
+    {
+      "closed": true,
+      "minimum": [
+        -50,
+        -50,
+        0
+      ],
+      "maximum": [
+        50,
+        50,
+        26
+      ],
+      "volume_mm3": 87289.15187999241
+    }
+  ],
+  "parameters": {
+    "flange_diameter_mm": {
+      "unit": "mm",
+      "value": 100
+    },
+    "flange_thickness_mm": {
+      "unit": "mm",
+      "value": 10
+    },
+    "hub_diameter_mm": {
+      "unit": "mm",
+      "value": 44
+    },
+    "hub_height_mm": {
+      "unit": "mm",
+      "value": 16
+    },
+    "bore_diameter_mm": {
+      "unit": "mm",
+      "value": 24
+    },
+    "bolt_diameter_mm": {
+      "unit": "mm",
+      "value": 9
+    },
+    "bolt_circle_mm": {
+      "unit": "mm",
+      "value": 70
+    },
+    "bolt_count": {
+      "unit": "",
+      "value": 6
+    }
+  },
+  "holes": {
+    "radius_mm": 4.5,
+    "centers": [
+      [
+        35,
+        0
+      ],
+      [
+        17.500000000000004,
+        30.31088913245535
+      ],
+      [
+        -17.499999999999993,
+        30.310889132455355
+      ],
+      [
+        -35,
+        0
+      ],
+      [
+        -17.500000000000014,
+        -30.310889132455344
+      ],
+      [
+        17.500000000000004,
+        -30.31088913245535
+      ]
+    ]
+  },
+  "edits": [
+    {
+      "name": "flange_thickness_mm",
+      "value": 12,
+      "bodies": [
+        {
+          "closed": true,
+          "minimum": [
+            -50,
+            -50,
+            0
+          ],
+          "maximum": [
+            50,
+            50,
+            28
+          ],
+          "volume_mm3": 101328.92944888519
+        }
+      ],
+      "holes": {
+        "radius_mm": 4.5,
+        "centers": [
+          [
+            35,
+            0
+          ],
+          [
+            17.500000000000004,
+            30.31088913245535
+          ],
+          [
+            -17.499999999999993,
+            30.310889132455355
+          ],
+          [
+            -35,
+            0
+          ],
+          [
+            -17.500000000000014,
+            -30.310889132455344
+          ],
+          [
+            17.500000000000004,
+            -30.31088913245535
+          ]
+        ]
+      },
+      "cylindrical_walls": [
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 12,
+          "z_interval_mm": [
+            0,
+            28
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 22,
+          "z_interval_mm": [
+            12,
+            28
+          ]
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 50,
+          "z_interval_mm": [
+            0,
+            12
+          ]
+        },
+        {
+          "center_mm": [
+            35,
+            0
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            17.500000000000004,
+            30.31088913245535
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -17.499999999999993,
+            30.310889132455355
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -35,
+            0
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -17.500000000000014,
+            -30.310889132455344
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            17.500000000000004,
+            -30.31088913245535
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        }
+      ]
+    },
+    {
+      "name": "hub_height_mm",
+      "value": 20,
+      "bodies": [
+        {
+          "closed": true,
+          "minimum": [
+            -50,
+            -50,
+            0
+          ],
+          "maximum": [
+            50,
+            50,
+            32
+          ],
+          "volume_mm3": 105601.4954577673
+        }
+      ],
+      "holes": {
+        "radius_mm": 4.5,
+        "centers": [
+          [
+            35,
+            0
+          ],
+          [
+            17.500000000000004,
+            30.31088913245535
+          ],
+          [
+            -17.499999999999993,
+            30.310889132455355
+          ],
+          [
+            -35,
+            0
+          ],
+          [
+            -17.500000000000014,
+            -30.310889132455344
+          ],
+          [
+            17.500000000000004,
+            -30.31088913245535
+          ]
+        ]
+      },
+      "cylindrical_walls": [
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 12,
+          "z_interval_mm": [
+            0,
+            32
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 22,
+          "z_interval_mm": [
+            12,
+            32
+          ]
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 50,
+          "z_interval_mm": [
+            0,
+            12
+          ]
+        },
+        {
+          "center_mm": [
+            35,
+            0
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            17.500000000000004,
+            30.31088913245535
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -17.499999999999993,
+            30.310889132455355
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -35,
+            0
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -17.500000000000014,
+            -30.310889132455344
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            17.500000000000004,
+            -30.31088913245535
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        }
+      ]
+    },
+    {
+      "name": "bolt_circle_mm",
+      "value": 76,
+      "bodies": [
+        {
+          "closed": true,
+          "minimum": [
+            -50,
+            -50,
+            0
+          ],
+          "maximum": [
+            50,
+            50,
+            32
+          ],
+          "volume_mm3": 105601.4954577673
+        }
+      ],
+      "holes": {
+        "radius_mm": 4.5,
+        "centers": [
+          [
+            38,
+            0
+          ],
+          [
+            19.000000000000004,
+            32.90896534380867
+          ],
+          [
+            -18.999999999999993,
+            32.908965343808674
+          ],
+          [
+            -38,
+            0
+          ],
+          [
+            -19.000000000000018,
+            -32.90896534380866
+          ],
+          [
+            19.000000000000004,
+            -32.90896534380867
+          ]
+        ]
+      },
+      "cylindrical_walls": [
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 12,
+          "z_interval_mm": [
+            0,
+            32
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 22,
+          "z_interval_mm": [
+            12,
+            32
+          ]
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 50,
+          "z_interval_mm": [
+            0,
+            12
+          ]
+        },
+        {
+          "center_mm": [
+            38,
+            0
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            19.000000000000004,
+            32.90896534380867
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -18.999999999999993,
+            32.908965343808674
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -38,
+            0
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -19.000000000000018,
+            -32.90896534380866
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            19.000000000000004,
+            -32.90896534380867
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        }
+      ]
+    },
+    {
+      "name": "bolt_count",
+      "value": 8,
+      "bodies": [
+        {
+          "closed": true,
+          "minimum": [
+            -50,
+            -50,
+            0
+          ],
+          "maximum": [
+            50,
+            50,
+            32
+          ],
+          "volume_mm3": 104074.68142812267
+        }
+      ],
+      "holes": {
+        "radius_mm": 4.5,
+        "centers": [
+          [
+            38,
+            0
+          ],
+          [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          [
+            0,
+            38
+          ],
+          [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          [
+            -38,
+            0
+          ],
+          [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          [
+            0,
+            -38
+          ],
+          [
+            26.8700576850888,
+            -26.870057685088813
+          ]
+        ]
+      },
+      "cylindrical_walls": [
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 12,
+          "z_interval_mm": [
+            0,
+            32
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 22,
+          "z_interval_mm": [
+            12,
+            32
+          ]
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 50,
+          "z_interval_mm": [
+            0,
+            12
+          ]
+        },
+        {
+          "center_mm": [
+            38,
+            0
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            38
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -38,
+            0
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            -38
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.8700576850888,
+            -26.870057685088813
+          ],
+          "radius_mm": 4.5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        }
+      ]
+    },
+    {
+      "name": "bolt_diameter_mm",
+      "value": 10,
+      "bodies": [
+        {
+          "closed": true,
+          "minimum": [
+            -50,
+            -50,
+            0
+          ],
+          "maximum": [
+            50,
+            50,
+            32
+          ],
+          "volume_mm3": 102642.11517808572
+        }
+      ],
+      "holes": {
+        "radius_mm": 5,
+        "centers": [
+          [
+            38,
+            0
+          ],
+          [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          [
+            0,
+            38
+          ],
+          [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          [
+            -38,
+            0
+          ],
+          [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          [
+            0,
+            -38
+          ],
+          [
+            26.8700576850888,
+            -26.870057685088813
+          ]
+        ]
+      },
+      "cylindrical_walls": [
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 12,
+          "z_interval_mm": [
+            0,
+            32
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 22,
+          "z_interval_mm": [
+            12,
+            32
+          ]
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 50,
+          "z_interval_mm": [
+            0,
+            12
+          ]
+        },
+        {
+          "center_mm": [
+            38,
+            0
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            38
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -38,
+            0
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            -38
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.8700576850888,
+            -26.870057685088813
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        }
+      ]
+    },
+    {
+      "name": "bore_diameter_mm",
+      "value": 26,
+      "bodies": [
+        {
+          "closed": true,
+          "minimum": [
+            -50,
+            -50,
+            0
+          ],
+          "maximum": [
+            50,
+            50,
+            32
+          ],
+          "volume_mm3": 100128.84105521388
+        }
+      ],
+      "holes": {
+        "radius_mm": 5,
+        "centers": [
+          [
+            38,
+            0
+          ],
+          [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          [
+            0,
+            38
+          ],
+          [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          [
+            -38,
+            0
+          ],
+          [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          [
+            0,
+            -38
+          ],
+          [
+            26.8700576850888,
+            -26.870057685088813
+          ]
+        ]
+      },
+      "cylindrical_walls": [
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 13,
+          "z_interval_mm": [
+            0,
+            32
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 22,
+          "z_interval_mm": [
+            12,
+            32
+          ]
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 50,
+          "z_interval_mm": [
+            0,
+            12
+          ]
+        },
+        {
+          "center_mm": [
+            38,
+            0
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            38
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -38,
+            0
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            -38
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.8700576850888,
+            -26.870057685088813
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        }
+      ]
+    },
+    {
+      "name": "hub_diameter_mm",
+      "value": 48,
+      "bodies": [
+        {
+          "closed": true,
+          "minimum": [
+            -50,
+            -50,
+            0
+          ],
+          "maximum": [
+            50,
+            50,
+            32
+          ],
+          "volume_mm3": 105909.37153781911
+        }
+      ],
+      "holes": {
+        "radius_mm": 5,
+        "centers": [
+          [
+            38,
+            0
+          ],
+          [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          [
+            0,
+            38
+          ],
+          [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          [
+            -38,
+            0
+          ],
+          [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          [
+            0,
+            -38
+          ],
+          [
+            26.8700576850888,
+            -26.870057685088813
+          ]
+        ]
+      },
+      "cylindrical_walls": [
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 13,
+          "z_interval_mm": [
+            0,
+            32
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 24,
+          "z_interval_mm": [
+            12,
+            32
+          ]
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 50,
+          "z_interval_mm": [
+            0,
+            12
+          ]
+        },
+        {
+          "center_mm": [
+            38,
+            0
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            38
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -38,
+            0
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            -38
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.8700576850888,
+            -26.870057685088813
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        }
+      ]
+    },
+    {
+      "name": "flange_diameter_mm",
+      "value": 110,
+      "bodies": [
+        {
+          "closed": true,
+          "minimum": [
+            -55,
+            -55,
+            0
+          ],
+          "maximum": [
+            55,
+            55,
+            32
+          ],
+          "volume_mm3": 125701.4052554348
+        }
+      ],
+      "holes": {
+        "radius_mm": 5,
+        "centers": [
+          [
+            38,
+            0
+          ],
+          [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          [
+            0,
+            38
+          ],
+          [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          [
+            -38,
+            0
+          ],
+          [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          [
+            0,
+            -38
+          ],
+          [
+            26.8700576850888,
+            -26.870057685088813
+          ]
+        ]
+      },
+      "cylindrical_walls": [
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 13,
+          "z_interval_mm": [
+            0,
+            32
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 24,
+          "z_interval_mm": [
+            12,
+            32
+          ]
+        },
+        {
+          "center_mm": [
+            0,
+            0
+          ],
+          "radius_mm": 55,
+          "z_interval_mm": [
+            0,
+            12
+          ]
+        },
+        {
+          "center_mm": [
+            38,
+            0
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.870057685088806,
+            26.870057685088803
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            38
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088803,
+            26.870057685088806
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -38,
+            0
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            -26.870057685088813,
+            -26.870057685088803
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            0,
+            -38
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        },
+        {
+          "center_mm": [
+            26.8700576850888,
+            -26.870057685088813
+          ],
+          "radius_mm": 5,
+          "z_interval_mm": [
+            0,
+            12
+          ],
+          "through": true
+        }
+      ]
+    }
+  ],
+  "native_commands": {
+    "solid.cylinder": 2,
+    "solid.hole": 2,
+    "solid.pattern.circular": 1
+  },
+  "cylindrical_walls": [
+    {
+      "center_mm": [
+        0,
+        0
+      ],
+      "radius_mm": 12,
+      "z_interval_mm": [
+        0,
+        26
+      ],
+      "through": true
+    },
+    {
+      "center_mm": [
+        0,
+        0
+      ],
+      "radius_mm": 22,
+      "z_interval_mm": [
+        10,
+        26
+      ]
+    },
+    {
+      "center_mm": [
+        0,
+        0
+      ],
+      "radius_mm": 50,
+      "z_interval_mm": [
+        0,
+        10
+      ]
+    },
+    {
+      "center_mm": [
+        35,
+        0
+      ],
+      "radius_mm": 4.5,
+      "z_interval_mm": [
+        0,
+        10
+      ],
+      "through": true
+    },
+    {
+      "center_mm": [
+        17.500000000000004,
+        30.31088913245535
+      ],
+      "radius_mm": 4.5,
+      "z_interval_mm": [
+        0,
+        10
+      ],
+      "through": true
+    },
+    {
+      "center_mm": [
+        -17.499999999999993,
+        30.310889132455355
+      ],
+      "radius_mm": 4.5,
+      "z_interval_mm": [
+        0,
+        10
+      ],
+      "through": true
+    },
+    {
+      "center_mm": [
+        -35,
+        0
+      ],
+      "radius_mm": 4.5,
+      "z_interval_mm": [
+        0,
+        10
+      ],
+      "through": true
+    },
+    {
+      "center_mm": [
+        -17.500000000000014,
+        -30.310889132455344
+      ],
+      "radius_mm": 4.5,
+      "z_interval_mm": [
+        0,
+        10
+      ],
+      "through": true
+    },
+    {
+      "center_mm": [
+        17.500000000000004,
+        -30.31088913245535
+      ],
+      "radius_mm": 4.5,
+      "z_interval_mm": [
+        0,
+        10
+      ],
+      "through": true
+    }
+  ]
+}
