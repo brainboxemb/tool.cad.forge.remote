@@ -3,6 +3,7 @@ pub mod commands;
 pub mod communication;
 pub mod document;
 pub mod editor_comments;
+pub mod editor_regions;
 pub mod document_io;
 pub mod execution;
 pub mod mcp;
