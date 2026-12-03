@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Explicit Dock/Undock for the Assistant and ForgeScript Editor, preserving model and conversation state (#128).
 
 - Experimental explicit Assistant model-authoring grant using the shared in-memory ForgeScript model and retained source-run results; no agent execution or disk persistence (#119).
 - Retain verified parameters and body measurements for the exact source run, accessible through scoped MCP tools (#119).
