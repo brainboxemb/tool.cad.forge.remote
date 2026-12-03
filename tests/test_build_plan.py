@@ -46,6 +46,11 @@ class PlanTests(unittest.TestCase):
         for profile in ("fast", "ui", "runtime", "preview", "qualify"):
             self.assertNotIn("mcp-ui-build", self.actions(profile))
 
+    def test_staging_host_observation_isolated(self):
+        self.assertEqual(self.actions("staging-host-observe"), ["validate", "host", "staging-host-observe"])
+        for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):
+            self.assertNotIn("staging-host-observe", self.actions(profile))
+
     def test_dag_errors(self):
         with self.assertRaises(ValueError):
             resolve({"a": {"needs": ["a"]}}, ["a"])
