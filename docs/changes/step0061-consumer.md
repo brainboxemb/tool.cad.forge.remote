@@ -1,0 +1,5 @@
+# Combined Step0061 consumer acceptance (#47)
+
+Refs #45 and brainboxemb/lib.rs.cad.forge.runtime#37. Host 0.54.1 scoped Linux gate accepted; prepare native acceptance from current dev without changing Step0056 runtime pin. Exact Step0061 consumer_plate source and three body-pattern examples from a59f99f01434ff64b75fb6df09dbab1cb492231a; direct vent source copied exactly from upstream native test _SOURCE. Preserve all thirteen previous cases and add four (17 total). Independently measure body counts, centers and volumes, vent bbox/wall positions/parameter table, batch-edit persistence and original file preservation. For vent apply eight related numeric/count changes in one staged copy rather than upstream sequential edits: this is an additional consumer acceptance test, not yet passed. Keep fast selection; do not run the changed native fixtures until the independently qualified Step0061 runtime pin is ready. Linux/Windows actual CAD and desktop acceptance before next preview, no production release.
+
+Candidate only.
