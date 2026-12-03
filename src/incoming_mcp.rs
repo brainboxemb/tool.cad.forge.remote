@@ -65,6 +65,19 @@ impl Server {
         json!({"url":self.url(),"headers":{"Authorization":format!("Bearer {}",self.endpoint.bearer_token())}}).to_string()
     }
 
+    /// Configuration templates never contain the credential itself.
+    pub fn codex_config(&self)->String{
+        format!("[mcp_servers.forge_remote]\nurl = \"{}\"\nbearer_token_env_var = \"FORGE_REMOTE_MCP_TOKEN\"\n",self.url())
+    }
+
+    pub fn claude_config(&self)->String{
+        json!({"mcpServers":{"forge_remote":{"type":"http","url":self.url(),
+            "headers":{"Authorization":"Bearer ${FORGE_REMOTE_MCP_TOKEN}"}}}}).to_string()
+    }
+
+    /// Explicit local clipboard action only, never persisted or logged.
+    pub fn copy_token(&self)->String{self.endpoint.bearer_token().to_string()}
+
     pub fn shutdown(&mut self){
         if let Some(stop)=self.stop.take(){let _=stop.send(());}
         if let Some(worker)=self.worker.take(){let _=worker.join();}
