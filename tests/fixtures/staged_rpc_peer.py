@@ -1,8 +1,14 @@
 """Fixed response envelope peer, not a CAD engine."""
 import json
 import sys
+import time
 
 scenario = sys.argv[1]
+if scenario == "early-oversize":
+    sys.stdout.buffer.write(b'x' * 65537)
+    sys.stdout.buffer.flush()
+    time.sleep(20)
+    sys.exit(0)
 for raw in sys.stdin.buffer:
     req = json.loads(raw)
     ident = req["id"]

@@ -25,7 +25,7 @@ impl FixedSession{
     }
 
     fn request(&mut self,id:u64,command:&str,params:Value)->Result<Value,Failure>{
-        if let Some(reason)=current(&self.peer.failure){return Err(reason);}
+        if let Some(reason)=current(&self.peer.failure){return Err(self.peer.abort(reason));}
         if self.next!=id || !matches!((id,command),(1,"solid.box")|(2,"inspect.measure")){
             return Err(self.peer.abort(Failure::Protocol));
         }
@@ -180,6 +180,16 @@ pub(super) fn qualify(){
         if name!="late-duplicate"{assert_eq!(session.peer.requests,1,"{name}: unexpected second request");}
         println!("Fixed staging RPC verified: {name}");
     }
+    // An unsolicited oversized frame can latch before the first request.
+    let mut early=open("early-oversize");
+    let deadline=std::time::Instant::now()+std::time::Duration::from_secs(2);
+    while current(&early.peer.failure).is_none()&&std::time::Instant::now()<deadline{
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(current(&early.peer.failure),Some(Failure::FrameQuota));
+    assert_eq!(early.box_then_measure(),Err(Failure::FrameQuota));
+    assert!(early.peer.reaped&&early.peer.joined);
+    assert_eq!(early.peer.requests,0);
     let mut recovered=open("fresh-recovery");
     recovered.box_then_measure().unwrap();
     assert!(recovered.peer.reaped&&recovered.peer.joined);
