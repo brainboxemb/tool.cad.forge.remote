@@ -1,4 +1,4 @@
-//! Original Forge Remote semantic palettes: graphite and daylight workbench.
+//! Original Forge Remote semantic palettes: neutral graphite and soft daylight.
 //! Earlier revisions referenced SolidCraft v0.53.0 palettes; see NOTICE.md.
 use eframe::egui::{self, Color32, Stroke, Visuals};
 
@@ -80,42 +80,42 @@ fn visuals(dark: bool) -> Visuals {
 fn palette(dark: bool) -> Palette {
     let rgb = Color32::from_rgb;
     if dark {
-        // Graphite workbench: calm cool surfaces, luminous teal action.
+        // Neutral graphite workbench: blue actions and connection state.
         Palette {
-            panel: rgb(32, 39, 47),
-            header: rgb(43, 52, 62),
-            field: rgb(23, 29, 36),
-            border: rgb(81, 94, 108),
-            text: rgb(229, 236, 242),
-            dim: rgb(180, 195, 207),
-            accent: rgb(76, 199, 204),
-            selection: rgb(34, 83, 91),
-            selected_ink: rgb(179, 245, 242),
-            hover: rgb(53, 65, 77),
-            run: rgb(76, 199, 204),
-            on_run: rgb(15, 36, 41),
-            success: rgb(128, 216, 169),
+            panel: rgb(32, 32, 34),
+            header: rgb(43, 43, 46),
+            field: rgb(26, 26, 28),
+            border: rgb(79, 80, 85),
+            text: rgb(230, 231, 234),
+            dim: rgb(188, 191, 198),
+            accent: rgb(121, 184, 255),
+            selection: rgb(40, 64, 96),
+            selected_ink: rgb(191, 218, 255),
+            hover: rgb(53, 54, 59),
+            run: rgb(31, 103, 190),
+            on_run: rgb(255, 255, 255),
+            success: rgb(121, 184, 255),
             warning: rgb(246, 195, 103),
             error: rgb(255, 143, 147),
         }
     } else {
-        // Daylight workbench: soft mineral surfaces, deep teal action.
+        // Soft near-white editor, gray chrome and blue actions.
         Palette {
-            panel: rgb(245, 248, 250),
-            header: rgb(232, 238, 243),
-            field: rgb(255, 255, 255),
-            border: rgb(156, 172, 184),
-            text: rgb(26, 40, 52),
-            dim: rgb(72, 92, 107),
-            accent: rgb(0, 106, 115),
-            selection: rgb(206, 234, 235),
-            selected_ink: rgb(0, 76, 83),
-            hover: rgb(222, 231, 237),
-            run: rgb(0, 106, 115),
+            panel: rgb(237, 238, 240),
+            header: rgb(226, 229, 233),
+            field: rgb(246, 246, 247),
+            border: rgb(160, 165, 174),
+            text: rgb(31, 34, 39),
+            dim: rgb(72, 77, 84),
+            accent: rgb(20, 85, 155),
+            selection: rgb(205, 222, 246),
+            selected_ink: rgb(18, 65, 120),
+            hover: rgb(218, 222, 228),
+            run: rgb(24, 92, 170),
             on_run: rgb(255, 255, 255),
-            success: rgb(26, 112, 68),
-            warning: rgb(140, 83, 9),
-            error: rgb(177, 45, 57),
+            success: rgb(24, 92, 170),
+            warning: rgb(133, 76, 8),
+            error: rgb(166, 39, 51),
         }
     }
 }
@@ -158,6 +158,24 @@ mod tests {
             assert!(contrast(p.warning, p.panel) >= 4.5);
             assert!(contrast(p.error, p.panel) >= 4.5);
         }
+    }
+
+    #[test]
+    fn neutral_surfaces_and_blue_actions_match_theme_intent() {
+        for dark in [false, true] {
+            let p = palette(dark);
+            for c in [p.panel, p.header, p.field] {
+                assert!(c.r().abs_diff(c.b()) <= 8);
+                assert!(c.r().abs_diff(c.g()) <= 8);
+            }
+            for c in [p.accent, p.run, p.success] {
+                assert!(c.b() > c.g() && c.g() > c.r());
+            }
+        }
+        let light = palette(false);
+        assert!(light.field.r() < 250 && light.field.r() > light.panel.r());
+        let dark = palette(true);
+        assert!(dark.field.r() < 35 && dark.field.r() < dark.panel.r());
     }
 
     #[test]
