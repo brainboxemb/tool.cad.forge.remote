@@ -200,7 +200,7 @@ def main():
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
         initial_assistant=status()["assistant"]
-        assert {k:v for k,v in initial_assistant.items() if k!="chat"} == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
+        assert {k:v for k,v in initial_assistant.items() if k!="chat"} == {"open":False,"docked":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
         assert initial_assistant["chat"]["phase"]=="Disconnected" and not initial_assistant["chat"]["active"]
         click("ui.tools_menu")
         click("ui.assistant_dialog")
