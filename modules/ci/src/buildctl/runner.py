@@ -83,6 +83,7 @@ class Build:
         print("MCP_PRODUCT_LOCK_BASE64_END")
 
     def mcp_ui_build(self):
+        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--lib")
         self._cargo("mcp-ui-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
         self._cargo("mcp-ui-build", "build", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
 

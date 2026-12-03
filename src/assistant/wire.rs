@@ -150,3 +150,8 @@ pub fn initialize_params(version: &str) -> Value {
 pub fn set_config_option_params(session:&str,id:&str,value:&str)->Value {
     json!({"sessionId":session,"configId":id,"value":value})
 }
+
+/// ACP v1 HTTP transport must be explicitly advertised by the selected agent.
+pub fn supports_http(result:&Value)->bool{
+    result["agentCapabilities"]["mcpCapabilities"]["http"].as_bool()==Some(true)
+}

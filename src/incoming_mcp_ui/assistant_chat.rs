@@ -1,7 +1,7 @@
 //! Local Assistant view. Transcript, paths and provider options stay in the window.
 use eframe::egui;
 use forge_cad_remote::assistant::{ConfigStatus,Event,Phase,attachments::Kind,
-    connection::{Command,Connection,Launch,Snapshot}};
+    connection::{Command,Connection,Launch,Snapshot},grant::McpGrant};
 use serde_json::{Value,json};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -9,6 +9,8 @@ use std::time::Duration;
 #[derive(Default)]
 pub(super) struct Chat {
     connection:Option<Connection>,
+    requested:Option<(Launch,bool)>,
+    share_source:bool,
     directory:String,
     prompt:String,
     pending:Option<(u64,bool)>,
@@ -17,6 +19,17 @@ pub(super) struct Chat {
 impl Chat {
     pub(super) fn active(&self)->bool{
         self.connection.as_ref().is_some_and(|c|!c.finished())
+    }
+    pub(super) fn access_active(&self)->bool{
+        self.connection.as_ref().is_some_and(Connection::access_active)
+    }
+    pub(super) fn take_request(&mut self)->Option<(Launch,bool)>{self.requested.take()}
+    pub(super) fn start(&mut self,launch:Launch,grant:Result<Option<McpGrant>,String>){
+        match grant.and_then(|grant|Connection::start_with_grant(launch,grant)){
+            Ok(connection)=>{self.connection=Some(connection);self.pending=None;self.message=None;}
+            Err(error)=>self.message=Some(error),
+        }
+        self.share_source=false;
     }
     pub(super) fn disconnect(&self){
         if let Some(c)=&self.connection{c.disconnect();}
@@ -40,9 +53,17 @@ impl Chat {
             "has_error":snap.error.is_some()||self.message.is_some()})
     }
     pub(super) fn show_connect(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>,
-        selected:Option<(PathBuf,Vec<String>)>){
+        selected:Option<(PathBuf,Vec<String>)>,external_grant:bool,assistant_grant:bool){
         ui.label("Choose a local working directory. Agents run with your OS permissions, not in a sandbox.");
-        ui.small("CAD MCP access is not registered by this connection. The agent uses its existing sign-in.");
+        ui.small("The agent uses its existing sign-in. CAD execution is not granted.");
+        if !self.active(){
+            if external_grant{self.share_source=false;}
+            let r=ui.add_enabled(!external_grant,egui::Checkbox::new(&mut self.share_source,"Share current source (read-only) via MCP"));
+            super::record(controls,"ui.assistant_share_source",&r);
+            if external_grant{ui.small("Stop the external MCP grant before sharing with this session.");}
+        }else{
+            ui.label(if assistant_grant{"MCP: current source revision shared"}else{"MCP: no session grant"});
+        }
         ui.horizontal(|ui|{
             let r=ui.add_enabled(!self.active(),egui::TextEdit::singleline(&mut self.directory)
                 .hint_text("Absolute working directory").char_limit(4096).desired_width(270.0));
@@ -58,10 +79,7 @@ impl Chat {
         super::record(controls,"ui.assistant_connect",&r);
         if r.clicked(){
             if let Some((executable,arguments))=selected{
-                match Connection::start(Launch{executable,arguments,directory:PathBuf::from(&self.directory)}){
-                    Ok(connection)=>{self.connection=Some(connection);self.pending=None;self.message=None;}
-                    Err(error)=>self.message=Some(error),
-                }
+                self.requested=Some((Launch{executable,arguments,directory:PathBuf::from(&self.directory)},self.share_source));
             }
         }
     }
@@ -179,7 +197,7 @@ impl Chat {
             }
         }
     }
-    fn snapshot(&self)->Snapshot{
+    fn snapshot(&self)->std::sync::Arc<Snapshot>{
         self.connection.as_ref().map(Connection::snapshot).unwrap_or_default()
     }
 }
