@@ -61,6 +61,13 @@ impl Setup {
         #[cfg(not(any(target_os="linux",windows)))]
         {false}
     }
+    #[cfg(any(target_os="linux",windows))]
+    pub(super) fn access_active(&self)->bool{self.chat.access_active()}
+    #[cfg(any(target_os="linux",windows))]
+    pub(super) fn take_connect(&mut self)->Option<(forge_cad_remote::assistant::connection::Launch,bool)>{self.chat.take_request()}
+    #[cfg(any(target_os="linux",windows))]
+    pub(super) fn start_connect(&mut self,launch:forge_cad_remote::assistant::connection::Launch,
+        grant:Result<Option<forge_cad_remote::assistant::grant::McpGrant>,String>){self.chat.start(launch,grant);}
     pub(super) fn close_requested(&mut self){
         self.open=false;self.form=None;
         #[cfg(any(target_os="linux",windows))]
@@ -78,7 +85,7 @@ impl Setup {
         forge_cad_remote::assistant::connection::executable_supported(&path).then(||(path,row.args.iter().map(|a|(*a).to_owned()).collect()))
     }
 
-    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>) {
+    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool) {
         if let Some(rx)=&self.pending {
             match rx.try_recv(){
                 Ok(rows)=>{
@@ -110,7 +117,7 @@ impl Setup {
                 let selected=if self.form.is_none(){self.selected_launch()}else{None};
                 #[cfg(windows)]
                 if self.selected.is_some()&&selected.is_none(){ui.label("Select an .exe or an explicit executable profile; .cmd/.bat adapters are not launched through a shell.");}
-                self.chat.show_connect(ui,controls,selected);
+                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant);
             }
             #[cfg(not(any(target_os="linux",windows)))]
             {
