@@ -1,48 +1,133 @@
-//! Embedded, version-bound read-only examples; never opens a user file or calls CAD.
+//! Bounded authoring lookup over the exact upstream generated modeling contract.
 use serde_json::{Value,json};
-const REFERENCE:&str=include_str!("forge_reference/examples.json");
+use std::sync::OnceLock;
 
-pub(crate) fn lookup(topic:&str)->Result<Value,String>{
-    let reference:Value=serde_json::from_str(REFERENCE).map_err(|_|"Invalid embedded reference")?;
-    let installed=option_env!("FORGE_REMOTE_BUILD_IDENTITY").and_then(|raw|serde_json::from_str::<Value>(raw).ok())
-        .and_then(|value|value.get("forge").cloned());
-    lookup_with_identity(&reference,installed.as_ref(),topic)
+const MODELING:&str=include_str!("forge_reference/modeling.json");
+const PROVENANCE:&str=include_str!("forge_reference/provenance.json");
+const RESPONSE_LIMIT:usize=24*1024;
+static DATA:OnceLock<(Value,Value)>=OnceLock::new();
+
+pub(crate) fn index(category:&str)->Result<Value,String>{
+    request(true,category)
+}
+pub(crate) fn lookup(name:&str)->Result<Value,String>{
+    request(false,name)
 }
 
-fn lookup_with_identity(reference:&Value,installed:Option<&Value>,topic:&str)->Result<Value,String>{
-    let forge=&reference["forge"];
-    let rows=reference["examples"].as_array().ok_or("Invalid embedded examples")?;
-    let selected=if topic=="index"{None}else{
-        Some(rows.iter().find(|row|row["name"]==topic).ok_or("Unknown Forge reference topic")?)
-    };
+fn request(is_index:bool,query:&str)->Result<Value,String>{
+    let (data,provenance)=DATA.get_or_init(||(
+        serde_json::from_str(MODELING).expect("verified bundled modeling contract"),
+        serde_json::from_str(PROVENANCE).expect("verified bundled reference provenance")
+    ));
+    let installed=option_env!("FORGE_REMOTE_BUILD_IDENTITY").and_then(|raw|serde_json::from_str::<Value>(raw).ok())
+        .and_then(|value|value.get("forge").cloned());
+    respond(data,provenance,installed.as_ref(),is_index,query)
+}
+
+fn respond(data:&Value,provenance:&Value,installed:Option<&Value>,is_index:bool,query:&str)->Result<Value,String>{
+    if query.is_empty()||query.len()>128||!query.bytes().all(|b|b.is_ascii_alphanumeric()||b"._-".contains(&b)){
+        return Err("Invalid API reference query".into());
+    }
+    let forge=&provenance["forge"];
     let status=match installed{
         Some(value) if value==forge=>"matched",
         Some(value) if !value.is_null()=>"mismatch",
         _=>"snapshot_only",
     };
-    let topics=if status=="mismatch"{json!([])}else{json!(rows.iter().map(|row|&row["name"]).collect::<Vec<_>>())};
-    let example=if status=="mismatch"{None}else{selected};
-    Ok(json!({"status":status,"forge":forge,"installed_forge":installed,"topics":topics,"example":example,
-        "scope":"Examples are exact source fixtures for this reference snapshot, not an execution grant or an exhaustive API specification."}))
+    let mut result=json!({"status":status,"forge":forge,"installed_forge":installed,
+        "build_revision":provenance["build_revision"],
+        "scope":"Qualified upstream modeling contract, not an execution grant or proof of current consumer runtime support."});
+    if status=="mismatch"{return Ok(result);}
+    let operations=data["operations"].as_array().ok_or("Invalid modeling operations")?;
+    let geometry=data["geometry_types"].as_array().ok_or("Invalid geometry types")?;
+    if is_index{
+        if query=="index"{
+            let mut categories=std::collections::BTreeMap::<String,usize>::new();
+            for op in operations{
+                let key=op["categories"][0]["id"].as_str().ok_or("Invalid category")?;
+                *categories.entry(key.into()).or_default()+=1;
+            }
+            result["categories"]=json!(categories.iter().map(|(id,count)|json!({"id":id,"count":count})).collect::<Vec<_>>());
+            result["operation_count"]=json!(operations.len());
+            result["geometry_types"]=json!(geometry.iter().map(|g|&g["name"]).collect::<Vec<_>>());
+        }else{
+            let rows=operations.iter().filter(|op|op["categories"][0]["id"]==query)
+                .map(|op|json!({"id":op["id"],"name":op["name"],"syntax":op["syntax"],"summary":op["summary"]})).collect::<Vec<_>>();
+            if rows.is_empty(){return Err("Unknown API category; call api_index with category=index".into());}
+            result["operations"]=json!(rows);
+        }
+    }else if let Some(value)=geometry.iter().find(|g|g["name"]==query||g["name"].as_str().is_some_and(|n|query==format!("forge.{n}"))){
+        result["geometry_type"]=value.clone();
+    }else{
+        let exact=operations.iter().find(|op|op["id"]==query);
+        let candidates=if let Some(op)=exact{vec![op]}else{
+            operations.iter().filter(|op|matches_name(op,query)).collect::<Vec<_>>()
+        };
+        match candidates.as_slice(){
+            []=>return Err("Unknown public modeling operation; call api_index and use its exact operation ID".into()),
+            [op]=>{
+                let mut selected=(*op).clone();
+                if let Some(examples)=selected["examples"].as_array_mut(){
+                    for example in examples{
+                        if let Some(row)=example.as_object_mut(){row.remove("expected");row.remove("expected_file");}
+                    }
+                }
+                // Evidence paths are build-relative and not actionable runtime paths.
+                selected.as_object_mut().ok_or("Invalid operation")?.remove("evidence");
+                result["operation"]=selected;
+            }
+            _=>{
+                result["status"]=json!("ambiguous");
+                result["candidates"]=json!(candidates.iter().map(|op|json!({"id":op["id"],"syntax":op["syntax"]})).collect::<Vec<_>>());
+            }
+        }
+    }
+    if result.to_string().len()>RESPONSE_LIMIT{return Err("Reference response exceeds bound; use an exact narrower operation".into());}
+    Ok(result)
+}
+
+fn matches_name(op:&Value,query:&str)->bool{
+    if op["name"]==query{return true;}
+    op["implementation"].as_array().is_some_and(|rows|rows.iter().any(|row|{
+        let Some(symbol)=row["symbol"].as_str() else{return false;};
+        let public=symbol.strip_suffix(".__init__").unwrap_or(symbol);
+        if public==query{return true;}
+        if op["form"]=="constructor"||op["form"]=="function"||op["form"]=="decorator"{
+            return public.strip_prefix("forge.").is_some_and(|name|name==query);
+        }
+        let mut parts=public.rsplitn(3,'.');
+        let Some(member)=parts.next() else{return false;};
+        let Some(owner)=parts.next() else{return false;};
+        query==format!("{owner}.{member}")
+    }))
 }
 
 #[cfg(test)]
 mod tests{
     use super::*;
     #[test]
-    fn exact_snapshot_index_lookup_and_mismatch(){
-        let reference:Value=serde_json::from_str(REFERENCE).unwrap();
-        let matched=lookup_with_identity(&reference,Some(&reference["forge"]),"index").unwrap();
-        assert_eq!(matched["status"],"matched");
-        assert_eq!(matched["topics"].as_array().unwrap().len(),14);
-        assert!(matched["example"].is_null());
-        let example=lookup_with_identity(&reference,Some(&reference["forge"]),"consumer_plate").unwrap();
-        assert!(example["example"]["source"].as_str().unwrap().contains("rectangular_pattern"));
-        assert!(lookup_with_identity(&reference,None,"../private").is_err());
-        let mismatch=lookup_with_identity(&reference,Some(&json!({"step":"different"})),"consumer_plate").unwrap();
+    fn exact_contract_lookup_and_identity(){
+        let d:Value=serde_json::from_str(MODELING).unwrap();
+        let p:Value=serde_json::from_str(PROVENANCE).unwrap();
+        let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
+        let i=get(true,"index");
+        assert_eq!(i["status"],"matched");
+        assert_eq!(i["operation_count"],96);
+        assert_eq!(i["categories"].as_array().unwrap().len(),11);
+        assert!(get(true,"primitives3d")["operations"].as_array().unwrap().iter().any(|o|o["id"]=="primitives3d.box"));
+        assert_eq!(get(false,"forge.Box")["operation"]["syntax"],"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)");
+        assert_eq!(get(false,"booleans.cut")["operation"]["operators"],json!(["-"]));
+        assert_eq!(get(false,"Hole.on")["operation"]["id"],"primitives3d.hole-on");
+        assert_eq!(get(false,"move")["candidates"].as_array().unwrap().len(),4);
+        let operation=&get(false,"Shape.rectangular_pattern")["operation"];
+        assert!(operation["examples"].as_array().unwrap().iter().any(|e|e["file"].as_str().unwrap().contains("consumer_plate")&&e.get("expected").is_none()));
+        assert_eq!(get(false,"forge.Anchor")["geometry_type"]["name"],"Anchor");
+        for bad in ["forge.box","Shape.cut","../private"]{
+            assert!(respond(&d,&p,Some(&p["forge"]),false,bad).is_err());
+        }
+        let mismatch=respond(&d,&p,Some(&json!({"step":"other"})),false,"Box").unwrap();
         assert_eq!(mismatch["status"],"mismatch");
-        assert!(mismatch["example"].is_null());
-        assert_eq!(mismatch["topics"],json!([]));
-        assert_eq!(lookup_with_identity(&reference,None,"absolute_box").unwrap()["status"],"snapshot_only");
+        assert!(mismatch.get("operation").is_none());
+        assert_eq!(respond(&d,&p,None,false,"Box").unwrap()["status"],"snapshot_only");
     }
 }

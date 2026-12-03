@@ -151,4 +151,10 @@ In Tools → Assistant, choose your agent and press **Connect** to let that sess
 
 Connect is the explicit session-start action for model authoring. Read-only and chat-only connections are under Advanced connection. Existing external MCP access must be stopped before starting an authoring session. The agent receives a short ForgeScript context via supported ACP systemPrompt, or with the first user prompt. No automatic model turn or filesystem scan is needed. Provider tool discovery must still be confirmed in real use.
 
-The model-authoring Assistant can use forge_reference(topic="index") and then a named example to read exact ForgeScript source examples for the embedded Forge snapshot. No shell or filesystem discovery is needed. A version mismatch is reported instead of providing stale examples. The reference does not grant execution.
+Assistant tool activity is updated in place for each tool within a turn. Sparse progress updates retain the last reported title and status. Transcript and transport bounds still apply.
+
+The Assistant dialog uses right-aligned user bubbles, left-aligned selectable replies, Copy controls, elapsed times, expandable tool activity and a fixed bottom composer. Fenced code is formatted; full Markdown and message queueing are not yet supported. Ctrl+Enter sends while ready. Docking is a later milestone.
+
+Model access status distinguishes awaiting tool discovery, tools discovered, and tools used. These indicate successful authenticated owner requests on the current grant, not proof of the installed provider's general capabilities. If access is revoked, reconnect instead of silently falling back to chat-only.
+
+The model-authoring Assistant can discover the exact installed Forge DEV modeling contract with api_index(category="index"), then a category, and api_lookup(name="primitives3d.box") or another exact operation ID. The reference is the existing upstream generated modeling.json, including real syntax, argument constraints and examples, not guessed API names. A mismatched installed snapshot withholds the reference. Upstream modeling support is not the application's Run capability. The full Forge-owned modeling skill and automatic source validation are separate follow-up work.

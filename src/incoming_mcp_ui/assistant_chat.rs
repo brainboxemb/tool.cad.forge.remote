@@ -1,10 +1,12 @@
 //! Local Assistant view. Transcript, paths and provider options stay in the window.
 use eframe::egui;
-use forge_cad_remote::assistant::{ConfigStatus,Event,Phase,attachments::Kind,
+use forge_cad_remote::assistant::{ConfigStatus,Phase,attachments::Kind,
     connection::{Command,Connection,Launch,Snapshot},grant::McpGrant};
 use serde_json::{Value,json};
 use std::path::PathBuf;
 use std::time::Duration;
+#[path="assistant_transcript.rs"]
+mod transcript;
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub(super) enum GrantChoice{None,ReadCurrent,Models}
@@ -13,6 +15,7 @@ pub(super) enum GrantChoice{None,ReadCurrent,Models}
 pub(super) struct Chat {
     connection:Option<Connection>,
     requested:Option<(Launch,GrantChoice)>,
+    session_choice:Option<GrantChoice>,
     directory:String,
     prompt:String,
     pending:Option<(u64,bool)>,
@@ -25,7 +28,11 @@ impl Chat {
     pub(super) fn access_active(&self)->bool{
         self.connection.as_ref().is_some_and(Connection::access_active)
     }
-    pub(super) fn take_request(&mut self)->Option<(Launch,GrantChoice)>{self.requested.take()}
+    pub(super) fn take_request(&mut self)->Option<(Launch,GrantChoice)>{
+        let requested=self.requested.take();
+        if let Some((_,choice))=&requested{self.session_choice=Some(*choice);}
+        requested
+    }
     pub(super) fn start(&mut self,launch:Launch,grant:Result<Option<McpGrant>,String>){
         match grant.and_then(|grant|Connection::start_with_grant(launch,grant)){
             Ok(connection)=>{self.connection=Some(connection);self.pending=None;self.message=None;}
@@ -54,9 +61,17 @@ impl Chat {
             "has_error":snap.error.is_some()||self.message.is_some()})
     }
     pub(super) fn show_connect(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>,
-        selected:Option<(PathBuf,Vec<String>)>,external_grant:bool,assistant_grant:bool,model_mode:bool){
+        selected:Option<(PathBuf,Vec<String>)>,external_grant:bool,assistant_grant:bool,model_mode:bool,tools_state:&str){
         if self.active(){
-            ui.label(if assistant_grant&&model_mode{"ForgeScript model access"}else if assistant_grant{"Read-only source access"}else{"Chat only • no model access"});
+            if assistant_grant{
+                let scope=if model_mode{"ForgeScript model access"}else{"Read-only source access"};
+                let state=match tools_state{"used"=>"tools used","discovered"=>"tools discovered",_=>"awaiting tool discovery"};
+                ui.label(format!("{scope} · {state}"));
+            }else if matches!(self.session_choice,Some(GrantChoice::Models|GrantChoice::ReadCurrent)){
+                ui.colored_label(ui.visuals().warn_fg_color,"Model access revoked · reconnect to restore");
+            }else{
+                ui.label("Chat only · no model access");
+            }
             return;
         }
         ui.label("Connect to create and edit in-memory ForgeScript models.");
@@ -113,11 +128,8 @@ impl Chat {
         ui.separator();
         let mut command=None;
         ui.horizontal(|ui|{
-            ui.strong(format!("Agent: {:?}",snap.phase));
-            // Stop stays at the top even as the transcript grows.
-            let r=ui.add_enabled(active&&snap.phase==Phase::Prompting&&self.pending.is_none(),egui::Button::new("Stop"));
-            super::record(controls,"ui.assistant_stop",&r);
-            if r.clicked(){command=Some(Command::Cancel);}
+            let label=match snap.phase{Phase::Prompting=>"Working",Phase::Ready=>"Ready",Phase::Failed=>"Connection failed",Phase::Cancelling=>"Stopping",Phase::Configuring=>"Updating settings",Phase::Disconnected=>"Disconnected",_=>"Connecting"};
+            ui.label(label);
             let r=ui.add_enabled(active,egui::Button::new("Disconnect"));
             super::record(controls,"ui.assistant_disconnect",&r);
             if r.clicked(){self.disconnect();}
@@ -128,79 +140,79 @@ impl Chat {
         if self.connection.is_none(){return;}
         let ready=active&&snap.phase==Phase::Ready&&self.pending.is_none();
         if !snap.config.is_empty(){
-            ui.add_enabled_ui(ready,|ui|{
+            ui.add_enabled_ui(ready,|ui|ui.horizontal_wrapped(|ui|{
                 for (i,option) in snap.config.iter().enumerate(){
-                    ui.horizontal_wrapped(|ui|{
-                        ui.label(&option.name);
-                        let name=option.options.iter().find(|c|c.value==option.current_value)
-                            .map(|c|c.name.as_str()).unwrap_or(&option.current_value);
-                        let r=egui::ComboBox::from_id_salt(("assistant_config",i))
-                            .selected_text(name).show_ui(ui,|ui|{
-                                for (j,choice) in option.options.iter().enumerate(){
-                                    let r=ui.selectable_label(choice.value==option.current_value,&choice.name);
-                                    super::record(controls,&format!("ui.assistant_choice.{i}.{j}"),&r);
-                                    if r.clicked()&&choice.value!=option.current_value{
-                                        command=Some(Command::Config(option.id.clone(),choice.value.clone()));
-                                    }
+                    let name=option.options.iter().find(|c|c.value==option.current_value)
+                        .map(|c|c.name.as_str()).unwrap_or(&option.current_value);
+                    let r=egui::ComboBox::from_id_salt(("assistant_config",i))
+                        .width(140.0).selected_text(format!("{} · {}",option.name,name))
+                        .show_ui(ui,|ui|{
+                            for (j,choice) in option.options.iter().enumerate(){
+                                let r=ui.selectable_label(choice.value==option.current_value,&choice.name)
+                                    .on_hover_text(&choice.description);
+                                super::record(controls,&format!("ui.assistant_choice.{i}.{j}"),&r);
+                                if r.clicked()&&choice.value!=option.current_value{
+                                    command=Some(Command::Config(option.id.clone(),choice.value.clone()));
                                 }
-                            }).response;
-                        super::record(controls,&format!("ui.assistant_config.{i}"),&r);
-                    });
+                            }
+                        }).response.on_hover_text(format!("{} · {}\n{}",option.name,name,option.description));
+                    super::record(controls,&format!("ui.assistant_config.{i}"),&r);
                 }
-            });
+            }));
             if snap.config_status==ConfigStatus::Pending{ui.small("Waiting for agent confirmation…");}
             if snap.config_status==ConfigStatus::Rejected{ui.small("Agent did not accept the requested setting.");}
         }
-        egui::ScrollArea::vertical().id_salt("assistant_transcript").max_height(180.0).min_scrolled_height(80.0)
-            .stick_to_bottom(true).show(ui,|ui|{
-                for turn in &snap.turns{
-                    ui.strong("You");
-                    ui.label(if turn.user.trim().is_empty(){"(attached references)"}else{&turn.user});
-                    ui.strong("Agent");
-                    let mut text=String::new();
-                    for event in &turn.events{
-                        if let Event::Text(chunk)=event{text.push_str(chunk);continue;}
-                        if !text.is_empty(){ui.label(std::mem::take(&mut text));}
-                        match event{
-                            Event::Tool{title,status,..}=>{ui.small(format!("{status:?}: {title}"));}
-                            Event::PermissionDenied=>{ui.small("Permission request cancelled; no Remote tools granted.");}
-                            Event::Ended=>{ui.small("Turn finished.");}
-                            Event::Text(_)=>{}
-                        }
+        // Like SolidCraft, the composer occupies a bottom panel; only the
+        // conversation scrolls. A resize changes available transcript height.
+        egui::Panel::bottom("assistant_composer").resizable(false).show(ui,|ui|{
+            if !snap.attachments.is_empty(){
+                egui::ScrollArea::vertical().id_salt("assistant_attachments").max_height(75.0).show(ui,|ui|{
+                    for (i,item) in snap.attachments.iter().enumerate(){
+                        ui.horizontal_wrapped(|ui|{
+                            ui.label(format!("{:?}: {}",item.kind,item.path().display()));
+                            let r=ui.add_enabled(ready,egui::Button::new("Remove"));
+                            super::record(controls,&format!("ui.assistant_attachment_remove.{i}"),&r);
+                            if r.clicked(){command=Some(Command::Remove(i));}
+                        });
                     }
-                    if !text.is_empty(){ui.label(text);}
-                    ui.separator();
-                }
-            });
-        for (i,item) in snap.attachments.iter().enumerate(){
-            ui.horizontal_wrapped(|ui|{
-                ui.label(format!("{:?}: {}",item.kind,item.path().display()));
-                let r=ui.add_enabled(ready,egui::Button::new("Remove"));
-                super::record(controls,&format!("ui.assistant_attachment_remove.{i}"),&r);
-                if r.clicked(){command=Some(Command::Remove(i));}
-            });
-        }
-        ui.horizontal(|ui|{
-            let r=ui.add_enabled(ready,egui::Button::new("Attach file…"));
-            super::record(controls,"ui.assistant_attach_file",&r);
-            if r.clicked(){
-                if let Some(path)=rfd::FileDialog::new().pick_file(){command=Some(Command::Attach(Kind::File,path));}
+                });
             }
-            let r=ui.add_enabled(ready,egui::Button::new("Attach folder…"));
-            super::record(controls,"ui.assistant_attach_folder",&r);
-            if r.clicked(){
-                if let Some(path)=rfd::FileDialog::new().pick_folder(){command=Some(Command::Attach(Kind::Folder,path));}
-            }
+            let r=ui.add_enabled(ready,egui::TextEdit::multiline(&mut self.prompt).font(egui::FontId::proportional(15.0))
+                .desired_rows(3).desired_width(f32::INFINITY).char_limit(4096).hint_text("Message the Assistant…"));
+            super::record(controls,"ui.assistant_prompt",&r);
+            let shortcut=r.has_focus()&&ui.input(|i|i.modifiers.command&&i.key_pressed(egui::Key::Enter));
+            let can_send=ready&&(!self.prompt.trim().is_empty()||!snap.attachments.is_empty());
+            ui.horizontal(|ui|{
+                ui.add_enabled_ui(ready,|ui|{
+                    ui.menu_button("+",|ui|{
+                        let r=ui.button("Attach file…");
+                        super::record(controls,"ui.assistant_attach_file",&r);
+                        if r.clicked(){
+                            ui.close();
+                            if let Some(path)=rfd::FileDialog::new().pick_file(){command=Some(Command::Attach(Kind::File,path));}
+                        }
+                        let r=ui.button("Attach folder…");
+                        super::record(controls,"ui.assistant_attach_folder",&r);
+                        if r.clicked(){
+                            ui.close();
+                            if let Some(path)=rfd::FileDialog::new().pick_folder(){command=Some(Command::Attach(Kind::Folder,path));}
+                        }
+                    });
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                    if snap.phase==Phase::Prompting||snap.phase==Phase::Cancelling{
+                        let r=ui.add_enabled(active&&snap.phase==Phase::Prompting&&self.pending.is_none(),egui::Button::new("Stop"));
+                        super::record(controls,"ui.assistant_stop",&r);
+                        if r.clicked(){command=Some(Command::Cancel);}
+                    }else{
+                        let r=ui.add_enabled(can_send,egui::Button::new("Send"));
+                        super::record(controls,"ui.assistant_send",&r);
+                        if r.clicked()||(can_send&&shortcut){command=Some(Command::Prompt(self.prompt.clone()));}
+                    }
+                });
+            });
         });
-        let r=ui.add_enabled(ready,egui::TextEdit::multiline(&mut self.prompt).desired_rows(3)
-            .desired_width(f32::INFINITY).char_limit(4096).hint_text("Message the agent"));
-        super::record(controls,"ui.assistant_prompt",&r);
-        ui.horizontal(|ui|{
-            let r=ui.add_enabled(ready&&(!self.prompt.trim().is_empty()||!snap.attachments.is_empty()),
-                egui::Button::new("Send"));
-            super::record(controls,"ui.assistant_send",&r);
-            if r.clicked(){command=Some(Command::Prompt(self.prompt.clone()));}
-        });
+        transcript::show(ui,&snap,controls);
         if let Some(command)=command{
             let clear=matches!(&command,Command::Prompt(_));
             if let Some(connection)=self.connection.as_mut(){

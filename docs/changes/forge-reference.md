@@ -1,3 +1,22 @@
-# Embedded version-bound ForgeScript reference (#132)
+# Version-bound Forge DEV authoring API (#132)
 
-Expose forge_reference in the existing model grant, with index and 14 selected exact source examples from the pinned Step0063 fixture inventory. No user source, filesystem access, arbitrary path or native operation. Build preparation verifies source bytes via the manifest Git blob IDs and exact Forge identity. Known mismatch withholds examples; local untracked build reports snapshot_only. Context tells the agent to consult the reference instead of guessing syntax or scanning directories. Examples are not an exhaustive reference or production Run permission. No dependency change. Actual ACP fixture checks catalogue, index, example and unknown-topic denial.
+Supersedes the draft 14-example-only prototype. The maintainer's actual
+Windows Codex session created a model but guessed forge.box, plate.cut,
+translate and result. Use the existing qualified upstream generated
+modeling.json, not a second API inventory or old SCPF content. Exact
+Step0063 artifact at build/dev immutable 0e6dbaaf12150706650bcea272887331b4a07611, Git blob
+a79ebdc04b72d9d566242721d03c6c39b305574c, qualification manifest blob 1a53054a8489303bdd7137b7df91bc13bbbf3c3c,
+source cd047683336d2860706256b99c048f342fed2e74, passed all gates. 96 operations, eight geometry
+types, existing exact examples and operator/signature metadata. Embed the
+unchanged generated artifact with a provenance record and verify its
+Git blob and runtime identity at build time. No runtime network.
+Remove the prototype example-only registry rather than maintain two copies.
+Expose api_index(category=index or a listed category) and api_lookup(name=
+stable ID, exact name or owner-qualified symbol). Bounded output, no expected
+IR/traces by default, ambiguity explicit, reject unknown names and path
+queries, suppress on mismatch. Use session context to require grounded
+lookup before model authoring. Test exact Box/Hole/pattern/cut and ambiguous
+move through actual ACP fixture; no execution permission or full skill
+claim. Real Codex repeat acceptance after combined Windows preview. The
+full Forge-owned skill proposal #339/#340 and S77 runtime update #54/#56
+remain independent; update this artifact with the accepted runtime pin.

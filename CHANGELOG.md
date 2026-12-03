@@ -4,6 +4,8 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 
 ## [Unreleased]
 
+- Assistant authoring: version-bound Forge DEV API index and lookup from the existing qualified modeling contract (#132).
+
 ### Added
 
 - Experimental explicit Assistant model-authoring grant using the shared in-memory ForgeScript model and retained source-run results; no agent execution or disk persistence (#119).
@@ -35,6 +37,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Conversation-first Assistant dialog with readable user bubbles, selectable replies, elapsed time, activity groups, compact settings and bottom composer (#128).
 - Assistant Connect automatically establishes scoped ForgeScript model access and supplies grant-aware CAD context; read-only and chat-only are advanced alternatives (#127).
 - Qualify frozen Forge DEV Step0063 standard Enum inputs and three native geometry variants (#62).
 - Refresh parent operation communication during execution, rather than only on completion (#66 first slice).
@@ -49,6 +52,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Display connection state and Reconnect; retain a verified native connection across successful runs and opening another Python model.
 
 ### Fixed
+- Coalesce streaming ACP tool updates by tool ID, preserving title and status across sparse updates instead of exhausting the transcript event budget (#125).
 - Native window close and File > Exit now offer explicit save/discard/cancel for modified tabs; active CAD operations are not abandoned (#21).
 - Launch the Windows desktop without a command prompt; suppress console windows for CLI/worker children (#7).
 - Default SolidCraft control port is 27878.
