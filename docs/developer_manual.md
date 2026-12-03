@@ -209,3 +209,7 @@ Original Remote source: MIT, root LICENSE and Cargo SPDX metadata. Retain NOTICE
 ## Parent communication snapshots (#66)
 
 Per-operation worker retains the existing bounded redacted trace. A nonblocking shared snapshot feeds the GUI while busy; final trace is authoritative. Linux delayed plugin stdio peer and actual GUI 47104716894 proved a request appears before completion. No native staging or Python live output claim. Follow-up retains transport/endpoint identities, actual wire frames and loss markers without credentials.
+
+## Structured communication (#89)
+
+One bounded ring owns both typed parent-request rows and legacy text; the final ring is authoritative. Session IDs are operation-local. Worker staging summary is buffered and imported as notes, not asserted as parent wire events. No raw payloads or credentials; explicit loss counter. UI gate observes delayed actual peer TX then correlated result.

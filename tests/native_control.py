@@ -362,6 +362,13 @@ def main():
             assert rpc("build.status")["state"]=="running"
             assert "← tools/call forge-preview.build-source" not in live["communication"]
             evidence["live_communication_before_completion"]=True
+            pending_row=next(r for r in live["communication_timeline"]["rows"] if r["operation"]=="tools/call forge-preview.build-source")
+            assert pending_row["direction"]=="TX attempt" and pending_row["status"]=="pending"
+            assert pending_row["scope"]=="Desktop" and pending_row["id"]>0
+            assert not any(r["direction"]=="RX result" and r["id"]==pending_row["id"] and r["session"]==pending_row["session"] for r in live["communication_timeline"]["rows"])
+            click("ui.communication_tab")
+            wait_for(lambda:rpc("ui.state"),lambda v:v["output_tab"]=="communication",10)
+            evidence["communication_screenshot"]=screenshot("native-communication-live.png")
             try:
                 wait_for(lambda:rpc("build.status"), lambda v:v["state"] == "running", 10)
                 request_close(focus_editor())
@@ -379,6 +386,11 @@ def main():
             evidence["busy_close"] = {"worker_remained_running":True,"close_cancelled":True}
             built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] == "success", 15)
             assert built["result"]["content"][0]["text"] == "stub result"
+            complete=rpc("ui.state")["communication_timeline"]
+            received=next(r for r in complete["rows"] if r["operation"]==pending_row["operation"] and r["direction"]=="RX result")
+            assert received["id"]==pending_row["id"] and received["session"]==pending_row["session"]
+            assert received["status"]=="ok" and received["duration_ms"]>=0 and received["elapsed_ms"]>=pending_row["elapsed_ms"]
+            evidence["structured_communication_correlation"]=True
             assert rpc("build.status")["job_id"] == 1
             assert rpc("connection.status")["state"] == "disconnected"
             evidence.update({"keyboard_source":typed, "stub_build":built,

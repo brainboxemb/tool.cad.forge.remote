@@ -121,3 +121,7 @@ Tools → Assistant… opent een afzonderlijk setupvenster. Met Refresh installe
 ## Live Communication (ontwikkelcheckpoint)
 
 Het Communication-paneel toont de ouder-operatie gedurende de uitvoering (verversing circa 50 ms). Het traceoverzicht blijft begrensd en bevat geen JSON-payloads. De native staging-worker levert zijn eigen trace nog na afloop; Python Run output is nog niet live. De pijlen tonen de aanvraagpoging en het resultaat van de aanvraag, geen volledige netwerkcapture.
+
+## Communication timeline (#89)
+
+Het Communication-paneel toont per lokale operatie tijd, verbinding, request-ID, richting, methode, resultaat en duur. TX attempt is een aanvraagpoging; RX result is een verwerkt resultaat; Outcome betekent dat de uitkomst onzeker of fout is. Verlies van oudere regels is zichtbaar. Native stagingregels komen voorlopig achteraf als notities; geen volledige pakketcapture. Copy communication blijft de vertrouwde tekstsamenvatting.

@@ -216,6 +216,7 @@ fn run_child_request(input: Value) -> Result<Value, String> {
     }
     let result: Value = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid worker reply: {e}"))?;
     if let Some(lines) = result["communication"].as_array() {
+        communication::record("Native staging trace (buffered; no parent request IDs)");
         for line in lines.iter().filter_map(Value::as_str) { communication::record(line); }
     }
     if result["ok"] != true {
