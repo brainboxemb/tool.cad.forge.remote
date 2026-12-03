@@ -89,3 +89,7 @@ Preflight: compared old and new lock package records independently; only smithay
 2026-12-03 — #28 and Runtime #21 accepted on both platforms; merged trees exactly match tested heads. #27 now pins qualified Runtime 28d0d5b78420bfc31dd6319f6dfb4d4b76e65d62 and selects preview. Check all 13 required cases including staged Plate/Bracket edits; no combined preview claim yet. Separate Step0050 parameter preview: 15695046886, run 47054576348.
 
 2026-12-03 — #27 failed native gate in 47057557275, job 144085728300: Plate harness missing body selector; Bracket denied read-only view.pick. Correct both in same PR; no Forge patch or broad view permission. New Rust policy test checks valid observed ray and rejected pixel/cloud/empty/zero cases. No combined preview until full and Windows pass.
+
+2026-12-03 — Combined Step0056 #27 PASSED 47059792512: exact head 67037df0, Linux full 144092135364 and Windows native/package 144093582963, all 13 native cases both OSes including actual staged Plate and Bracket edits and bounded ray selection policy. Linux actual GUI passed. Exact tree squash merged at 7ea5950f4fb2d13f41f1c8eec151a282c004dfa1. Windows preview 15697301718, Linux 15696497222; evidence 15696714912/15696517727. Windows GUI remains manual; no installer or release.
+
+Read-only MCP semantic gateway #12 uses exact grant epoch and active source revision; no network, mutating tools or raw connection/diagnostic data. Initial fast gate passed, reconciled tree pending. No change to existing preview pin.

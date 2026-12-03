@@ -5,6 +5,7 @@ pub mod document;
 pub mod document_io;
 pub mod execution;
 pub mod mcp;
+pub mod mcp_server;
 pub mod parameters;
 pub mod process;
 

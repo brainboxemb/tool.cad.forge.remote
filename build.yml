@@ -1,3 +1,3 @@
-# Step0056 combined native geometry and parameter editing: Linux full then Windows.
+# Routine fast build; read-only MCP semantic core, no listener.
 schema: 1
-profile: preview
+profile: fast
