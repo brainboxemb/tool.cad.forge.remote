@@ -14,6 +14,8 @@ pub mod mcp_proposal;
 pub mod mcp_http_policy;
 pub mod parameters;
 pub mod process;
+#[cfg(any(test,all(target_os="linux",feature="incoming-mcp")))]
+mod process_transport;
 
 #[cfg(feature = "native-runtime")]
 pub mod native;

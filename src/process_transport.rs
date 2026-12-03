@@ -1,5 +1,5 @@
-//! Test-only direct-child byte transport prototype. Not a CAD or MCP adapter.
-//! The caller owns protocol semantics; the child in this gate never spawns descendants.
+//! Bounded newline-framed child transport, shared by ACP and the fixed staging tests.
+//! Protocol semantics and permissions belong to the caller.
 use std::io::{Read,Write};
 use std::process::{Child,Command,Stdio};
 use std::sync::{Arc,Mutex,atomic::{AtomicBool,Ordering},mpsc::{self,Receiver,SyncSender,TryRecvError,RecvTimeoutError}};
@@ -7,17 +7,17 @@ use std::thread::{self,JoinHandle};
 use std::time::{Duration,Instant};
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-enum Failure{Launch,Quarantined,RequestQuota,FrameQuota,TotalQuota,FrameCount,
+pub(crate) enum Failure{Launch,Quarantined,RequestQuota,FrameQuota,TotalQuota,FrameCount,
     InvalidFrame,Truncated,Eof,Queue,UnexpectedFrame,Read,Write,WriteTimeout,ReadTimeout,
     StderrQuota,Cleanup,ChildExit,Protocol,RemoteError}
 type Latch=Arc<Mutex<Option<Failure>>>;
 static QUARANTINED:AtomicBool=AtomicBool::new(false);
 
 #[derive(Clone,Copy)]
-struct Limits {
-    request:usize, reply:usize, total_in:usize,total_out:usize,
-    stderr:usize, requests:usize,frames:usize,
-    call:Duration,run:Duration,cleanup:Duration,
+pub(crate) struct Limits {
+    pub(crate) request:usize, pub(crate) reply:usize, pub(crate) total_in:usize,pub(crate) total_out:usize,
+    pub(crate) stderr:usize, pub(crate) requests:usize,pub(crate) frames:usize,
+    pub(crate) call:Duration,pub(crate) run:Duration,pub(crate) cleanup:Duration,
 }
 impl Default for Limits {
     fn default()->Self {Self{request:4096,reply:65536,total_in:8192,total_out:131072,
@@ -56,8 +56,9 @@ impl Decoder {
 }
 
 struct WriteJob{bytes:Vec<u8>,done:SyncSender<Result<(),Failure>>}
-struct Peer {
+pub(crate) struct Peer {
     child:Child,
+    group:bool,
     writer:Option<SyncSender<WriteJob>>,
     replies:Receiver<Vec<u8>>,
     workers:Vec<JoinHandle<()>>,
@@ -66,7 +67,19 @@ struct Peer {
     reaped:bool,joined:bool,closed:bool,
 }
 impl Peer{
-    fn launch(mut command:Command,limits:Limits)->Result<Self,Failure>{
+    #[cfg(test)]
+    fn launch(command:Command,limits:Limits)->Result<Self,Failure>{
+        Self::launch_inner(command,limits,false)
+    }
+
+    #[cfg(all(target_os="linux",feature="incoming-mcp"))]
+    pub(crate) fn launch_group(mut command:Command,limits:Limits)->Result<Self,Failure>{
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+        Self::launch_inner(command,limits,true)
+    }
+
+    fn launch_inner(mut command:Command,limits:Limits,group:bool)->Result<Self,Failure>{
         if QUARANTINED.load(Ordering::Acquire){return Err(Failure::Quarantined);}
         let started=Instant::now();
         let mut child=command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
@@ -78,7 +91,7 @@ impl Peer{
         let mut errors=child.stderr.take().expect("piped stderr");
         let failure=Arc::new(Mutex::new(None));
         let (writer,jobs)=mpsc::sync_channel::<WriteJob>(1);
-        let (frames,replies)=mpsc::sync_channel::<Vec<u8>>(4);
+        let (frames,replies)=mpsc::sync_channel::<Vec<u8>>(if group {128} else {4});
         let w_latch=failure.clone();
         let write=thread::spawn(move||{
             while let Ok(job)=jobs.recv(){
@@ -116,7 +129,7 @@ impl Peer{
                 }
             }
         });
-        Ok(Self{child,writer:Some(writer),replies,workers:vec![write,read,stderr],
+        Ok(Self{child,group,writer:Some(writer),replies,workers:vec![write,read,stderr],
             failure,limits,started,requests:0,total_in:0,reaped:false,joined:false,closed:false})
     }
 
@@ -152,7 +165,7 @@ impl Peer{
 
     // Shared by the fixed staging exchange and the test-only ACP streaming
     // driver. The latter admits multiple updates before a final response.
-    fn send_frame(&mut self,request:&[u8],deadline:Instant)->Result<(),Failure>{
+    pub(crate) fn send_frame(&mut self,request:&[u8],deadline:Instant)->Result<(),Failure>{
         if self.closed{return Err(Failure::Cleanup);}
         if let Some(reason)=current(&self.failure){return Err(reason);}
         if Instant::now()>=deadline{return Err(Failure::WriteTimeout);}
@@ -174,6 +187,17 @@ impl Peer{
         Ok(())
     }
 
+    #[cfg(all(target_os="linux",feature="incoming-mcp"))]
+    pub(crate) fn try_read(&mut self)->Result<Option<Vec<u8>>,Failure>{
+        if self.closed{return Err(Failure::Cleanup);}
+        if let Some(reason)=current(&self.failure){return Err(reason);}
+        match self.replies.try_recv(){
+            Ok(frame)=>Ok(Some(frame)),
+            Err(TryRecvError::Empty)=>Ok(None),
+            Err(TryRecvError::Disconnected)=>Err(Failure::Eof),
+        }
+    }
+
     fn read_frame(&mut self,deadline:Instant)->Result<Vec<u8>,Failure>{
         if self.closed{return Err(Failure::Cleanup);}
         let reply=recv_until(&self.replies,&self.failure,deadline,Failure::ReadTimeout,Failure::Eof)?;
@@ -189,6 +213,12 @@ impl Peer{
         match current(&self.failure){Some(reason)=>Err(reason),None=>Ok(())}
     }
 
+    #[cfg(all(target_os="linux",feature="incoming-mcp"))]
+    pub(crate) fn close_group(&mut self)->Result<(),Failure>{
+        self.shutdown(true);
+        if self.reaped&&self.joined&&current(&self.failure)!=Some(Failure::Cleanup){Ok(())}else{Err(Failure::Cleanup)}
+    }
+
     fn shutdown(&mut self,force:bool){
         if self.closed{return;}
         self.closed=true;
@@ -197,6 +227,19 @@ impl Peer{
         let deadline=now+self.limits.cleanup;
         let grace=if force{now}else{now+self.limits.cleanup/2};
         let mut killed=false;
+        // Reserve the leader PID until the final group signal. Do not reap first:
+        // a surviving descendant could still own our pipes. No sandbox claim.
+        #[cfg(all(target_os="linux",feature="incoming-mcp"))]
+        if self.group {
+            use nix::{errno::Errno,sys::signal::{killpg,Signal},unistd::Pid};
+            let pid=i32::try_from(self.child.id()).ok().filter(|p|*p>1);
+            let signal=|sig|pid.is_some_and(|p|matches!(killpg(Pid::from_raw(p),sig),Ok(())|Err(Errno::ESRCH)));
+            let term=signal(Signal::SIGTERM);
+            thread::sleep(Duration::from_millis(100));
+            let kill=signal(Signal::SIGKILL);
+            if !term||!kill {latch(&self.failure,Failure::Cleanup);QUARANTINED.store(true,Ordering::Release);let _=self.child.kill();}
+            killed=true;
+        }
         loop {
             match self.child.try_wait(){
                 Ok(Some(status))=>{
@@ -248,7 +291,8 @@ fn recv_until<T>(rx:&Receiver<T>,failure:&Latch,deadline:Instant,timeout:Failure
     }
 }
 
-pub(super) fn qualify(){
+#[cfg(test)]
+pub(crate) fn qualify(){
     let python=std::env::var("FORGE_TEST_PYTHON").expect("stub action supplies Python");
     let script=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/staged_peer.py");
     let open=|scenario:&str,limits:Limits|{
@@ -335,10 +379,13 @@ mod tests{
     }
 }
 
-mod strict_rpc;
+pub(crate) mod strict_rpc;
 
-pub(super) fn qualify_rpc(){strict_rpc::qualify();}
+#[cfg(test)]
+pub(crate) fn qualify_rpc(){strict_rpc::qualify();}
 
+#[cfg(test)]
 mod assistant_peer;
 
-pub(super) fn qualify_assistant(){assistant_peer::qualify();}
+#[cfg(test)]
+pub(crate) fn qualify_assistant(){assistant_peer::qualify();}
