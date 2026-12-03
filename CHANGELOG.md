@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Edit numeric user parameters in Remote and Apply to a newly validated CAD tab; retain the Python source and original CAD design (#26).
 - Report the actual connected SolidCraft desktop version and commit in About and connection status, independently of the immutable target version (#23).
 - Help > About, copyable immutable development build identity, --version-json and portable manifest provenance (#19).
 - Independent source tabs, multi-select Open, New/Save/Save As and keyboard shortcuts; version/revision in the title bar and version in manifest (#5).
@@ -16,7 +17,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
-- Upgrade shared Runtime to qualified Forge DEV Step0052; add native Hole, deferred face and consumer plate regression tests (#25).
+- Candidate Step0056 integration: updated Hole API, named-edge Bracket and Plate examples with staged native parameter acceptance (#25; pending qualified runtime pin).
 - Upgrade embedded Forge DEV from Step0040 to Step0050; include straight and curved slot examples and native acceptance (#19).
 - Align light and dark Remote colors with the SolidCraft 0.53 palette, including editor, menus, controls, diagnostics and readable Run/status colors (#14).
 - Remove duplicate application heading, add functional menus, consistent light/dark styling and primary Run action, connection/version status strip and bounded expandable diagnostics dock (#6).

@@ -11,6 +11,7 @@ import threading
 import time
 
 from . import identity, preview, runtime_dependency
+from .console import echo
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -144,6 +145,7 @@ class Build:
     def _command(self, label, *args, env=None):
         command = [str(arg) for arg in args]
         env = dict(os.environ if env is None else env)
+        env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONPATH"] = str(ROOT / "modules/ci/src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         print("+", command, flush=True)
         log_path = self.logs / f"{label}.log"
@@ -154,7 +156,7 @@ class Build:
                 for line in process.stdout:
                     log.write(line)
                     log.flush()
-                    print(line, end="", flush=True)
+                    echo(line)
             reader = threading.Thread(target=drain, daemon=True)
             reader.start()
             try:

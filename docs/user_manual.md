@@ -82,3 +82,7 @@ Open Help → About voor de exacte ontwikkelversie, bouwdatum, Forge DEV-stap, F
 De lichte en donkere kleurstelling sluiten aan op de standaardthema's van SolidCraft 0.53. De eigen applicatietitel en native Windows-titelbalk blijven behouden. Wissel met Light/Dark in de menubalk.
 
 De About-dialoog toont naast de doelversie ook de laatst geverifieerde versie en commit van de verbonden SolidCraft-applicatie. Bij een verbroken verbinding of een host die geen versie rapporteert staat er Not connected or version unavailable. Copy build information blijft de onveranderlijke identiteit van de eigen Remote-build kopiëren.
+
+## Parameters bewerken
+
+Open Parameters na een geslaagde Run. Bewerk onafhankelijke numerieke invoerparameters in New value (in de bestaande eenheid). Afgeleide waarden en tekst blijven alleen-lezen. Apply to new CAD tab valideert de wijzigingen in een aparte SolidCraft-sessie en opent alleen de geldige kopie. Revert pending wist de nog niet toegepaste invoer. De oorspronkelijke CAD-tab en Python-code blijven intact. Een volgende Run gebruikt de Python-waarden. Zolang er wijzigingen in voorbereiding zijn, moet je Apply of Revert kiezen voordat je de bron of verbinding wijzigt. Bij een extern gewijzigde CAD-tab, onbekende revisie, ongeldige geometrie of mislukte verbinding wordt de bewerking geweigerd. Niet-toegepaste CAD-invoer wordt nooit automatisch opgeslagen. Windows-gebruikersacceptatie nog vereist.

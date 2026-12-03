@@ -3,6 +3,7 @@
 mod capture;
 mod build_identity;
 mod theme;
+mod parameter_ui;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REVISION: &str = match option_env!("FORGE_REMOTE_BUILD_REVISION") { Some(value) => value, None => "local build" };
@@ -11,6 +12,7 @@ mod control;
 use forge_cad_remote::{commands::Command, workspace::Workspace, document_io, execution::{Execution, Mode, NativeBackend, Reply, Work}, native};
 use serde_json::{Value, json};
 use forge_cad_remote::communication;
+use forge_cad_remote::parameters::Draft;
 
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -23,6 +25,7 @@ struct Editor {
     pending: Option<Receiver<(Reply, Vec<String>)>>,
     trace: String,
     parameters: Option<Value>,
+    parameter_draft: Option<Draft>,
     output_tab: OutputTab,
     dock_expanded: bool,
     dock_height: f32,
@@ -53,6 +56,7 @@ impl Default for Editor {
             pending: None,
             trace: String::new(),
             parameters: None,
+            parameter_draft: None,
             output_tab: OutputTab::Output,
             dock_expanded: true,
             dock_height: 210.0,
@@ -74,12 +78,21 @@ impl Default for Editor {
 }
 
 impl Editor {
+    fn draft_dirty(&self) -> bool {
+        self.parameter_draft.as_ref().is_some_and(Draft::dirty)
+    }
+
+    fn clear_parameters(&mut self) {
+        self.parameters = None;
+        self.parameter_draft = None;
+    }
+
     fn enabled(&self, command: Command) -> bool {
         let idle = !self.execution.busy() && !self.close_prompt && !self.close_approved;
         match command {
-            Command::Open | Command::New | Command::SelectTab | Command::CloseTab => idle,
-            Command::Save | Command::SaveAs | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle,
-            Command::Build => idle && self.execution.connected() && self.document.can_build(),
+            Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle && !self.draft_dirty(),
+            Command::Save | Command::SaveAs => idle,
+            Command::Build => idle && !self.draft_dirty() && self.execution.connected() && self.document.can_build(),
             Command::Screenshot => !self.capture.busy(),
             _ => true,
         }
@@ -110,7 +123,7 @@ impl Editor {
                     Command::CloseTab => self.document.close(params["id"].as_u64().ok_or("Missing tab ID")?)?,
                     _ => unreachable!(),
                 }
-                self.parameters = None;
+                self.clear_parameters();
                 Ok(self.document.tab_list())
             }
             Command::Save => {
@@ -123,7 +136,7 @@ impl Editor {
                 let source = params["source"].as_str().ok_or("Missing source")?;
                 let revision = params["expected_revision"].as_u64().ok_or("Missing source revision")?;
                 self.document.set_source(source, revision, params["replace_dirty"] == true)?;
-                self.parameters = None;
+                self.clear_parameters();
                 Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
             }
             Command::Open | Command::SaveAs => {
@@ -139,7 +152,7 @@ impl Editor {
                     self.output = "Saved local source.".into();
                 } else {
                     self.document.open(path)?;
-                    self.parameters = None;
+                    self.clear_parameters();
                     self.output = "Opened local source. No build executed.".into();
                 }
                 Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
@@ -148,7 +161,7 @@ impl Editor {
                 let work = self.execution.begin_connect()?;
                 self.output = "Connecting…".into();
                 self.trace.clear();
-                self.parameters = None;
+                self.clear_parameters();
                 self.output_tab = OutputTab::Output;
                 self.start(work, ctx);
                 Ok(json!({"state":"connecting"}))
@@ -158,7 +171,7 @@ impl Editor {
                 let work = self.execution.begin_build(self.document.source())?;
                 self.output = "Running…".into();
                 self.trace.clear();
-                self.parameters = None;
+                self.clear_parameters();
                 self.output_tab = OutputTab::Output;
                 self.start(work, ctx);
                 Ok(self.execution.build_status())
@@ -167,7 +180,7 @@ impl Editor {
             Command::Mode => {
                 let mode = if params["mode"] == "native" { Mode::Native } else { Mode::Plugin };
                 self.execution.set_mode(mode)?;
-                self.parameters = None;
+                self.clear_parameters();
                 self.output = if mode == Mode::Native { "Native mode selected; reconnect to SolidCraft." } else { "Plugin mode selected; requires matching experimental plugin API." }.into();
                 Ok(json!({"mode":mode.name()}))
             }
@@ -175,11 +188,12 @@ impl Editor {
                 let cli = params["cli"].as_str().ok_or("Missing CLI")?.to_owned();
                 let port = params["port"].as_u64().ok_or("Missing port")? as u16;
                 self.execution.configure(cli, port)?;
-                self.parameters = None;
+                self.clear_parameters();
                 Ok(json!({"port":port}))
             }
             Command::UiState => Ok(json!({"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"parameters":self.parameters,
+                "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),
                 "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
             Command::Screenshot => self.capture.start(ctx),
@@ -243,6 +257,7 @@ impl Editor {
         if !self.close_prompt { return; }
         let busy = self.execution.busy();
         let dirty = self.document.any_dirty();
+        let parameter_dirty = self.draft_dirty();
         let response = egui::Modal::new(egui::Id::unique("close-application")).show(ctx, |ui| {
             ui.heading("Close Forge CAD Remote?");
             if busy {
@@ -252,6 +267,7 @@ impl Editor {
             } else {
                 ui.label("The operation has finished. Close the application?");
             }
+            if parameter_dirty { ui.label("Pending CAD edits have not been applied and will be discarded if you close."); }
             if let Some(error) = &self.close_error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
@@ -268,7 +284,7 @@ impl Editor {
                             "rect":{"x":save.rect.min.x,"y":save.rect.min.y,"width":save.rect.width(),"height":save.rect.height()}}));
                         if save.clicked() { action = 2; }
                     }
-                    let discard = ui.button(if dirty {"Discard and close"} else {"Close"});
+                    let discard = ui.button(if dirty || parameter_dirty {"Discard and close"} else {"Close"});
                     self.ui_controls.push(json!({"command":"ui.close_discard","enabled":true,
                         "rect":{"x":discard.rect.min.x,"y":discard.rect.min.y,"width":discard.rect.width(),"height":discard.rect.height()}}));
                     if discard.clicked() { action = 3; }
@@ -310,6 +326,47 @@ impl Editor {
         }
     }
 
+    fn show_parameters(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let binding = self.execution.parameter_binding(self.document.active_id(), self.document.revision());
+        let enabled = !self.close_prompt && !self.close_approved && !self.execution.busy();
+        if let Some(draft) = self.parameter_draft.as_mut() {
+            let action = parameter_ui::show(ui, draft, binding.as_ref(), enabled, &mut self.ui_controls);
+            if action == parameter_ui::Action::Apply {
+                let work = self.execution.begin_parameter_edit(draft, self.document.active_id(), self.document.revision());
+                match work {
+                    Ok(work) => {
+                        self.clear_parameters();
+                        self.trace.clear();
+                        self.output = "Applying parameters to a new CAD tab…".into();
+                        self.start(work, ctx);
+                    }
+                    Err(error) => self.output = error,
+                }
+            }
+        } else {
+            if self.execution.busy() { ui.label("CAD operation in progress…"); }
+            else {
+                if let Some(rows) = self.parameters.as_ref().and_then(Value::as_array) {
+                            if rows.is_empty() { ui.label("No user parameters in the last generated design."); }
+                            else {
+                                egui::Grid::new("parameter_snapshot").striped(true).show(ui, |ui| {
+                                    for heading in ["Name", "Expression", "Value", "Unit"] { ui.strong(heading); }
+                                    ui.end_row();
+                                    for row in rows {
+                                        ui.label(row["name"].as_str().unwrap_or(""));
+                                        ui.label(row["expression"].as_str().unwrap_or(""));
+                                        ui.label(row["text"].as_str().map(str::to_owned).unwrap_or_else(||
+                                            row["display_value"].as_f64().map(|v| v.to_string()).unwrap_or_else(|| "—".into())));
+                                        ui.label(row["unit"].as_str().unwrap_or(""));
+                                        ui.end_row();
+                                    }
+                                });
+                            }
+                        } else { ui.label("Run the current source to read the generated design's user parameters."); }
+            }
+        }
+    }
+
     fn start(&mut self, work: Work, ctx: &egui::Context) {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
@@ -328,10 +385,15 @@ impl Editor {
                 Ok((reply, trace)) => {
                     self.pending = None;
                     self.trace = trace.join("\n");
-                    if let Reply::Built(Ok(result)) = &reply {
-                        self.parameters = result["parameters"].as_array().map(|_| result["parameters"].clone());
+                    let built = matches!(&reply, Reply::Built(_));
+                    if let Reply::Built(Ok(output)) = &reply {
+                        self.parameters = output.result["parameters"].as_array().map(|_| output.result["parameters"].clone());
                     }
                     self.output = self.execution.complete(reply).unwrap_or_else(|error| error);
+                    if built {
+                        self.parameter_draft = self.execution.parameter_binding(self.document.active_id(), self.document.revision())
+                            .and_then(|binding| self.parameters.as_ref().and_then(|rows| Draft::from_snapshot(binding, rows).ok()));
+                    }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
@@ -348,7 +410,7 @@ impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
         if ctx.input(|i| i.viewport().close_requested()) {
-            if self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.execution.busy()) {
+            if self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy()) {
                 return;
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -585,25 +647,7 @@ impl eframe::App for Editor {
                         ui.label("Last operation: MCP methods, status and elapsed time (no payloads or credentials).");
                         ui.add(egui::Label::new(&self.trace).selectable(true));
                     }
-                    OutputTab::Parameters => {
-                        if let Some(rows) = self.parameters.as_ref().and_then(Value::as_array) {
-                            if rows.is_empty() { ui.label("No user parameters in the last generated design."); }
-                            else {
-                                egui::Grid::new("parameter_snapshot").striped(true).show(ui, |ui| {
-                                    for heading in ["Name", "Expression", "Value", "Unit"] { ui.strong(heading); }
-                                    ui.end_row();
-                                    for row in rows {
-                                        ui.label(row["name"].as_str().unwrap_or(""));
-                                        ui.label(row["expression"].as_str().unwrap_or(""));
-                                        ui.label(row["text"].as_str().map(str::to_owned).unwrap_or_else(||
-                                            row["display_value"].as_f64().map(|v| v.to_string()).unwrap_or_else(|| "—".into())));
-                                        ui.label(row["unit"].as_str().unwrap_or(""));
-                                        ui.end_row();
-                                    }
-                                });
-                            }
-                        } else { ui.label("Run the current source to read the generated design's user parameters."); }
-                    }
+                    OutputTab::Parameters => self.show_parameters(ui, &ctx),
                 }
             });
             ui.take_available_space();

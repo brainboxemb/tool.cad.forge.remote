@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import struct
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -19,6 +20,18 @@ def worker(remote, cli, source, workspace):
         return json.loads(run.stdout)
     except ValueError as exc:
         raise AssertionError(f"Worker did not return JSON: {run.stdout!r}; {run.stderr!r}") from exc
+
+
+def parameter_stage(remote, cli, source, table, workspace, changes):
+    workspace.mkdir()
+    shutil.copyfile(source, workspace / "source.sc")
+    request = {"operation":"parameter_edit", "cli":str(cli), "workspace":str(workspace),
+               "binding":{"source_tab":1,"source_revision":3,"document_id":"generated",
+                          "document_revision":"8"},
+               "parameters":table["parameters"], "changes":changes}
+    run = subprocess.run([str(remote), "--native-worker"], input=json.dumps(request),
+                         capture_output=True, encoding="utf-8", timeout=140, check=True)
+    return json.loads(run.stdout)
 
 
 def native_commands(cli, design, commands):
@@ -66,6 +79,63 @@ def check_measure(native, expected):
     check_volumes([body["volume_mm3"] for body in native["bodies"]], expected)
 
 
+def bracket_volume(length, height, width, thickness, diameter):
+    section = thickness * (length + height - thickness) - 4 * (1 - math.pi / 4)
+    return section * width - 2 * math.pi * (diameter / 2)**2 * thickness
+
+
+def check_consumer_geometry(cli, design, name, values):
+    measured, faces, table = native_commands(cli, design, [
+        ("inspect.measure", {}), ("model.faces", {}), ("parameters.list", {"filter":"user"}),
+    ])
+    if name == "consumer_plate":
+        thickness, sx, sy = (values[k] for k in ("thickness_mm", "hole_spacing_x_mm", "hole_spacing_y_mm"))
+        area = 100 * 60 - (4 - math.pi) * 2**2 - 4 * math.pi * 4**2
+        expected, lower, upper = area * thickness, (-50, -30, 0), (50, 30, thickness)
+        centers = {(x, y) for x in (-sx/2, sx/2) for y in (-sy/2, sy/2)}
+        radius = 4
+    else:
+        length, height, width, thickness, diameter = (values[k] for k in
+            ("length_mm", "height_mm", "width_mm", "thickness_mm", "hole_diameter_mm"))
+        expected = bracket_volume(length, height, width, thickness, diameter)
+        lower, upper = (0, -width, -height), (length, 0, 0)
+        centers, radius = {(25, -15), (25, -45)}, diameter/2
+    check_measure(measured, [expected])
+    bbox = measured["bodies"][0]["bbox"]
+    for actual, expected_corner in ((bbox["min"], lower), (bbox["max"], upper)):
+        assert len(actual) == 3 and all(math.isclose(a, b, abs_tol=1e-6)
+                                       for a, b in zip(actual, expected_corner)), bbox
+    observed = {tuple(round(v, 6) for v in face["cylinder"]["origin"][:2])
+                for face in faces["faces"] if face.get("cylinder") and
+                math.isclose(face["cylinder"]["radius"], radius, abs_tol=1e-6)}
+    assert observed == centers, (observed, centers)
+    assert {row["name"]:row["display_value"] for row in table["parameters"]} == values, table
+    assert all(row["unit"] == "mm" for row in table["parameters"]), table
+    return {"measure":measured, "parameters":table, "hole_centers":sorted(observed)}
+
+
+def check_consumer_edits(remote, cli, root, design, name):
+    if name == "consumer_plate":
+        values = {"length_mm":100, "width_mm":60, "thickness_mm":10, "fillet_mm":2,
+                  "hole_diameter_mm":8, "hole_spacing_x_mm":70, "hole_spacing_y_mm":30}
+        changes = {"thickness_mm":12, "hole_spacing_x_mm":60, "hole_spacing_y_mm":40}
+    else:
+        values = {"length_mm":40, "height_mm":30, "width_mm":60, "thickness_mm":6,
+                  "fillet_mm":2, "hole_diameter_mm":8}
+        changes = {"length_mm":45, "width_mm":70, "thickness_mm":8, "hole_diameter_mm":10}
+    original = design.read_bytes()
+    before = check_consumer_geometry(cli, design, name, values)
+    dest = root / (name + "-parameter-edit")
+    reply = parameter_stage(remote, cli, design, before["parameters"], dest, changes)
+    assert reply["ok"] is True, reply
+    assert reply["result"]["change"]["errors"] == [], reply
+    after = check_consumer_geometry(cli, dest / "edited.sc", name, dict(values, **changes))
+    check_measure(reply["result"]["measure"], [after["measure"]["bodies"][0]["volume_mm3"]])
+    assert design.read_bytes() == original
+    check_consumer_geometry(cli, design, name, values)
+    return {"before":before, "after":after, "source_preserved":True, "changes":changes}
+
+
 def main():
     remote = Path(sys.argv[1]).resolve()
     cli = executable(Path(sys.argv[2]), "solidcraft-cli")
@@ -87,6 +157,8 @@ def main():
         "consumer_plate": ((fixtures / "consumer_plate.py").read_text(encoding="utf-8"), [plate_area * 10]),
         "hole_face": ((fixtures / "hole_face.py").read_text(encoding="utf-8"), [24000 - math.pi * 3**2 * 10]),
         "face_through": ((fixtures / "face_through.py").read_text(encoding="utf-8"), [24000 - math.pi * 4**2 * 10]),
+        "consumer_bracket": ((fixtures / "consumer_bracket.py").read_text(encoding="utf-8"),
+                             [bracket_volume(40, 30, 60, 6, 8)]),
     }
     negative = {
         "invalid_dimension": ("from forge import Box\nmodel = Box(0,10,5)\n", "INVALID_DIMENSION"),
@@ -134,13 +206,6 @@ def main():
                         commands += [("parameters.list", {"filter":"user"}),
                                      ("parameters.change", {"name":"width_mm","expression":80}),
                                      ("inspect.measure", {})]
-                    if name == "consumer_plate":
-                        commands += [("parameters.list", {"filter":"user"}),
-                                     ("model.faces", {}),
-                                     ("parameters.change", {"changes":{"thickness_mm":12,
-                                         "hole_spacing_x_mm":60,"hole_spacing_y_mm":40}}),
-                                     ("inspect.measure", {}), ("model.faces", {}),
-                                     ("parameters.list", {"filter":"user"})]
                     results = native_commands(cli, design, commands)
                     entry["independent_measure"] = results[0]
                     check_measure(results[0], volumes)
@@ -152,24 +217,25 @@ def main():
                         entry["after_change_measure"] = results[3]
                         assert not results[2]["errors"] and results[2]["recomputed"] >= 1, results[2]
                         check_measure(results[3], [74 * 77 * 10])
-                    if name == "consumer_plate":
-                        entry["parameter_snapshot"] = results[1]
-                        entry["parameter_change"] = results[3]
-                        assert not results[3]["errors"], results[3]
-                        check_measure(results[4], [plate_area * 12])
-                        def centers(faces):
-                            return {tuple(round(v,6) for v in f["cylinder"]["origin"][:2])
-                                    for f in faces["faces"] if f.get("cylinder") and
-                                    math.isclose(f["cylinder"]["radius"],4,abs_tol=1e-6)}
-                        assert centers(results[2]) == {(x,y) for x in (-35,35) for y in (-15,15)}
-                        assert centers(results[5]) == {(x,y) for x in (-30,30) for y in (-20,20)}
-                        table = {row["name"]:row["display_value"] for row in results[6]["parameters"]}
-                        assert table == {"length_mm":100,"width_mm":60,"thickness_mm":12,
-                                         "fillet_mm":2,"hole_diameter_mm":8,
-                                         "hole_spacing_x_mm":60,"hole_spacing_y_mm":40}, table
-                        entry["after_change_measure"] = results[4]
-                        entry["edited_parameter_snapshot"] = results[6]
-                        entry["edited_hole_centers"] = sorted(centers(results[5]))
+                        original = design.read_bytes()
+                        valid = root / "parameter-stage-valid"
+                        changed = parameter_stage(remote, cli, design, results[1], valid, {"width_mm":80})
+                        assert changed["ok"] is True, changed
+                        check_measure(changed["result"]["measure"], [74 * 77 * 10])
+                        check_measure(native_commands(cli, valid / "edited.sc",
+                                     [("inspect.measure", {})])[0], [74 * 77 * 10])
+                        assert design.read_bytes() == original
+                        for case, values in [("derived", {"inner_mm":80}), ("invalid", {"height_mm":0})]:
+                            dest = root / ("parameter-stage-" + case)
+                            refused = parameter_stage(remote, cli, design, results[1], dest, values)
+                            assert refused["ok"] is False, refused
+                            assert not (dest / "edited.sc").exists()
+                            assert design.read_bytes() == original
+                        entry["staged_parameter_edit"] = changed["result"]
+                        entry["staged_parameter_refusals"] = ["derived", "invalid"]
+
+                    if name in ("consumer_plate", "consumer_bracket"):
+                        entry["staged_consumer_edit"] = check_consumer_edits(remote, cli, root, design, name)
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)
