@@ -69,7 +69,7 @@ def main():
                     return value
                 time.sleep(.1)
             raise TimeoutError("Expected UI/endpoint state not reached")
-        def focus():
+        def focus(native=False):
             # X11 QueryTree can race a disappearing clipboard window. Retry only
             # discovery/focus, never an actual click or its expected state.
             deadline=time.monotonic()+5
@@ -77,7 +77,7 @@ def main():
             while time.monotonic()<deadline and process.poll() is None:
                 try:
                     windows=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(process.pid),
-                        "--name","^Forge CAD Remote "],text=True,timeout=2,stderr=subprocess.PIPE).splitlines()
+                        "--name","^ForgeScript Assistant$" if native else "^Forge CAD Remote "],text=True,timeout=2,stderr=subprocess.PIPE).splitlines()
                     if windows:
                         window=windows[0]
                         subprocess.run(["xdotool","windowraise",window,"windowfocus",window],
@@ -88,7 +88,10 @@ def main():
                 time.sleep(.1)
             raise RuntimeError("Could not focus Forge CAD Remote window") from last
         def click(name):
-            click_stable_control(rpc, focus(), name)
+            # Controls in a native viewport use that window's local coordinates.
+            target=wait(lambda:next((c for c in rpc("ui.state")["controls"]
+                if c["command"]==name and c["enabled"]),None),bool)
+            click_stable_control(rpc, focus(target.get("viewport")=="assistant-native"), name)
         def status():
             return rpc("ui.state")["incoming_mcp"]
         def dialog():
@@ -202,11 +205,11 @@ def main():
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
         initial_assistant=status()["assistant"]
-        assert {k:v for k,v in initial_assistant.items() if k!="chat"} == {"open":False,"docked":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
+        assert {k:v for k,v in initial_assistant.items() if k!="chat"} == {"open":False,"docked":True,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
         assert initial_assistant["chat"]["phase"]=="Disconnected" and not initial_assistant["chat"]["active"]
         click("ui.tools_menu")
         click("ui.assistant_dialog")
-        wait(status,lambda v:v["assistant"]["open"])
+        wait(status,lambda v:v["assistant"]["open"] and v["assistant"]["docked"])
         assert not status()["assistant"]["scanned"]
         click("ui.assistant_refresh")
         discovered=wait(status,lambda v:v["assistant"]["scanned"])["assistant"]
@@ -296,24 +299,24 @@ def main():
         before_move=rpc("editor.get_source")
         before_tabs=rpc("editor.tabs")
         before_chat=status()["assistant"]["chat"]
-        click("ui.assistant_dock_toggle")
-        docked=wait(status,lambda v:v["assistant"]["docked"])
-        assert docked["assistant"]["chat"]["phase"]=="Ready"
-        assert docked["assistant"]["chat"]["turn_count"]==before_chat["turn_count"]
-        assert rpc("editor.get_source")==before_move and rpc("editor.tabs")==before_tabs
+        def separate_columns():
+            rows={c["command"]:c["rect"] for c in rpc("ui.state")["controls"]}
+            source=rows.get("ui.editor_validation_status")
+            grip=rows.get("ui.dock_grip")
+            assistant=rows.get("ui.assistant_conversation")
+            return bool(source and grip and assistant and
+                source["x"]+source["width"]<=assistant["x"]+3 and
+                grip["x"]+grip["width"]<=assistant["x"]+3)
+        wait(separate_columns,bool)
         screenshot("assistant-docked")
-        click("ui.editor_dock_toggle")
-        wait(lambda:rpc("ui.state"),lambda v:not v["editor_docked"])
-        assert rpc("editor.get_source")==before_move and rpc("editor.tabs")==before_tabs
-        screenshot("editor-floating")
-        click("ui.editor_dock_toggle")
-        wait(lambda:rpc("ui.state"),lambda v:v["editor_docked"])
-        assert rpc("editor.get_source")==before_move and rpc("editor.tabs")==before_tabs
+        document_window=focus()
         click("ui.assistant_dock_toggle")
-        floating=wait(status,lambda v:not v["assistant"]["docked"])
-        assert floating["assistant"]["chat"]["phase"]=="Ready"
-        assert floating["assistant"]["chat"]["turn_count"]==before_chat["turn_count"]
-        case("assistant-editor-dock-undock-preserve-state")
+        native=wait(status,lambda v:not v["assistant"]["docked"])
+        assert native["assistant"]["chat"]["phase"]=="Ready"
+        assert native["assistant"]["chat"]["turn_count"]==before_chat["turn_count"]
+        assert rpc("editor.get_source")==before_move and rpc("editor.tabs")==before_tabs
+        assert focus(native=True)!=document_window
+        case("assistant-document-separate-columns")
         type_control("ui.assistant_prompt","second turn")
         click("ui.assistant_send")
         wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>=2)
@@ -325,6 +328,15 @@ def main():
             print("Assistant cancellation state:",status()["assistant"]["chat"],flush=True)
             raise
         assert done["assistant"]["chat"]["event_count"]==3 and not done["enabled"]
+        click("ui.assistant_dock_toggle")
+        docked=wait(status,lambda v:v["assistant"]["docked"])
+        assert docked["assistant"]["chat"]["phase"]=="Ready"
+        assert docked["assistant"]["chat"]["turn_count"]==2
+        assert rpc("editor.get_source")==before_move and rpc("editor.tabs")==before_tabs
+        wait(separate_columns,bool)
+        screenshot("assistant-redocked")
+        case("assistant-editor-dock-undock-preserve-state")
+        case("assistant-native-connected-turn-cancel-redock")
         wait(lambda:adapter.with_suffix(".complete").exists(),bool)
         # No model names, messages, paths or inherited credentials in control state.
         control_state=json.dumps(rpc("ui.state"))
