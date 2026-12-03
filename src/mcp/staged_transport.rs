@@ -121,7 +121,7 @@ impl Peer{
     }
 
     fn exchange(&mut self,request:&[u8])->Result<Vec<u8>,Failure>{
-        if let Some(reason)=current(&self.failure){return Err(reason);}
+        if let Some(reason)=current(&self.failure){self.shutdown(true);return Err(reason);}
         if self.closed{return Err(Failure::Cleanup);}
         let result=self.exchange_inner(request);
         if let Err(reason)=result{
@@ -258,6 +258,14 @@ pub(super) fn qualify(){
         assert!(peer.reaped&&peer.joined,"{name} cleanup");
         println!("Bounded staging peer verified: {name}");
     }
+    // A reader may fail before the owner admits the first exchange.
+    let mut early=open("early-oversize",Limits{reply:32,..Limits::default()});
+    let until=Instant::now()+Duration::from_secs(2);
+    while current(&early.failure).is_none()&&Instant::now()<until{thread::sleep(Duration::from_millis(5));}
+    assert_eq!(current(&early.failure),Some(Failure::FrameQuota));
+    assert_eq!(early.exchange(b"never-sent"),Err(Failure::FrameQuota));
+    assert!(early.reaped&&early.joined);
+    println!("Bounded staging peer verified: early-reader-failure");
     let mut duplicate=open("duplicate",Limits::default());
     assert_eq!(duplicate.exchange(b"ping").unwrap(),b"reply");
     assert_eq!(duplicate.finish(),Err(Failure::UnexpectedFrame));

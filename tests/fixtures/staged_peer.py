@@ -3,6 +3,12 @@ import sys
 import time
 
 scenario = sys.argv[1]
+if scenario == "early-oversize":
+    sys.stdout.buffer.write(b"x" * 33)
+    sys.stdout.buffer.flush()
+    time.sleep(20)
+    sys.exit(0)
+
 if scenario == "blocked-stdin":
     time.sleep(20)
     sys.exit(0)

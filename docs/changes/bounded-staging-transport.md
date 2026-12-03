@@ -21,3 +21,5 @@ After transport qualification, real stage must be a fresh isolated session. Save
 ## Acceptance
 
 Fast core framing tests and explicit Linux stdio fixture tests: successful two-request exchange and clean shutdown; blocked stdin with a test-only request larger than pipe capacity (prove write timeout, not only read timeout); delayed reply; oversized and unterminated stdout; invalid UTF-8; cumulative quota; duplicate/unexpected frame; stderr pressure; child exit. Every negative test must verify no subsequent exchange is admitted and direct child reaped, threads finished. Fresh independent child recovers. Normal native transport, dependencies, qualified runtime pin and preview remain untouched. Windows process behavior and actual CAD are separate milestones.
+
+Initial fast gate 47086890652 passed 23 controller, 48 core and three explicit stdio tests. Review found that an asynchronous reader failure before the first exchange returned the latch without immediate cleanup. Correct it and add a deterministic pre-exchange oversized-frame test; rerun. No product integration.
