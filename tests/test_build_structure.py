@@ -18,6 +18,22 @@ class StructureTests(unittest.TestCase):
         self.assertIn("smithay-clipboard", packages["egui-winit"]["dependencies"])
         self.assertEqual(packages["smithay-clipboard"]["version"], "0.7.2")
 
+    def test_linux_build_uses_portal_not_gtk_development_headers(self):
+        manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
+        rfd = manifest["dependencies"]["rfd"]
+        self.assertTrue(rfd.get("default-features", True))
+        self.assertNotIn("gtk3", rfd.get("features", []))
+        lock = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))
+        packages = {p["name"]: p for p in lock["package"]}
+        self.assertFalse({"gtk-sys", "glib-sys", "gobject-sys", "libdbus-sys"} & packages.keys())
+        self.assertIn("wayland-client", packages["rfd"]["dependencies"])
+        config = read_config(Path("build.yml"))
+        groups = config["runner"]["linux_packages"]
+        compile_packages = {p for group in groups if "mcp-ui-build" in group["actions"] for p in group["packages"]}
+        gui_packages = {p for group in groups if "mcp-ui-test" in group["actions"] for p in group["packages"]}
+        self.assertFalse({"libgtk-3-dev", "libdbus-1-dev"} & compile_packages)
+        self.assertTrue({"libgtk-3-0t64", "libdbus-1-3", "mesa-vulkan-drivers"} <= gui_packages)
+
     def test_build_only_selects_profile(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
