@@ -31,6 +31,8 @@ pub enum Command {
 pub struct Turn {
     pub user:String,
     pub events:Vec<Event>,
+    pub started:Instant,
+    pub finished:Option<Instant>,
 }
 #[derive(Clone,Default)]
 pub struct Snapshot {
@@ -132,7 +134,10 @@ fn sync(state:&mut Snapshot,session:&Session){
     state.config=session.config().to_vec();
     state.config_status=session.config_status();
     state.attachments=session.attachments().to_vec();
-    if let Some(last)=state.turns.last_mut(){last.events=session.events().to_vec();}
+    if let Some(last)=state.turns.last_mut(){
+        last.events=session.events().to_vec();
+        if last.finished.is_none()&&last.events.contains(&Event::Ended){last.finished=Some(Instant::now());}
+    }
 }
 fn working_directory(override_path:&std::path::Path)->Result<PathBuf,String>{
     // ACP requires a real cwd even when the user has no filesystem project.
@@ -194,7 +199,7 @@ fn conversation(peer:&mut Peer,cwd:&str,grant:Option<&McpGrant>,rx:mpsc::Receive
                             Ok(message)=>{
                                 send(peer,message)?;
                                 if state.turns.len()>=MAX_TURNS{state.turns.remove(0);}
-                                state.turns.push(Turn{user:text,events:Vec::new()});
+                                state.turns.push(Turn{user:text,events:Vec::new(),started:Instant::now(),finished:None});
                                 deadline=Some(Instant::now()+TURN);
                             }
                             Err(_)=>{accepted=false;}
