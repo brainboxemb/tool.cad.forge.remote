@@ -530,6 +530,43 @@ def main():
                              "second_measure": second_measure, "connection_failure": connect_error,
                              "authentication": "host-generated token file", "observed_host_build": observed,
                              "build_screenshot": screenshot("native-build.png")})
+            # Actual Forge/CAD use of the source-visible region checkbox.
+            region_model="from forge import Box\nmodel = Box(20,10,5)\n# region Extra cut\nmodel = model - Box(4,4,7)\n# endregion\n"
+            disabled_model=region_model.replace("# region Extra cut","# region [disabled] Extra cut").replace("model = model - Box(4,4,7)","#| model = model - Box(4,4,7)")
+            rpc("editor.set_source",{"source":region_model,"expected_revision":rpc("editor.get_source")["revision"],"replace_dirty":True})
+            rpc("connection.connect")
+            wait_for(lambda:rpc("connection.status"),lambda v:v["state"]=="connected",30)
+            before_region=cad("document.revision")
+            before_job=rpc("build.status")["job_id"]
+            wait_for(lambda:rpc("ui.state"),lambda v:any(c["command"]=="ui.region.2" and c.get("checked") is True for c in v["controls"]),10)
+            click_control("ui.region.2")
+            wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==disabled_model,10)
+            assert cad("document.revision")==before_region
+            assert rpc("build.status")["job_id"]==before_job
+            click_control("build.start")
+            off=wait_for(lambda:rpc("build.status"),lambda v:v["job_id"]==before_job+1 and v["state"]!="running",220)
+            assert off["state"]=="success",off
+            off_design=cad("document.revision")
+            off_measure=cad("engine.execute",{"command":"inspect.measure","params":{}})
+            assert off_measure["body_count"]==1 and abs(off_measure["bodies"][0]["volume_mm3"]-1000)<.001,off_measure
+            wait_for(lambda:rpc("ui.state"),lambda v:any(c["command"]=="ui.region.2" and c.get("checked") is False for c in v["controls"]),10)
+            click_control("ui.region.2")
+            wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==region_model,10)
+            assert cad("document.revision")==off_design
+            assert rpc("build.status")["job_id"]==before_job+1
+            click_control("build.start")
+            on=wait_for(lambda:rpc("build.status"),lambda v:v["job_id"]==before_job+2 and v["state"]!="running",220)
+            assert on["state"]=="success",on
+            on_design=cad("document.revision")
+            assert on_design["document_id"]!=off_design["document_id"]
+            on_measure=cad("engine.execute",{"command":"inspect.measure","params":{}})
+            assert on_measure["body_count"]==1 and abs(on_measure["bodies"][0]["volume_mm3"]-920)<.001,on_measure
+            for doc,volume in [(off_design,1000),(initial,504)]:
+                cad("engine.execute",{"command":"document.activate","params":{"document_id":doc["document_id"]}})
+                measured_again=cad("engine.execute",{"command":"inspect.measure","params":{}})
+                assert measured_again["body_count"]==1 and abs(measured_again["bodies"][0]["volume_mm3"]-volume)<.001
+            cad("engine.execute",{"command":"document.activate","params":{"document_id":on_design["document_id"]}})
+            evidence["native_region"]={"disabled":off_measure,"enabled":on_measure,"no_automatic_build":True,"previous_documents_preserved":True}
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         # Exercise the actual native close event, not an RPC shutdown shortcut.
         current = rpc("editor.get_source")
