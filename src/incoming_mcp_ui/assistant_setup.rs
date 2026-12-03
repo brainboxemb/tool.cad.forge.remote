@@ -1,73 +1,215 @@
-//! Optional Assistant setup preview, separate from external MCP grant controls.
-//! No installed agent is launched by this window.
+//! Local Assistant picker and profile editor. No launch, network or tool authority.
 use eframe::egui;
 use forge_cad_remote::assistant::discovery::{self, Candidate};
 use serde_json::{Value,json};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self,Receiver,TryRecvError};
+use std::path::Path;
+
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+enum Kind { #[default] Installed, Custom, Endpoint }
+
+#[derive(Clone,Default)]
+struct Form {
+    kind:Kind,
+    agent:Option<&'static str>,
+    name:String,
+    executable:String,
+    arguments:String,
+}
+
+struct Profile {
+    id:u64,
+    name:String,
+    // These are inert local settings; never serialize them into diagnostics.
+    executable:String,
+    arguments:Vec<String>,
+}
 
 #[derive(Default)]
 pub(super) struct Setup {
-    pub(super) open: bool,
-    rows: Option<Vec<Candidate>>,
-    pending: Option<Receiver<Vec<Candidate>>>,
-    failed: bool,
+    pub(super) open:bool,
+    rows:Option<Vec<Candidate>>,
+    pending:Option<Receiver<Vec<Candidate>>>,
+    failed:bool,
+    selected:Option<String>,
+    profiles:Vec<Profile>,
+    next_id:u64,
+    form:Option<Form>,
 }
 
 impl Setup {
-    pub(super) fn status(&self) -> Value {
-        json!({"open": self.open, "scanning": self.pending.is_some(),
-            "scanned": self.rows.is_some(), "failed": self.failed,
-            "candidates": self.rows.as_deref().unwrap_or(&[]).iter().map(|r|
-                json!({"id":r.id,"name":r.name,"found":r.found})).collect::<Vec<_>>()})
+    pub(super) fn status(&self)->Value {
+        json!({"open":self.open,"scanning":self.pending.is_some(),
+            "scanned":self.rows.is_some(),"failed":self.failed,
+            "candidates":self.rows.as_deref().unwrap_or(&[]).iter().map(|r|
+                json!({"id":r.id,"name":r.name,"found":r.found})).collect::<Vec<_>>(),
+            "selected":self.selected,"profile_count":self.profiles.len(),
+            "add_open":self.form.is_some(),"connect_available":false})
     }
 
-    pub(super) fn show(&mut self, ctx: &egui::Context, controls: &mut Vec<Value>) {
-        if let Some(rx) = &self.pending {
-            match rx.try_recv() {
-                Ok(rows) => { self.rows = Some(rows); self.pending = None; }
-                Err(TryRecvError::Disconnected) => { self.pending = None; self.failed = true; }
-                Err(TryRecvError::Empty) => { ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
+    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>) {
+        if let Some(rx)=&self.pending {
+            match rx.try_recv(){
+                Ok(rows)=>{
+                    self.rows=Some(rows);self.pending=None;
+                    if self.selected.as_ref().is_none_or(|id|!self.available(id)){
+                        self.selected=self.rows.as_ref().and_then(|r|r.iter().find(|r|r.found)).map(|r|r.id.to_owned());
+                    }
+                }
+                Err(TryRecvError::Disconnected)=>{self.pending=None;self.failed=true;}
+                Err(TryRecvError::Empty)=>ctx.request_repaint_after(std::time::Duration::from_millis(100)),
             }
         }
-        if !self.open { return; }
-        let mut open = self.open;
-        let mut refresh = false;
-        let mut close = false;
+        if !self.open{self.form=None;return;}
+        let mut open=self.open;
+        let mut refresh=false;
+        let mut close=false;
+        let mut add=false;
+        let mut remove=None;
         egui::Window::new("Assistant (setup preview)").open(&mut open).resizable(true)
-            .default_width(430.0).show(ctx, |ui| {
-                ui.label("ACP adapters on this computer");
-                ui.label("Optional integrated chat. Existing external agents can use Tools → MCP Server independently.");
-                ui.label("Discovery only. Chat, connection and execution are not available.");
-                let button = ui.add_enabled(self.pending.is_none(), egui::Button::new("Refresh installed agents"));
+            .default_width(470.0).show(ctx,|ui|{
+            let connect=ui.add_enabled(false,egui::Button::new("Connect"));
+            super::record(controls,"ui.assistant_connect",&connect);
+            ui.label("Agent connection is not available in this setup preview.");
+            ui.horizontal_wrapped(|ui|{
+                ui.strong("Agent");
+                let button=ui.add_enabled(self.profiles.len()<32,egui::Button::new("Add agent…"));
+                super::record(controls,"ui.assistant_add",&button);
+                add=button.clicked();
+                let button=ui.add_enabled(self.pending.is_none(),egui::Button::new("Refresh"));
                 super::record(controls,"ui.assistant_refresh",&button);
-                refresh = button.clicked();
-                if self.pending.is_some() { ui.spinner(); ui.label("Scanning…"); }
-                else if self.failed { ui.label("Discovery failed; refresh to retry."); }
-                else if let Some(rows) = &self.rows {
-                    egui::Grid::new("assistant_candidates").striped(true).show(ui, |ui| {
-                        for row in rows {
-                            ui.label(row.name);
-                            ui.label(if row.found { "Found (unverified)" } else { "Not found" });
-                            ui.end_row();
+                refresh=button.clicked();
+            });
+            if self.pending.is_some(){ui.spinner();ui.label("Scanning…");}
+            else if self.failed{ui.label("Discovery failed; refresh to retry.");}
+            else if let Some(rows)=&self.rows{
+                for row in rows.iter().filter(|r|r.found){
+                    let response=ui.selectable_label(self.selected.as_deref()==Some(row.id),row.name);
+                    super::record(controls,&format!("ui.assistant_agent.{}",row.id),&response);
+                    if response.clicked(){self.selected=Some(row.id.into());}
+                }
+                egui::CollapsingHeader::new("Not installed").default_open(false).show(ui,|ui|{
+                    for row in rows.iter().filter(|r|!r.found){
+                        ui.label(row.name);ui.monospace(row.install);
+                    }
+                });
+                ui.small("Detected files are unverified; Refresh does not start agents.");
+            }else{ui.label("Refresh to find installed agents. Nothing starts automatically.");}
+            for p in &self.profiles{
+                let id=format!("profile:{}",p.id);
+                ui.horizontal(|ui|{
+                    let response=ui.selectable_label(self.selected.as_deref()==Some(id.as_str()),&p.name)
+                        .on_hover_text(format!("{} · {} arguments",p.executable,p.arguments.len()));
+                    super::record(controls,&format!("ui.assistant_profile.{}",p.id),&response);
+                    if response.clicked(){self.selected=Some(id);}
+                    let button=ui.small_button("Remove");
+                    super::record(controls,&format!("ui.assistant_remove.{}",p.id),&button);
+                    if button.clicked(){remove=Some(p.id);}
+                });
+            }
+            ui.small("Profiles are kept for this application session only.");
+            let button=ui.button("Close");
+            super::record(controls,"ui.assistant_close",&button);
+            close=button.clicked();
+        });
+        self.open=open&&!close;
+        if !self.open{self.form=None;return;}
+        if let Some(id)=remove{
+            self.profiles.retain(|p|p.id!=id);
+            if self.selected.as_deref()==Some(format!("profile:{id}").as_str()){self.selected=None;}
+        }
+        if add&&self.form.is_none(){
+            let row=self.rows.as_ref().and_then(|rows|rows.iter().find(|r|r.found&&self.selected.as_deref()==Some(r.id))
+                .or_else(||rows.iter().find(|r|r.found)));
+            self.form=Some(row.map(form_for).unwrap_or(Form{kind:Kind::Custom,..Form::default()}));
+        }
+        if refresh&&self.pending.is_none(){
+            self.rows=None;self.failed=false;
+            let (tx,rx)=mpsc::channel();let repaint=ctx.clone();
+            if std::thread::Builder::new().name("assistant-discovery".into()).spawn(move||{
+                let _=tx.send(discovery::scan());repaint.request_repaint();
+            }).is_ok(){self.pending=Some(rx);}else{self.failed=true;}
+        }
+        self.show_form(ctx,controls);
+    }
+
+    fn available(&self,id:&str)->bool{
+        self.profiles.iter().any(|p|format!("profile:{}",p.id)==id)||
+            self.rows.as_ref().is_some_and(|rows|rows.iter().any(|r|r.found&&r.id==id))
+    }
+
+    fn show_form(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>){
+        let Some(form)=self.form.as_mut() else{return};
+        let mut open=true;let mut save=false;let mut cancel=false;
+        let rows=self.rows.as_deref().unwrap_or(&[]);
+        egui::Window::new("Add agent").open(&mut open).resizable(true).default_width(490.0)
+            .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
+            ui.horizontal_wrapped(|ui|{
+                for (kind,label,id) in [(Kind::Installed,"Installed agent","installed"),
+                    (Kind::Custom,"Custom command","custom"),(Kind::Endpoint,"API endpoint","endpoint")]{
+                    let r=ui.selectable_label(form.kind==kind,label);
+                    super::record(controls,&format!("ui.assistant_kind.{id}"),&r);
+                    if r.clicked()&&form.kind!=kind{
+                        *form=if kind==Kind::Installed{rows.iter().find(|r|r.found).map(form_for).unwrap_or_default()}
+                            else{Form{kind,..Form::default()}};
+                    }
+                }
+            });
+            if form.kind==Kind::Installed{
+                let mut selected=form.agent;
+                egui::ComboBox::from_id_salt("assistant_profile_agent").selected_text(
+                    rows.iter().find(|r|Some(r.id)==selected).map(|r|r.name).unwrap_or("Choose agent"))
+                    .show_ui(ui,|ui|{
+                        for row in rows.iter().filter(|r|r.found){
+                            ui.selectable_value(&mut selected,Some(row.id),row.name);
                         }
                     });
-                    ui.label("No adapter version, login or compatibility has been verified.");
-                } else { ui.label("Refresh to look for installed adapters. Nothing starts automatically."); }
-                let button = ui.button("Close");
-                super::record(controls,"ui.assistant_close",&button);
-                close = button.clicked();
+                if selected!=form.agent{
+                    if let Some(row)=rows.iter().find(|r|Some(r.id)==selected&&r.found){*form=form_for(row);}
+                }
+            }
+            if form.kind==Kind::Endpoint{
+                ui.label("API endpoint setup requires the endpoint backend and secure credential storage; not available yet.");
+            }else{
+                ui.label("Name");
+                let r=ui.add(egui::TextEdit::singleline(&mut form.name).char_limit(80).desired_width(f32::INFINITY));
+                super::record(controls,"ui.assistant_profile_name",&r);
+                ui.label("Agent executable");
+                ui.add(egui::TextEdit::singleline(&mut form.executable).char_limit(2048).desired_width(f32::INFINITY));
+                ui.label("Arguments (one per line, not a shell command)");
+                ui.add(egui::TextEdit::multiline(&mut form.arguments).char_limit(4096).desired_rows(3).desired_width(f32::INFINITY));
+                ui.small("Do not enter passwords or tokens. Adding a profile does not start it.");
+                if form.kind==Kind::Installed{
+                    ui.small("Detected agents already appear automatically; use a profile for other arguments.");
+                    egui::CollapsingHeader::new("Not installed").show(ui,|ui|{
+                        for row in rows.iter().filter(|r|!r.found){ui.label(row.name);ui.monospace(row.install);}
+                    });
+                }
+            }
+            ui.horizontal(|ui|{
+                let r=ui.button("Cancel");super::record(controls,"ui.assistant_add_cancel",&r);cancel=r.clicked();
+                let r=ui.add_enabled(valid(form)&&self.profiles.len()<32,egui::Button::new("Add"));
+                super::record(controls,"ui.assistant_add_save",&r);save=r.clicked();
             });
-        self.open = open && !close;
-        if refresh && self.pending.is_none() {
-            self.rows = None;
-            self.failed = false;
-            let (tx, rx) = mpsc::channel();
-            let repaint = ctx.clone();
-            if std::thread::Builder::new().name("assistant-discovery".into()).spawn(move || {
-                let _ = tx.send(discovery::scan());
-                repaint.request_repaint();
-            }).is_ok() { self.pending = Some(rx); }
-            else { self.failed = true; }
-        }
+        });
+        if save&&valid(form)&&self.profiles.len()<32{
+            self.next_id+=1;
+            self.profiles.push(Profile{id:self.next_id,name:form.name.trim().into(),
+                executable:form.executable.clone(),arguments:form.arguments.lines().filter(|s|!s.is_empty()).map(str::to_owned).collect()});
+            self.selected=Some(format!("profile:{}",self.next_id));self.form=None;
+        }else if cancel||!open{self.form=None;}
     }
+}
+
+fn form_for(row:&Candidate)->Form{
+    Form{kind:Kind::Installed,agent:Some(row.id),name:format!("{} (copy)",row.name),
+        executable:row.executable.as_ref().and_then(|p|p.to_str()).unwrap_or("").into(),
+        arguments:row.args.join("\n")}
+}
+
+fn valid(form:&Form)->bool{
+    form.kind!=Kind::Endpoint&&(form.kind!=Kind::Installed||form.agent.is_some())&&
+        !form.name.trim().is_empty()&&!form.name.chars().any(char::is_control)&&
+        Path::new(&form.executable).is_absolute()&&!form.executable.chars().any(char::is_control)&&
+        form.arguments.lines().count()<=64&&!form.arguments.chars().any(|c|c.is_control()&&c!='\n')
 }

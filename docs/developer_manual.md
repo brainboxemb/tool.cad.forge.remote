@@ -222,6 +222,14 @@ The full native display snapshot is read within the verified post-publication to
 
 Modern ACP configOptions are session-owned authoritative data. Pending selection is not optimistic; exact correlated response settles it, including dependent choices. Unsupported choices refused, prompt blocked during update, ordinary remote rejection retains confirmed data; auth/protocol failure disconnects. Fixed fixture only, no real provider or GUI yet.
 
+## Structured communication (#89)
+
+One bounded ring owns both typed parent-request rows and legacy text; the final ring is authoritative. Session IDs are operation-local. Worker staging summary is buffered and imported as notes, not asserted as parent wire events. No raw payloads or credentials; explicit loss counter. UI gate observes delayed actual peer TX then correlated result.
+
+## Assistant picker (#91)
+
+Discovery keeps local executable paths for local profile prefill only. Control state contains IDs/presence and profile count, never paths, names of user profiles or arguments. In-memory profiles are inert; no process spawn or API key storage. Actual GUI acceptance before merge.
+
 ## Assistant file references (#95)
 
 Explicit owner-selected local paths only. Bounded session draft, removable before send; attachment-only messages supported. Paths encoded as JSON data in ACP text, not file contents, grants or shell syntax. No file read/import; no cross-session retention. UI picker and endpoint content adapters are separate.

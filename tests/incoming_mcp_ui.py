@@ -29,6 +29,8 @@ def main():
     adapter = Path(fake.name) / "codex-acp"
     adapter.write_text("#!/bin/sh\nprintf launched > \"$0.launched\"\nexit 99\n", encoding="utf-8")
     adapter.chmod(0o700)
+    copilot=Path(fake.name)/"copilot"
+    copilot.write_bytes(adapter.read_bytes());copilot.chmod(0o700)
     process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token,
                                PATH=fake.name+os.pathsep+os.environ.get("PATH","")),
                                stdout=subprocess.PIPE,text=True,bufsize=1)
@@ -65,10 +67,23 @@ def main():
                 time.sleep(.1)
             raise TimeoutError("Expected UI/endpoint state not reached")
         def focus():
-            window=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(process.pid),
-                "--name","^Forge CAD Remote "],text=True).splitlines()[0]
-            subprocess.run(["xdotool","windowraise",window,"windowfocus",window],check=True)
-            return window
+            # X11 QueryTree can race a disappearing clipboard window. Retry only
+            # discovery/focus, never an actual click or its expected state.
+            deadline=time.monotonic()+5
+            last=None
+            while time.monotonic()<deadline and process.poll() is None:
+                try:
+                    windows=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(process.pid),
+                        "--name","^Forge CAD Remote "],text=True,timeout=2,stderr=subprocess.PIPE).splitlines()
+                    if windows:
+                        window=windows[0]
+                        subprocess.run(["xdotool","windowraise",window,"windowfocus",window],
+                            check=True,timeout=2,stderr=subprocess.PIPE)
+                        return window
+                except subprocess.SubprocessError as error:
+                    last=error
+                time.sleep(.1)
+            raise RuntimeError("Could not focus Forge CAD Remote window") from last
         def click(name):
             click_stable_control(rpc, focus(), name)
         def status():
@@ -170,7 +185,7 @@ def main():
             evidence["cases"].append(name)
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
-        assert status()["assistant"] == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[]}
+        assert status()["assistant"] == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
         click("ui.tools_menu")
         click("ui.assistant_dialog")
         wait(status,lambda v:v["assistant"]["open"])
@@ -179,11 +194,33 @@ def main():
         discovered=wait(status,lambda v:v["assistant"]["scanned"])["assistant"]
         assert not discovered["failed"] and not discovered["scanning"]
         rows=discovered["candidates"]
-        assert {r["id"] for r in rows}=={"claude","codex","opencode"}
+        assert {r["id"] for r in rows}=={"claude","codex","opencode","copilot"}
         assert next(r for r in rows if r["id"]=="codex")["found"]
         assert all(set(r)=={"id","name","found"} for r in rows)
         assert fake.name not in json.dumps(discovered) and not status()["enabled"]
         assert not adapter.with_suffix(".launched").exists()
+        assert next(r for r in rows if r["id"]=="copilot")["found"]
+        click("ui.assistant_agent.copilot")
+        wait(status,lambda v:v["assistant"]["selected"]=="copilot")
+        click("ui.assistant_agent.codex")
+        wait(status,lambda v:v["assistant"]["selected"]=="codex")
+        click("ui.assistant_add")
+        wait(status,lambda v:v["assistant"]["add_open"])
+        click("ui.assistant_add_save")
+        wait(status,lambda v:v["assistant"]["profile_count"]==1 and not v["assistant"]["add_open"])
+        assert status()["assistant"]["selected"]=="profile:1"
+        click("ui.assistant_add")
+        wait(status,lambda v:v["assistant"]["add_open"])
+        click("ui.assistant_kind.endpoint")
+        assert not next(c for c in rpc("ui.state")["controls"] if c["command"]=="ui.assistant_add_save")["enabled"]
+        click("ui.assistant_add_cancel")
+        wait(status,lambda v:not v["assistant"]["add_open"])
+        click("ui.assistant_remove.1")
+        wait(status,lambda v:v["assistant"]["profile_count"]==0)
+        assert not status()["enabled"] and not adapter.with_suffix(".launched").exists()
+        assert not copilot.with_suffix(".launched").exists()
+        assert fake.name not in json.dumps(status()["assistant"])
+        case("assistant-picker-profile-no-launch")
         click("ui.assistant_close")
         wait(status,lambda v:not v["assistant"]["open"])
         case("assistant-local-discovery-no-grant")

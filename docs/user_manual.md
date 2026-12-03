@@ -136,3 +136,11 @@ Configuratiebronnen: https://developers.openai.com/codex/mcp en https://code.cla
 ## Parameteroverzicht (#85)
 
 Named en Dimensions tonen de bevestigde tabel van SolidCraft, inclusief aantallen, favorieten (alleen lezen), commentaar en Used by. Filter zoekt ook afhankelijkheden. Alleen numerieke onafhankelijke invoer kan voorlopig worden aangepast; Pending wordt nog niet toegepast op het huidige document. Apply maakt een nieuwe CAD-tab. Value blijft de bevestigde waarde. Formules, favorieten wijzigen en CSV/JSON volgen later.
+
+## Communication timeline (#89)
+
+Het Communication-paneel toont per lokale operatie tijd, verbinding, request-ID, richting, methode, resultaat en duur. TX attempt is een aanvraagpoging; RX result is een verwerkt resultaat; Outcome betekent dat de uitkomst onzeker of fout is. Verlies van oudere regels is zichtbaar. Native stagingregels komen voorlopig achteraf als notities; geen volledige pakketcapture. Copy communication blijft de vertrouwde tekstsamenvatting.
+
+## Assistant agent picker (#91)
+
+Selecteer een gedetecteerde agent (Codex, Claude Code, OpenCode, GitHub Copilot CLI). Refresh zoekt alleen naar lokale adapters. Add agent… maakt een tijdelijk profiel voor een geïnstalleerde agent of aangepast uitvoerbaar bestand met argumenten per regel. API endpoint en Connect zijn in dit setupcheckpoint nog niet beschikbaar. Not installed geeft installatie-instructies; niets wordt automatisch geïnstalleerd of gestart.
