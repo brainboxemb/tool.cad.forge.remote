@@ -11,6 +11,7 @@ import tempfile
 
 from solidcraft_host import executable
 import flange_geometry
+import enum_geometry
 
 
 def worker(remote, cli, source, workspace):
@@ -238,6 +239,8 @@ def main():
         "bolted_flange": ((fixtures / "bolted_flange.py").read_text(encoding="utf-8"),
                           [flange_contract["bodies"][0]["volume_mm3"]]),
     }
+    cases.update({f"component_enum_{variant}":(source,[enum_geometry.volume(variant)])
+                  for variant,source in enum_geometry.sources().items()})
     negative = {
         "invalid_dimension": ("from forge import Box\nmodel = Box(0,10,5)\n", "INVALID_DIMENSION"),
         "syntax_error": ("from forge import Box\nmodel = Box(\n", "MODEL_SYNTAX_ERROR"),
@@ -322,6 +325,11 @@ def main():
                         entry["native_command_counts"]=flange_geometry.verify_trace(trace,flange_contract)
                         entry["staged_flange_edits"]=flange_geometry.verify_staged_edits(
                             native_commands,parameter_stage,remote,cli,root,design)
+                    if name.startswith("component_enum_"):
+                        variant=name.removeprefix("component_enum_")
+                        entry["enum_trace"]=enum_geometry.verify_trace(trace,variant)
+                        entry["enum_geometry"]=enum_geometry.verify_staged_edit(
+                            native_commands,parameter_stage,remote,cli,root,design,variant)
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)
