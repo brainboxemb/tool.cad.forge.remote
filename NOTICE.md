@@ -1,0 +1,34 @@
+# Third-party source attribution
+
+Original Forge CAD Remote contributions are licensed under MIT (see LICENSE).
+Third-party material retains its applicable copyright and license; this notice
+does not relicense dependencies or separately maintained projects.
+
+## SolidCraft
+
+Copyright (c) 2026 SolidCraft contributors.
+Upstream: https://github.com/tangency-labs/solidcraft
+
+MIT option of the upstream MIT OR Apache-2.0 license; original text retained
+in LICENSES/solidcraft-MIT.txt.
+
+- src/assistant/wire.rs: ACP message helpers and configuration parser adapted
+  from crates/ui-egui/src/agent_chat/acp.rs at 30cb37341da7f449eaa1e6c42f7ba6585467d1c7.
+- src/assistant/discovery.rs: adapter names and installation lookup patterns
+  adapted from crates/ui-egui/src/agent_chat/discover.rs at the same revision.
+- Assistant architecture, scripted peer and Linux process-group tests are
+  inspired by the upstream agent_chat modules and acp_test_agent example.
+- src/theme.rs and its history: earlier semantic palette referenced
+  crates/theme/src/palettes.rs at v0.53.0. Preserve this attribution even if
+  colors are subsequently replaced.
+
+Upstream NOTICE and LICENSE-BRAND at the cited revisions distinguish open
+source UI code, themes and design tokens from restricted brand material.
+No permission to use SolidCraft's protected branding or interface icon artwork
+in Forge Remote is asserted. SolidCraft is named only to describe compatibility.
+
+## Other dependencies
+
+The Rust dependency graph and embedded runtime/Forge inventory retain their
+own licenses. This source attribution is not a complete binary distribution
+license inventory; that audit remains required before a qualified release.
