@@ -223,3 +223,59 @@ async fn admit(State(endpoint):State<Arc<policy::LocalEndpoint>>,req:Request,nex
         Err(_)=>StatusCode::GATEWAY_TIMEOUT.into_response(),
     }
 }
+
+#[cfg(test)]
+mod lifecycle_tests{
+    use super::*;
+    #[test]
+    fn delayed_start_and_stop_do_not_wait_or_accept_late_ready(){
+        let (release_start,wait_start)=mpsc::channel();
+        let (release_exit,wait_exit)=mpsc::channel();
+        let (entered,wait_entered)=mpsc::channel();
+        let mut server=Server::spawn(move|ready,mut shutdown|{
+            wait_start.recv_timeout(Duration::from_secs(5)).unwrap();
+            let endpoint=Arc::new(policy::LocalEndpoint::new("127.0.0.1:12345".parse().unwrap(),[1;32]).unwrap());
+            let _=ready.send(Ok(endpoint));
+            entered.send(shutdown.try_recv().is_ok()).unwrap();
+            wait_exit.recv_timeout(Duration::from_secs(5)).unwrap();
+        }).unwrap();
+        server.poll().unwrap();
+        assert!(!server.ready()&&!server.finished());
+        // The worker is deliberately blocked, so shutdown must return without join.
+        server.shutdown();
+        assert!(server.stopping()&&!server.finished());
+        release_start.send(()).unwrap();
+        assert!(wait_entered.recv_timeout(Duration::from_secs(2)).unwrap());
+        server.poll().unwrap();
+        assert!(!server.ready()&&!server.finished());
+        release_exit.send(()).unwrap();
+        let deadline=std::time::Instant::now()+Duration::from_secs(2);
+        while !server.finished(){
+            assert!(std::time::Instant::now()<deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn ready_is_published_only_after_worker_startup_result(){
+        let (release,wait)=mpsc::channel();
+        let mut server=Server::spawn(move|ready,shutdown|{
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            let endpoint=Arc::new(policy::LocalEndpoint::new("127.0.0.1:12345".parse().unwrap(),[1;32]).unwrap());
+            ready.send(Ok(endpoint)).unwrap();
+            let _=shutdown.blocking_recv();
+        }).unwrap();
+        server.poll().unwrap();
+        assert!(!server.ready());
+        release.send(()).unwrap();
+        let deadline=std::time::Instant::now()+Duration::from_secs(2);
+        while !server.ready(){
+            server.poll().unwrap();
+            assert!(std::time::Instant::now()<deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(server.url(),"http://127.0.0.1:12345/mcp");
+        server.shutdown();
+        assert!(!server.ready());
+    }
+}

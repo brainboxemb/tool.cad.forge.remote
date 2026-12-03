@@ -185,7 +185,7 @@ impl Incoming{
     }
 
     pub fn stop(&mut self){
-        if self.server.is_some() || self.shared.is_some(){let _=self.owner.disable();}
+        if self.owner.enabled(){let _=self.owner.disable();}
         self.shared=None;
         if let Some(server)=self.server.as_mut(){server.shutdown();}
         #[cfg(target_os="linux")]
