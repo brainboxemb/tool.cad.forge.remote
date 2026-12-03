@@ -22,7 +22,7 @@ pub fn show(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
     });
     if !valid { ui.label("Stale generated design; Run again to refresh."); }
     if let Some(table) = snapshot.and_then(|v| Table::from_snapshot(v).ok()) {
-        show_table(ui, draft, current, enabled && valid, controls, &table, filter);
+        show_table(ui, Some(draft), current, enabled && valid, controls, &table, filter);
         return action;
     }
     ui.label("Extended parameter metadata unavailable.");
@@ -54,7 +54,18 @@ pub fn show(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
     action
 }
 
-fn show_table(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
+pub fn refresh_button(ui:&mut egui::Ui,enabled:bool,controls:&mut Vec<Value>)->bool{
+    let r=ui.add_enabled(enabled,egui::Button::new("Refresh from SolidCraft"));
+    record(ui,controls,"ui.parameter_refresh",&r);r.clicked()
+}
+
+pub fn show_read_only(ui:&mut egui::Ui,controls:&mut Vec<Value>,snapshot:&Value,filter:&mut Filter)->bool{
+    let Ok(table)=Table::from_snapshot(snapshot) else{return false;};
+    ui.label("Read-only observation. Run again before editing parameters.");
+    show_table(ui,None,None,false,controls,&table,filter);true
+}
+
+fn show_table(ui: &mut egui::Ui, mut draft: Option<&mut Draft>, current: Option<&Binding>,
               enabled: bool, controls: &mut Vec<Value>, table: &Table, filter: &mut Filter) {
     let (named, dimensions, favorites) = table.counts();
     ui.horizontal(|ui| {
@@ -73,7 +84,7 @@ fn show_table(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
         for row in table.visible(filter) {
             ui.label(match row.favorite { Some(true) => "★", Some(false) => "☆", None => "—" });
             ui.label(&row.name);
-            if row.named && draft.rows().iter().any(|r| r.name == row.name && r.editable) {
+            if let Some(draft)=draft.as_deref_mut().filter(|d|row.named&&d.rows().iter().any(|r|r.name==row.name&&r.editable)) {
                 let mut value = draft.current_value(&row.name).expect("editable numeric value");
                 ui.horizontal(|ui| {
                     let response = ui.push_id(&row.name, |ui| ui.add_enabled(enabled,

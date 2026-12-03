@@ -33,6 +33,9 @@ pub mod native {
     pub fn build(_: &str, _: u16, _: &str, _: &Token) -> Result<BuildOutput, String> {
         Err("Native runtime is not included in this development build".into())
     }
+    pub fn refresh_parameters(_: &str,_:u16,_:&Token)->Result<crate::execution::ParameterRefresh,String>{
+        Err("Native runtime is not included in this development build".into())
+    }
     pub fn edit_parameters(_: &str, _: u16, _: &Token, _: &[u8], _: &Draft) -> Result<BuildOutput, String> {
         Err("Native runtime is not included in this development build".into())
     }
