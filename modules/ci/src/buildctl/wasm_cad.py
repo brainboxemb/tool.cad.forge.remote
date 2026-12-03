@@ -61,9 +61,7 @@ def test(cli):
         raise ValueError("Expected qualified native CLI")
     verify_lock()
     before = digest(LOCK)
-    # Use the runtime's existing qualified guest build and fixed WAT/Python tests.
-    command(sys.executable, RUNTIME / "modules/ci/run.py",
-            "--profile", "wasmtime-staged-python", "--action", "wasmtime-staged-python-build", timeout=1750)
+    # The runner has independently built and qualified the shared module.
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
     module = RUNTIME / "build/forge_staged_python.wasm"
     if (proof["result"], proof["wat_cases"], proof["python_cases"], proof["guest_sha256"]) != (

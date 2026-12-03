@@ -158,6 +158,11 @@ class Build:
         candidates = [p for p in root.rglob("solidcraft-cli") if p.is_file()]
         if len(candidates) != 1:
             raise ValueError("Expected one checksum-qualified SolidCraft CLI")
+        # Separate timed/logged actions: the shared guest build may be expensive
+        # on a cold runner, and must not consume the consumer's build deadline.
+        self._command("wasm-cad-shared-guest", sys.executable,
+                      self.runtime_path / "modules/ci/run.py",
+                      "--profile", "wasmtime-staged-python", "--action", "wasmtime-staged-python-build")
         self._command("wasm-cad", sys.executable, "-m", "buildctl.wasm_cad", "test",
                       str(candidates[0].resolve()))
 
