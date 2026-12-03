@@ -6,7 +6,7 @@ use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::Sourc
 use serde_json::{Value,json};
 
 mod assistant_setup;
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",windows))]
 mod assistant_chat;
 
 #[derive(Default)]
@@ -19,12 +19,14 @@ pub struct Incoming{
     share_source:bool,
     offer_proposal:bool,
     proposal_mode:bool,
+    assistant_grant:bool,
     message:Option<String>,
 }
 
 impl Incoming{
     pub fn status(&self)->Value{
         json!({"assistant":self.assistant.status(),"enabled":self.server.is_some(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
+            "assistant_grant":self.assistant_grant,
             "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending(),
             "granted_binding":self.shared.map(|b|json!({"tab_id":b.tab_id,"revision":b.revision})),
             "activity_count":self.owner.activity().len(),
@@ -58,7 +60,20 @@ impl Incoming{
             }
             return None;
         }
-        self.assistant.show(ctx,controls);
+        self.assistant.show(ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant);
+        #[cfg(any(target_os="linux",windows))]
+        if let Some((launch,share))=self.assistant.take_connect(){
+            let grant=if !share{Ok(None)}else if self.server.is_some(){Err("External MCP grant already exists".into())}else{
+                self.share_source=true;self.offer_proposal=false;
+                self.start(ctx,workspace,blocked);
+                match self.server.as_ref().and_then(Server::assistant_grant){
+                    Some(grant)=>{self.assistant_grant=true;Ok(Some(grant))}
+                    None=>{self.stop();Err("Could not establish session MCP grant".into())}
+                }
+            };
+            self.assistant.start_connect(launch,grant);
+        }
+        self.reconcile(workspace,blocked);
         if !self.open { return None; }
         let mut open=self.open;
         let mut action=0;
@@ -71,22 +86,23 @@ impl Incoming{
             if let Some(server)=&self.server{
                 ui.strong("Enabled");
                 ui.monospace(server.url());
+                if self.assistant_grant{ui.label("Session-owned read-only grant; disconnect or edit source to revoke.");}
                 ui.label(if self.proposal_mode{"One source proposal; local review required"}
                     else if self.shared.is_some(){"Sharing the exact active source revision"}else{"Metadata only"});
                 if let Some(binding)=self.shared{
                     ui.monospace(format!("Tab {} · revision {}",binding.tab_id,binding.revision));
                 }
-                let copy=ui.button("Copy connection details");
+                let copy=ui.add_enabled(!self.assistant_grant,egui::Button::new("Copy connection details"));
                 record(controls,"ui.mcp_copy",&copy);
                 if copy.clicked(){ctx.copy_text(server.connection_details());}
                 ui.horizontal_wrapped(|ui|{
-                    let codex=ui.button("Copy Codex TOML");
+                    let codex=ui.add_enabled(!self.assistant_grant,egui::Button::new("Copy Codex TOML"));
                     record(controls,"ui.mcp_copy_codex",&codex);
                     if codex.clicked(){ctx.copy_text(server.codex_config());}
-                    let claude=ui.button("Copy Claude JSON");
+                    let claude=ui.add_enabled(!self.assistant_grant,egui::Button::new("Copy Claude JSON"));
                     record(controls,"ui.mcp_copy_claude",&claude);
                     if claude.clicked(){ctx.copy_text(server.claude_config());}
-                    let token=ui.button("Copy token");
+                    let token=ui.add_enabled(!self.assistant_grant,egui::Button::new("Copy token"));
                     record(controls,"ui.mcp_copy_token",&token);
                     if token.clicked(){ctx.copy_text(server.copy_token());}
                 });
@@ -164,6 +180,7 @@ impl Incoming{
         self.share_source=false;
         self.offer_proposal=false;
         self.proposal_mode=false;
+        self.assistant_grant=false;
     }
 
     pub fn close_requested(&mut self){
@@ -176,6 +193,10 @@ impl Incoming{
 
     pub fn reconcile(&mut self,workspace:&Workspace,blocked:bool){
         if self.server.is_none(){return;}
+        #[cfg(any(target_os="linux",windows))]
+        if self.assistant_grant&&!self.assistant.access_active(){
+            self.stop();self.message=Some("Assistant session ended; MCP access revoked.".into());return;
+        }
         let active=SourceBinding::from_workspace(workspace);
         let proposal_ok=!self.proposal_mode ||
             self.owner.reconcile_proposals(SourceContext::from_workspace(workspace,blocked));
