@@ -14,12 +14,24 @@ import flange_geometry
 import enum_geometry
 
 
-def worker(remote, cli, source, workspace):
+def worker(remote, cli, source, workspace, *, stream=False):
     request = json.dumps({"cli": str(cli), "source": source, "workspace": str(workspace)})
-    run = subprocess.run([str(remote), "--native-worker"], input=request, capture_output=True,
+    args=[str(remote), "--native-worker"] + (["--stream-communication"] if stream else [])
+    run = subprocess.run(args, input=request, capture_output=True,
                          encoding="utf-8", timeout=140, check=True)
     try:
-        return json.loads(run.stdout)
+        result=json.loads(run.stdout)
+        if stream:
+            frames=[json.loads(line) for line in run.stderr.splitlines()]
+            assert frames and all(f["version"]==1 for f in frames)
+            assert all(len(line.encode("utf-8"))<=4096 for line in run.stderr.splitlines())
+            staging=[f for f in frames if f["scope"]=="Staging"]
+            box=next(f for f in staging if "solid.box" in f["operation"] and f["direction"]=="TX attempt")
+            reply=next(f for f in staging if f["session"]==box["session"] and f["id"]==box["id"] and f["direction"]=="RX result")
+            assert reply["status"]=="ok"
+            assert len(frames)==len(result["communication"])
+            result["stream_evidence"]={"frames":len(frames),"correlated":True,"stdout_terminal_only":True}
+        return result
     except ValueError as exc:
         raise AssertionError(f"Worker did not return JSON: {run.stdout!r}; {run.stderr!r}") from exc
 
@@ -268,7 +280,7 @@ def main():
                 entry = {"expected_volumes_mm3":volumes, "result":"failed"}
                 evidence["cases"][name] = entry
                 try:
-                    reply = worker(remote, cli, source, workspace)
+                    reply = worker(remote, cli, source, workspace,stream=name=="box")
                     entry["worker"] = reply
                     assert reply["ok"] is True, reply
                     assert reply["result"]["native_calls"] > 0, reply

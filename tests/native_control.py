@@ -489,6 +489,16 @@ def main():
             click_control("ui.copy_communication")
             copied_trace = wait_for(clipboard_text, lambda v: "solid.box" in v and "parameters.list" in v, 10)
             assert cad_token not in copied_trace
+            structured=rpc("ui.state")["communication_timeline"]["rows"]
+            staging=[r for r in structured if r["scope"]=="Staging"]
+            desktop=[r for r in structured if r["scope"]=="Desktop"]
+            assert staging and desktop
+            assert not ({r["session"] for r in staging}&{r["session"] for r in desktop})
+            box=next(r for r in staging if "solid.box" in r["operation"] and r["direction"]=="TX attempt")
+            box_reply=next(r for r in staging if r["session"]==box["session"] and r["id"]==box["id"] and r["direction"]=="RX result")
+            assert box_reply["status"]=="ok" and box_reply["elapsed_ms"]>=box["elapsed_ms"]
+            assert "Native staging trace (buffered" not in copied_trace
+            evidence["native_staging_structured"]={"correlated":True,"separate_sessions":True,"no_buffered_replay":True}
             # No manual reconnect or automatic execution on opening another Python model.
             fixture = Path(__file__).parent / "fixtures" / "models" / "parameter_box.py"
             (source_workspace / "parameter.py").write_bytes(fixture.read_bytes())
