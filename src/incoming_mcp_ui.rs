@@ -20,11 +20,14 @@ pub struct Incoming{
 impl Incoming{
     pub fn status(&self)->Value{
         json!({"enabled":self.server.is_some(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
-            "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending()})
+            "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending(),
+            "granted_binding":self.shared.map(|b|json!({"tab_id":b.tab_id,"revision":b.revision})),
+            "activity_count":self.owner.activity().len(),
+            "activity":self.owner.activity().iter().map(|a|json!({"sequence":a.sequence,"operation":a.operation,"outcome":a.outcome})).collect::<Vec<_>>()})
     }
 
     pub fn menu(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>){
-        let response=ui.button("MCP Server…");
+        let response=ui.button("MCP Agent…");
         record(controls,"ui.mcp_dialog",&response);
         if response.clicked(){self.open=true;ui.close();}
     }
@@ -50,14 +53,19 @@ impl Incoming{
         if !self.open { return None; }
         let mut open=self.open;
         let mut action=0;
-        egui::Window::new("MCP Server (local)").open(&mut open).resizable(false)
+        egui::Window::new("MCP Agent (local)").open(&mut open).resizable(true).default_width(430.0)
             .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
-            ui.label("Local clients only. This server cannot run models.");
+            ui.label("External MCP clients • local only");
+            ui.label("Execution: unavailable. Proposals require local review.");
+            ui.separator();
             if let Some(server)=&self.server{
                 ui.strong("Enabled");
                 ui.monospace(server.url());
                 ui.label(if self.proposal_mode{"One source proposal; local review required"}
                     else if self.shared.is_some(){"Sharing the exact active source revision"}else{"Metadata only"});
+                if let Some(binding)=self.shared{
+                    ui.monospace(format!("Tab {} · revision {}",binding.tab_id,binding.revision));
+                }
                 let copy=ui.button("Copy connection details");
                 record(controls,"ui.mcp_copy",&copy);
                 if copy.clicked(){ctx.copy_text(server.connection_details());}
@@ -78,6 +86,24 @@ impl Incoming{
                 if start.clicked(){action=1;}
             }
             if let Some(message)=&self.message{ui.label(message);}
+            ui.separator();
+            ui.horizontal(|ui|{
+                ui.strong("Agent activity");
+                let clear=ui.button("Clear");
+                record(controls,"ui.mcp_clear_activity",&clear);
+                if clear.clicked(){self.owner.clear_activity();}
+            });
+            ui.label("Owner-dispatched operations only, not a network capture.");
+            egui::ScrollArea::vertical().id_salt("mcp_agent_activity").max_height(145.0)
+                .stick_to_bottom(true).show(ui,|ui|{
+                    egui::Grid::new("mcp_agent_activity_grid").striped(true).show(ui,|ui|{
+                        for heading in ["#","Operation","Outcome"]{ui.strong(heading);}
+                        ui.end_row();
+                        for row in self.owner.activity(){
+                            ui.label(row.sequence.to_string());ui.label(row.operation);ui.label(row.outcome);ui.end_row();
+                        }
+                    });
+                });
             let close=ui.button("Close");
             record(controls,"ui.mcp_close",&close);
             if close.clicked(){action=3;}
