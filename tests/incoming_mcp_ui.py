@@ -143,7 +143,7 @@ def main():
             evidence["cases"].append(name)
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
-        source="# shared café\nfrom forge import Box\nmodel = Box(20,10,5)\n"
+        source="# shared café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
         rpc("editor.set_source",{"source":"# private tab","expected_revision":0,"replace_dirty":False})
         private=rpc("editor.tabs")["active"]
         rpc("editor.new")
@@ -206,6 +206,18 @@ def main():
         rpc("editor.set_source",{"source":source+"# changed","expected_revision":binding["revision"],"replace_dirty":True})
         wait(status,lambda v:not v["enabled"]);wait(lambda:closed(second),bool)
         case("source-edit-revokes")
+        region_peer=enable(True)
+        click("ui.mcp_close")
+        wait(status,lambda v:not v["dialog_open"])
+        region_before=rpc("editor.get_source")
+        click("ui.region.2")
+        region_disabled=source.replace("# region Model","# region [disabled] Model").replace("model = Box(20,10,5)","#| model = Box(20,10,5)")+"# changed"
+        region_after=wait(lambda:rpc("editor.get_source"),lambda v:v["source"]==region_disabled)
+        assert region_after["revision"]>region_before["revision"]
+        wait(status,lambda v:not v["enabled"]);wait(lambda:closed(region_peer),bool)
+        click("ui.region.2")
+        wait(lambda:rpc("editor.get_source"),lambda v:v["source"]==source+"# changed")
+        case("region-checkbox-revokes-source-grant")
         third=enable(True)
         rpc("editor.select_tab",{"id":private})
         wait(status,lambda v:not v["enabled"]);wait(lambda:closed(third),bool)
@@ -245,7 +257,7 @@ def main():
         assert rpc("editor.get_source")==original
         case("proposal-local-reject")
         peer=enable(True,True)
-        candidate="# AI source café\nfrom forge import Box\nmodel = Box(20,10,5)\n"
+        candidate="# AI source café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
         accepted=call(peer,"editor_propose",proposal_args(candidate))
         wait(status,lambda v:v["proposal_pending"])
         assert rpc("editor.get_source")==original
@@ -259,6 +271,18 @@ def main():
         updated=rpc("editor.get_source")
         assert updated["source"]==candidate and updated["revision"]>original["revision"]
         assert rpc("ui.state")["ai_origin"]
+        if status()["dialog_open"]:
+            click("ui.mcp_close")
+            wait(status,lambda v:not v["dialog_open"])
+        click("ui.region.2")
+        disabled_candidate=candidate.replace("# region Model","# region [disabled] Model").replace("model = Box(20,10,5)","#| model = Box(20,10,5)")
+        wait(lambda:rpc("editor.get_source"),lambda v:v["source"]==disabled_candidate)
+        assert rpc("ui.state")["ai_origin"]
+        assert not {c["id"]:c for c in rpc("app.commands")}["build.start"]["enabled"]
+        click("ui.region.2")
+        updated=wait(lambda:rpc("editor.get_source"),lambda v:v["source"]==candidate)
+        assert rpc("ui.state")["ai_origin"]
+        case("region-toggle-preserves-ai-origin")
         rpc("editor.set_source",{"source":candidate+"# local edit","expected_revision":updated["revision"],"replace_dirty":True})
         assert rpc("ui.state")["ai_origin"]
         case("proposal-local-apply-origin-guard")

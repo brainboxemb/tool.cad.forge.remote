@@ -1,0 +1,3 @@
+# Integrated region acceptance (#60)
+
+Refs #55/#56/#59/#51. No production changes. First actual optional MCP GUI gate retains all existing cases and adds two local checkbox tests: exact shared source grant is revoked after region change, and AI-origin guard remains after disable/enable of applied proposal. Then select combined consumer profile on identical test code: actual desktop fixed trusted Box with optional through-cut region, no auto-build/document mutation, explicit pointer Run for disabled volume 1000 and enabled volume 920 mm³; verify previous CAD design and sentinel. Retain all 18 native worker cases and all existing GUI regression. Windows native gate separate from actual Linux GUI; no new preview, dependency, lock or runtime pin change. Candidate only.
