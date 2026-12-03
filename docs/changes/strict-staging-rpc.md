@@ -5,3 +5,5 @@ Refs #49/#50. This test-only fixed two-call experiment reuses the qualified dire
 Candidate only.
 
 Initial Linux fast 47089946712 passed 23 controller, 50 core and four explicit stdio tests. Tighten asynchronous pre-request failure cleanup in the protocol owner and verify with a fixed child emitting oversized output before any command. Late duplicate responses always deny the completed transaction; a race with the next write is possible, so this is not a claim that no subsequent child action occurred in that case. Real publication must remain separate from any intermediate response. Rerun.
+
+2026-12-03 — #53 fixed strict staging response envelope PASSED Linux fast 47090224193, job 144196897248, exact head 6aba8136d4e4526ba35d89149993c4c169fbd228. 23 controller, 50 core and four explicit stdio tests; actual fake subprocess protocol failure cleanup including pre-request oversize and late duplicate, strict JSON duplicate/depth and error checks. No actual CAD/handshake or process-tree containment, no pin/lock/product change. #49 remains open.
