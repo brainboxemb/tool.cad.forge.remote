@@ -7,6 +7,7 @@ pub mod editor_comments;
 pub mod editor_regions;
 pub mod document_io;
 pub mod execution;
+pub mod file_worker;
 pub mod mcp;
 pub mod mcp_server;
 pub mod mcp_bridge;
