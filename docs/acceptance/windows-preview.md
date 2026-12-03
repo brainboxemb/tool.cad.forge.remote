@@ -67,3 +67,9 @@ Test normal SolidCraft Preferences control enablement and token-file discovery, 
 - Try the Vent Plate and Bolted Flange examples, including parameter editing; existing CAD tabs must remain intact.
 - Verify closing through the window cross, including dirty-source prompt.
 - Incoming MCP is not part of this default portable preview. Windows GUI remains manual.
+
+## Step0063 preview acceptance
+
+- Verify the manifest contains all 21 cases, including component_enum_fillet, component_enum_chamfer and component_enum_sharp.
+- Run each Enum variant from the example. Compare one closed body and the appropriate corner modification. Verify Named/Dimensions/Key filtering, confirmed expression/value metadata and request-ID correlation in Communication.
+- Same-document editing, replacement destination and Windows Assistant are still outside this preview. Do not mark those accepted.
