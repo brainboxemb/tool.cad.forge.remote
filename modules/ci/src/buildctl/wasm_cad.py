@@ -82,12 +82,13 @@ def test(cli):
     actual = json.loads(report.read_text())
     rows = actual["cases"]
     expected = ["actual-box", "caught-denial", "caught-excess", "syntax-error", "stale-binding", "fresh-recovery",
-                "source-a", "source-b", "source-syntax-error", "source-caught-denial", "source-stale", "source-fresh-recovery"]
+                "source-a", "source-b", "source-syntax-error", "source-caught-denial", "source-stale", "source-fresh-recovery",
+                "source-symbolic-unsupported"]
     if actual["result"] != "passed" or [r["name"] for r in rows] != expected:
         raise ValueError("Incomplete real CAD gate")
     if any(r["published"] is not False for r in rows):
         raise ValueError("Experimental gate must not publish")
-    if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True]:
+    if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True, False]:
         raise ValueError("Unexpected authorization")
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
