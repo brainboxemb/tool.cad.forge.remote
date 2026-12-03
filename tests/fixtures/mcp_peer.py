@@ -1,6 +1,9 @@
 """Deterministic MCP stdio peer. Never launches or emulates a CAD engine."""
 import json
+import os
+from pathlib import Path
 import sys
+import time
 
 scenario = sys.argv[1]
 if scenario == "stderr-exit":
@@ -16,12 +19,20 @@ for line in sys.stdin:
     elif method == "tools/list":
         names = (["execute", "open", "documents"] if scenario.startswith("native-")
                  else ["forge-preview.status", "forge-preview.build-source"])
+        if scenario.startswith("native-") and scenario != "native-no-version":
+            names.append("version")
         if scenario == "missing-tool":
             names.pop()
         result = {"tools": [{"name": name} for name in names]}
     elif method == "tools/call":
         args = message["params"]
-        if args["name"] == "execute":
+        if args["name"] == "version":
+            assert args["arguments"] == {}
+            result = {"structuredContent": {"result": {
+                "version": None if scenario == "native-bad-version" else "0.53.0-fixture",
+                "commit":"fixture-commit",
+                "mode":"headless" if scenario == "native-headless-version" else "app"}}}
+        elif args["name"] == "execute":
             command = args["arguments"]["command"]
             if command == "document.revision":
                 payload = {"document_id": "stub-native",
@@ -37,6 +48,14 @@ for line in sys.stdin:
             assert args["arguments"]["document_id"] == "stub-document"
             assert args["arguments"]["revision"] == "stub-revision"
             assert args["arguments"]["source"]
+            # Test-only handshake; no timing race with the native close event.
+            release = os.environ.get("FORGE_TEST_CLOSE_RELEASE")
+            if release:
+                deadline = time.monotonic() + 20
+                while not Path(release).is_file():
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Close acceptance did not release the stub")
+                    time.sleep(.025)
             result = {"isError": scenario == "reject-build", "content": [{"type": "text", "text": "stub result"}]}
         else:
             raise AssertionError(args)

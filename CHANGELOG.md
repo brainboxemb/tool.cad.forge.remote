@@ -5,6 +5,11 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Edit numeric user parameters in Remote and Apply to a newly validated CAD tab; retain the Python source and original CAD design (#26).
+- Report the actual connected SolidCraft desktop version and commit in About and connection status, independently of the immutable target version (#23).
+- Help > About, copyable immutable development build identity, --version-json and portable manifest provenance (#19).
+- Independent source tabs, multi-select Open, New/Save/Save As and keyboard shortcuts; version/revision in the title bar and version in manifest (#5).
+- External-to-editor system clipboard regression test (#5).
 - Communication panel with bounded MCP method, direction, result and timing metadata, including isolated native staging, and Copy communication.
 - Read-only user parameter snapshot from the generated SolidCraft design (name, expression, value, unit).
 - Copy output action and selectable output text.
@@ -12,10 +17,15 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Upgrade embedded Forge DEV from Step0040 to Step0050; include straight and curved slot examples and native acceptance (#19).
+- Align light and dark Remote colors with the SolidCraft 0.53 palette, including editor, menus, controls, diagnostics and readable Run/status colors (#14).
+- Remove duplicate application heading, add functional menus, consistent light/dark styling and primary Run action, connection/version status strip and bounded expandable diagnostics dock (#6).
 - Rename visible Build action to Run; retain existing control API IDs.
 - Display connection state and Reconnect; retain a verified native connection across successful runs and opening another Python model.
 
 ### Fixed
+- Native window close and File > Exit now offer explicit save/discard/cancel for modified tabs; active CAD operations are not abandoned (#21).
+- Launch the Windows desktop without a command prompt; suppress console windows for CLI/worker children (#7).
 - Default SolidCraft control port is 27878.
 - Enable eframe's real OS clipboard backend (previously simulated in-app only), so copying to and pasting from other applications can work.
 - Show the actual endpoint and configured executable on relevant connection failures; capture bounded, redacted CLI stderr instead of discarding it.

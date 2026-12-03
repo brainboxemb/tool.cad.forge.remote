@@ -10,7 +10,8 @@ import sys
 import threading
 import time
 
-from . import preview, runtime_dependency
+from . import identity, preview, runtime_dependency
+from .console import echo
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -57,6 +58,9 @@ class Build:
     def prepare_runtime(self):
         self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
         self.report["shared_runtime_revision"] = self.config["shared_runtime"]["revision"]
+        self.identity = identity.create(ROOT, self.runtime_path, self.config)
+        self.report["build_identity"] = self.identity
+        (self.output / "build-identity.json").write_text(json.dumps(self.identity, indent=2), encoding="utf-8")
 
     def dependencies(self):
         lock = ROOT / "Cargo.lock"
@@ -77,7 +81,12 @@ class Build:
         runtime_dependency.prepare_sources(ROOT, self.runtime_path, self._command)
 
     def runtime(self):
-        self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
+        # A combined desktop qualification uses the desktop feature graph once.
+        # Standalone runtime/native profiles remain free of GUI dependencies.
+        if "desktop-build" in self.actions:
+            self._cargo("runtime-unit", "test", "--lib")
+        else:
+            self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
 
     def worker_build(self):
         self._cargo("worker-build", "build", "--no-default-features", "--features", "native-runtime", "--example", "native_worker")
@@ -122,6 +131,9 @@ class Build:
         self._command(name, *command, env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
 
     def _cargo(self, name, action, *args, env=None):
+        env = dict(os.environ if env is None else env)
+        env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
+        env["FORGE_REMOTE_BUILD_IDENTITY"] = json.dumps(self.identity, separators=(",", ":"), ensure_ascii=True)
         self._command(name, "cargo", action, "--locked", *args, env=env)
 
     def _executable(self, name):
@@ -133,6 +145,7 @@ class Build:
     def _command(self, label, *args, env=None):
         command = [str(arg) for arg in args]
         env = dict(os.environ if env is None else env)
+        env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONPATH"] = str(ROOT / "modules/ci/src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         print("+", command, flush=True)
         log_path = self.logs / f"{label}.log"
@@ -143,7 +156,7 @@ class Build:
                 for line in process.stdout:
                     log.write(line)
                     log.flush()
-                    print(line, end="", flush=True)
+                    echo(line)
             reader = threading.Thread(target=drain, daemon=True)
             reader.start()
             try:

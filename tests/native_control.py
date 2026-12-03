@@ -13,6 +13,8 @@ import threading
 import time
 import tempfile
 from pathlib import Path
+from x11_close import request_close
+from solidcraft_host import executable
 
 
 def main():
@@ -28,7 +30,7 @@ def main():
     native_host = '--solidcraft' in sys.argv
     if native_host:
         root = Path(sys.argv[sys.argv.index('--solidcraft') + 1])
-        cli, desktop = (next(root.rglob(name)).resolve() for name in ('solidcraft-cli', 'solidcraft'))
+        cli, desktop = (executable(root, name) for name in ('solidcraft-cli', 'solidcraft'))
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             cad_port = sock.getsockname()[1]
@@ -49,6 +51,8 @@ def main():
                             " -u " + shlex.quote(str(peer)) + " success\n", encoding="utf-8")
         fake_cli.chmod(0o700)
         env["FORGE_REMOTE_CLI"] = str(fake_cli)
+        release = Path(workspace.name) / "close-release"
+        env["FORGE_TEST_CLOSE_RELEASE"] = str(release)
     process = subprocess.Popen([sys.argv[1]], env=env, stdout=subprocess.PIPE,
                                text=True, bufsize=1)
     lines = queue.Queue()
@@ -90,6 +94,14 @@ def main():
 
         info = rpc("app.info")
         assert info["instance"] == process.pid
+        version_text = subprocess.check_output([sys.argv[1],"--version"],text=True,timeout=10).strip()
+        assert version_text.startswith(f'Forge CAD Remote {info["version"]}-dev · {info["revision"]} · Forge DEV ')
+        identity = json.loads(subprocess.check_output([sys.argv[1], "--version-json"], text=True, timeout=10))
+        assert identity == info["build_identity"]
+        assert identity["remote_commit"].startswith(info["revision"])
+        assert identity["forge"]["step"].startswith("step")
+        expected_revision = subprocess.check_output(["git","rev-parse","--short=12","HEAD"],text=True).strip()
+        assert info["revision"] == expected_revision, info
         assert info["native_runtime"] is native_host
         rpc("app.info", credential="wrong", error=-32001)
         rpc("does.not.exist", error=-32601)
@@ -109,13 +121,13 @@ def main():
         assert rpc("editor.get_source") == {"source": source, "revision": 1, "dirty": True}
         rpc("editor.set_source", {"source": "", "expected_revision": 0,
                                   "replace_dirty": True}, error=-32000)
-        rpc("editor.open", {"path":"existing.py"}, error=-32000)  # dirty guard
+        rpc("editor.open", {"path":"existing.py"}, error=-32000)  # missing file; dirty tab preserved
         rpc("editor.save_as", {"path":"../escape.py"}, error=-32000)
         assert rpc("editor.save_as", {"path":"model.py"})["dirty"] is False
         assert (source_workspace / "model.py").read_bytes() == source.encode()
         rpc("editor.save_as", {"path":"model.py"}, error=-32000)
         rpc("editor.open", {"path":"model.py"})
-        assert rpc("editor.get_source") == {"source":source,"revision":2,"dirty":False}
+        assert rpc("editor.get_source") == {"source":source,"revision":1,"dirty":False}
         rpc("ui.set_theme", {"dark": False})
         # The controls must have been observed in a real window frame, not synthesized.
         state = rpc("ui.state")
@@ -138,7 +150,7 @@ def main():
             # Xvfb has no window manager; ensure our actual window is visible and raised.
             window = subprocess.check_output(
                 ["xdotool", "search", "--onlyvisible", "--pid", str(process.pid),
-                 "--name", "^Forge CAD Remote$"], text=True).splitlines()[0]
+                 "--name", "^Forge CAD Remote "], text=True).splitlines()[0]
             subprocess.run(["xdotool", "windowraise", window, "windowfocus", window], check=True)
             return window
 
@@ -173,9 +185,73 @@ def main():
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 return ""
         clipboard = wait_for(clipboard_text, lambda v: "Opened local source" in v, 10)
-        evidence = {"result": "pass", "commands": sorted(commands), "ui_state": state,
+        # Discover and copy the actual Help > About dialog, rather than only testing RPC metadata.
+        click_control("ui.help_menu")
+        wait_for(lambda:rpc("ui.state"), lambda v:any(c["command"] == "ui.about" for c in v["controls"]), 10)
+        click_control("ui.about")
+        wait_for(lambda:rpc("ui.state"), lambda v:v["about_open"] and
+                 any(c["command"] == "ui.about_copy" for c in v["controls"]), 10)
+        about_screenshot = screenshot("native-about.png")
+        print("About controls:", json.dumps([c for c in rpc("ui.state")["controls"]
+              if c["command"].startswith("ui.about")]), flush=True)
+        click_control("ui.about_copy")
+        about_clipboard = wait_for(clipboard_text, lambda v:identity["remote_commit"] in v and
+                                   identity["archive_id"] in v, 10)
+        assert json.loads(about_clipboard) == identity
+        click_control("ui.about_close")
+        wait_for(lambda:rpc("ui.state"), lambda v:not v["about_open"], 10)
+        # A separate X11 clipboard owner supplies text; paste using real keyboard input.
+        saved = rpc("editor.get_source")
+        first = rpc("editor.tabs")["active"]
+        click_control("editor.new")
+        tabs = wait_for(lambda:rpc("editor.tabs"),lambda v:len(v["tabs"]) == 2,10)
+        second = tabs["active"]
+        assert second != first
+        rpc("editor.set_source", {"source":"stale","expected_revision":saved["revision"],"replace_dirty":True}, error=-32000)
+        click_control("editor.set_source")
+        pasted = "# external clipboard paste"
+        subprocess.run(["xclip","-selection","clipboard","-i"], input=pasted, text=True, check=True)
+        subprocess.run(["xdotool","key","--clearmodifiers","ctrl+v"],check=True)
+        actual = wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"] == pasted,10)
+        assert actual["dirty"]
+        # Opening a third file must leave the unsaved second tab intact.
+        (source_workspace / "third.py").write_text("# third file",encoding="utf-8")
+        rpc("editor.open",{"path":"third.py"})
+        third = rpc("editor.tabs")["active"]
+        assert third not in (first,second)
+        rpc("editor.select_tab",{"id":second})
+        assert rpc("editor.get_source")["source"] == pasted
+        rpc("editor.close_tab",{"id":third})
+        rpc("editor.close_tab", {"id":second},error=-32000)
+        rpc("editor.save_as", {"path":"pasted.py"})
+        rpc("editor.select_tab", {"id":first})
+        assert rpc("editor.get_source")["source"] == saved["source"]
+        rpc("editor.close_tab", {"id":second})
+        assert rpc("build.status")["state"] == "idle"
+        # Exercise the explicit collapse control and the real panel resize edge.
+        initial_height = rpc("ui.state")["dock_height"]
+        click_control("ui.dock_toggle")
+        wait_for(lambda:rpc("ui.state"),lambda v:not v["dock_expanded"] and v["dock_height"] < 65,10)
+        click_control("ui.dock_toggle")
+        expanded = wait_for(lambda:rpc("ui.state"),lambda v:v["dock_expanded"] and v["dock_height"] >= 145,10)
+        window = focus_editor()
+        grip = next(c["rect"] for c in expanded["controls"] if c["command"] == "ui.dock_grip")
+        x, y = int(grip["x"]+grip["width"]/2), int(grip["y"]+grip["height"]/2)
+        subprocess.run(["xdotool","mousemove","--window",window,str(x),str(y),"mousedown","1",
+                        "sleep","0.2","mousemove","--window",window,str(x),str(y-80),
+                        "sleep","0.2","mouseup","1"],check=True)
+        resized = wait_for(lambda:rpc("ui.state"),lambda v:v["dock_height"] > expanded["dock_height"]+30,10)
+        evidence = {"result": "pass", "dock_initial":initial_height,"dock_resized":resized["dock_height"], "external_paste":pasted, "version":info["version"], "revision":info["revision"], "build_identity":identity, "commands": sorted(commands), "ui_state": state,
                     "clipboard": clipboard,
+                    "about_screenshot": about_screenshot, "about_clipboard_matches": True,
                     "editor_screenshot": screenshot("native-editor.png")}
+        # Capture both real rendered palettes without changing the existing light-mode flow.
+        rpc("ui.set_theme", {"dark": True})
+        wait_for(lambda: rpc("ui.state"), lambda v: v["dark"], 10)
+        evidence["dark_editor_screenshot"] = screenshot("native-editor-dark.png")
+        rpc("ui.set_theme", {"dark": False})
+        wait_for(lambda: rpc("ui.state"), lambda v: not v["dark"], 10)
+        assert Path("native-editor.png").read_bytes() != Path("native-editor-dark.png").read_bytes()
         if not native_host:
             # Exercise real pointer and keyboard input against the rendered controls.
             window = focus_editor()
@@ -206,6 +282,21 @@ def main():
             wait_for(lambda: rpc("ui.state"), lambda v: any(
                 c["command"] == "build.start" and c["enabled"] for c in v["controls"]), 10)
             click("build.start")
+            try:
+                wait_for(lambda:rpc("build.status"), lambda v:v["state"] == "running", 10)
+                request_close(focus_editor())
+                prompt = wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"] and
+                                  any(c["command"] == "ui.close_cancel" for c in v["controls"]), 10)
+                assert not any(c["command"] in ("ui.close_save","ui.close_discard")
+                               for c in prompt["controls"]), prompt
+                assert process.poll() is None
+                assert rpc("build.status")["state"] == "running"
+                rpc("editor.new", error=-32000)
+                click_control("ui.close_cancel")
+                wait_for(lambda:rpc("ui.state"), lambda v:not v["close_prompt"], 10)
+            finally:
+                release.touch()
+            evidence["busy_close"] = {"worker_remained_running":True,"close_cancelled":True}
             built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] == "success", 15)
             assert built["result"]["content"][0]["text"] == "stub result"
             assert rpc("build.status")["job_id"] == 1
@@ -259,16 +350,23 @@ def main():
             assert abs(original["bodies"][0]["volume_mm3"] - 504) < .001
             assert rpc("connection.status")["mode"] == "native"
             model = "from forge import Box\nmodel = Box(20,10,5)\n"
-            rpc("editor.set_source", {"source": model, "expected_revision": 2, "replace_dirty": True})
+            rpc("editor.set_source", {"source": model, "expected_revision": rpc("editor.get_source")["revision"], "replace_dirty": True})
             rpc("connection.connect")
             connection = wait_for(lambda: rpc("connection.status"), lambda v: v["state"] != "busy")
             assert connection["state"] == "connected", connection
             assert connection["document"]["document_id"] == initial["document_id"]
+            independent_host = cad("ui.help")
+            observed = connection["host_build"]
+            assert observed["mode"] == "app", observed
+            assert observed["version"] == independent_host["version"], observed
+            assert observed["commit"] == (independent_host.get("commit") or "unknown"), observed
+            assert rpc("app.info")["build_identity"] == identity
             job = rpc("build.start")
             built = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert built["job_id"] == job["job_id"] and built["state"] == "success", built
             assert built["result"]["mode"] == "native", built
             assert rpc("connection.status")["state"] == "connected", built
+            assert rpc("connection.status")["host_build"] == observed
             assert "solid.box" in rpc("ui.state")["communication"]
             assert "parameters.list" in rpc("ui.state")["communication"]
             assert cad_token not in rpc("ui.state")["communication"]
@@ -299,6 +397,7 @@ def main():
             assert second["state"] == "success", second
             assert second["job_id"] == 2
             assert rpc("connection.status")["state"] == "connected"
+            assert rpc("connection.status")["host_build"] == observed
             rows = rpc("ui.state")["parameters"]
             assert any(row["name"] == "width_mm" and row["display_value"] == 60 for row in rows), rows
             independent_parameters = cad("engine.execute", {"command":"parameters.list","params":{"filter":"user"}})
@@ -309,6 +408,35 @@ def main():
             click_control("ui.parameters_tab")
             wait_for(lambda: rpc("ui.state"), lambda v: v["output_tab"] == "parameters", 10)
             parameter_screenshot = screenshot("native-parameters.png")
+            source_before = rpc("editor.get_source")
+            original_design = cad("document.revision")
+            def enter_width():
+                click_control("ui.parameter.width_mm")
+                subprocess.run(["xdotool", "key", "ctrl+a", "type", "80"], check=True)
+                subprocess.run(["xdotool", "key", "Return"], check=True)
+                wait_for(lambda:rpc("ui.state"), lambda v:v["parameter_pending"] == {"width_mm":80}, 10)
+            enter_width()
+            assert cad("document.revision") == original_design
+            click_control("ui.parameter_revert")
+            wait_for(lambda:rpc("ui.state"), lambda v:v["parameter_pending"] == {}, 10)
+            enter_width()
+            rpc("editor.set_source", {"source":"changed","expected_revision":revision,"replace_dirty":True}, error=-32000)
+            click_control("ui.parameter_apply")
+            applied = wait_for(lambda:rpc("build.status"), lambda v:v["job_id"] == 3 and v["state"] != "running", 220)
+            assert applied["state"] == "success", applied
+            assert applied["result"]["operation"] == "parameter_edit"
+            assert rpc("editor.get_source") == source_before
+            edited_design = cad("document.revision")
+            assert edited_design["document_id"] != original_design["document_id"]
+            edited_measure = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert abs(edited_measure["bodies"][0]["volume_mm3"] - 74*77*10) < .001
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":original_design["document_id"]}})
+            original_after = cad("engine.execute", {"command":"inspect.measure","params":{}})
+            assert abs(original_after["bodies"][0]["volume_mm3"] - 30780) < .001
+            cad("engine.execute", {"command":"document.activate","params":{"document_id":edited_design["document_id"]}})
+            assert rpc("ui.state")["parameter_pending"] == {}
+            evidence["interactive_parameter_edit"] = {"original":original_after,"edited":edited_measure,
+                "source_preserved":True,"reverted_before_apply":True}
             after = cad("document.revision")
             rpc("editor.set_source", {"source": "from forge import Box\nmodel = Box(0,10,5)\n",
                                       "expected_revision": revision, "replace_dirty": True})
@@ -316,6 +444,7 @@ def main():
             rpc("build.start")
             failed = wait_for(lambda: rpc("build.status"), lambda v: v["state"] != "running", 220)
             assert failed["state"] == "unknown_or_failed", failed
+            assert rpc("connection.status")["host_build"] is None
             assert cad("document.revision") == after, "Invalid source changed the desktop design"
             cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})
             preserved = cad("engine.execute", {"command":"inspect.measure","params":{}})
@@ -325,13 +454,65 @@ def main():
                              "open_tabs": tabs, "second_run": second, "parameter_snapshot": rows, "invalid_build": failed,
                              "copied_trace": copied_trace, "parameter_screenshot": parameter_screenshot,
                              "second_measure": second_measure, "connection_failure": connect_error,
-                             "authentication": "host-generated token file",
+                             "authentication": "host-generated token file", "observed_host_build": observed,
                              "build_screenshot": screenshot("native-build.png")})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        # Exercise the actual native close event, not an RPC shutdown shortcut.
+        current = rpc("editor.get_source")
+        if not current["dirty"]:
+            rpc("editor.set_source", {"source":current["source"] + "\\n# unsaved close probe",
+                                      "expected_revision":current["revision"],"replace_dirty":True})
+        original = rpc("editor.get_source")
+        if not native_host:
+            # Force an actual local save failure without permissions assumptions:
+            # an existing source file is temporarily replaced by a directory.
+            target = source_workspace / "model.py"
+            backup = source_workspace / "model.py.backup"
+            target.rename(backup)
+            target.mkdir()
+            try:
+                request_close(focus_editor())
+                wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"] and
+                         any(c["command"] == "ui.close_save" for c in v["controls"]), 10)
+                click_control("ui.close_save")
+                wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"] and bool(v["close_error"]), 10)
+                assert process.poll() is None
+                assert rpc("editor.get_source") == original
+                click_control("ui.close_cancel")
+                wait_for(lambda:rpc("ui.state"), lambda v:not v["close_prompt"], 10)
+            finally:
+                target.rmdir()
+                backup.rename(target)
+            evidence["failed_save_close"] = {"unsaved_source_preserved":True,"process_remained_open":True}
+        request_close(focus_editor())
+        wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"], 10)
+        click_control("ui.close_cancel")
+        wait_for(lambda:rpc("ui.state"), lambda v:not v["close_prompt"], 10)
+        assert rpc("editor.get_source") == original
+        request_close(focus_editor())
+        wait_for(lambda:rpc("ui.state"), lambda v:v["close_prompt"], 10)
+        click_control("ui.close_discard")
+        assert process.wait(timeout=15) == 0
+        # A fresh clean editor must close without confirmation.
+        clean = subprocess.Popen([sys.argv[1]], env=dict(env, FORGE_REMOTE_CONTROL_TOKEN=""))
+        try:
+            def clean_window():
+                result = subprocess.run(["xdotool","search","--onlyvisible","--pid",str(clean.pid),
+                                         "--name","^Forge CAD Remote "], capture_output=True,text=True)
+                return result.stdout.splitlines()
+            windows = wait_for(clean_window, bool, 30)
+            request_close(windows[0])
+            assert clean.wait(timeout=15) == 0
+        finally:
+            if clean.poll() is None:
+                clean.terminate()
+                clean.wait(timeout=10)
+        evidence["native_close"] = {"cancel_preserved_source":True,"discard_exited":True,"clean_exited":True}
         Path("native-control.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         print(json.dumps(evidence, indent=2))
     finally:
-        process.terminate()
+        if process.poll() is None:
+            process.terminate()
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:

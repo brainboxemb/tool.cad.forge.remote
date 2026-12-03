@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use crate::communication;
 use std::sync::{Arc, Mutex};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -16,13 +16,33 @@ pub const MAX_SOURCE: usize = 64 * 1024;
 pub struct Token {
     pub document_id: String,
     pub revision: String,
+    pub host_build: Option<HostBuild>,
+}
+
+/// Observed desktop identity, never inferred from the CLI or target version.
+#[derive(Clone, Debug)]
+pub struct HostBuild {
+    pub version: String,
+    pub commit: Option<String>,
+}
+
+impl HostBuild {
+    pub fn from_value(value: &Value) -> Option<Self> {
+        if value["mode"] != "app" { return None; }
+        Some(Self { version: bounded_text(&value["version"], 128)?,
+                    commit: bounded_text(&value["commit"], 128) })
+    }
+
+    pub fn as_json(&self) -> Value {
+        json!({"mode":"app","version":self.version,"commit":self.commit})
+    }
 }
 
 impl Token {
     pub fn from_native_revision(value: &Value) -> Result<Self, String> {
         let document_id = value["document_id"].as_str().filter(|s| !s.is_empty()).ok_or("Missing desktop document ID")?;
         let revision = value["revision"].as_u64().ok_or("Missing numeric desktop revision")?;
-        Ok(Self { document_id:document_id.into(), revision:revision.to_string() })
+        Ok(Self { document_id:document_id.into(), revision:revision.to_string(), host_build: HostBuild::from_value(&value["host_build"]) })
     }
 }
 
@@ -33,6 +53,8 @@ pub(crate) struct Session {
     next_id: u64,
     stderr: Arc<Mutex<Vec<u8>>>,
     stderr_done: Receiver<()>,
+    #[cfg(any(feature = "native-runtime", test))]
+    has_version: bool,
 }
 
 impl Drop for Session {
@@ -66,7 +88,7 @@ impl Session {
 
     fn start(cli: &str, args: &[String], required: &[&str]) -> Result<Self, String> {
         if cli.trim().is_empty() { return Err("Specify the SolidCraft CLI executable.".into()); }
-        let mut child = Command::new(cli)
+        let mut child = crate::process::quiet_command(cli)
             .args(args)
             .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
             .stdin(Stdio::piped())
@@ -100,7 +122,9 @@ impl Session {
                 }
             }
         });
-        let mut session = Self { child, input, output, next_id: 1, stderr, stderr_done };
+        let mut session = Self { child, input, output, next_id: 1, stderr, stderr_done,
+            #[cfg(any(feature = "native-runtime", test))]
+            has_version: false };
         let init = session.request("initialize", json!({
             "protocolVersion":"2025-06-18", "capabilities":{},
             "clientInfo":{"name":"Forge CAD Remote","version":"0.1.0"}
@@ -111,6 +135,8 @@ impl Session {
         session.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
         let tools = session.request("tools/list", json!({}))?;
         require_named_tools(&tools, required)?;
+        #[cfg(any(feature = "native-runtime", test))]
+        { session.has_version = tools["tools"].as_array().is_some_and(|rows| rows.iter().any(|tool| tool["name"] == "version")); }
         Ok(session)
     }
 
@@ -172,6 +198,13 @@ impl Session {
     #[cfg(any(feature = "native-runtime", test))]
     pub(crate) fn native_call(&mut self, command: &str, params: Value) -> Result<Value, String> {
         self.tool("execute", json!({"command":command,"params":params}))
+    }
+
+    #[cfg(any(feature = "native-runtime", test))]
+    pub(crate) fn app_build(&mut self) -> Option<HostBuild> {
+        if !self.has_version { return None; }
+        let value = self.tool("version", json!({})).ok()?;
+        HostBuild::from_value(&value)
     }
 
     #[cfg(any(feature = "native-runtime", test))]
@@ -241,12 +274,29 @@ fn token(result: &Value) -> Result<Token, String> {
     let payload = payload(result)?;
     let get = |key| payload[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned)
         .ok_or_else(|| format!("Missing {key} in plugin status."));
-    Ok(Token { document_id: get("document_id")?, revision: get("revision")? })
+    Ok(Token { document_id: get("document_id")?, revision: get("revision")?, host_build: None })
+}
+
+fn bounded_text(value: &Value, limit: usize) -> Option<String> {
+    let text = value.as_str()?;
+    (!text.trim().is_empty() && text.len() <= limit && !text.chars().any(char::is_control))
+        .then(|| text.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_observed_app_identity_is_accepted() {
+        let v = HostBuild::from_value(&json!({"mode":"app","version":"0.53.0","commit":"abc"})).unwrap();
+        assert_eq!(v.version,"0.53.0");
+        assert_eq!(v.as_json()["commit"],"abc");
+        for invalid in [json!({"mode":"headless","version":"0.53.0"}), json!({"mode":"app"}),
+                        json!({"mode":"app","version":"0.53.0\nother"}), json!({"mode":"app","version":"x".repeat(129)})] {
+            assert!(HostBuild::from_value(&invalid).is_none());
+        }
+    }
+
     #[test]
     fn exact_tools_required() {
         assert!(require_tools(&json!({"tools":[{"name":STATUS},{"name":BUILD}]})).is_ok());
@@ -269,7 +319,7 @@ mod tests {
         let expected = session.status().unwrap();
         assert_eq!(expected.document_id, "stub-document");
         assert!(session.build("from forge import Box", &expected).is_ok());
-        let stale = Token { document_id:expected.document_id, revision:"stale".into() };
+        let stale = Token { document_id:expected.document_id, revision:"stale".into(), host_build: None };
         assert!(session.build("from forge import Box", &stale).unwrap_err().contains("changed"));
         assert!(open("missing-tool").is_err());
         assert!(open("bad-protocol").is_err());
@@ -290,6 +340,10 @@ mod tests {
         let open = |scenario: &str| Session::start(&python,
             &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &["execute", "open", "documents"]);
         let mut session = open("native-success").unwrap();
+        assert_eq!(session.app_build().unwrap().version, "0.53.0-fixture");
+        for scenario in ["native-no-version","native-headless-version","native-bad-version"] {
+            assert!(open(scenario).unwrap().app_build().is_none());
+        }
         let token = session.native_token().unwrap();
         assert_eq!(token.document_id, "stub-native");
         assert_eq!(token.revision, "7");

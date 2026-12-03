@@ -4,6 +4,9 @@ inputs:
   profile:
     description: Optional profile override
     default: ""
+  target:
+    description: Optional explicit runner label; select its compatible profile
+    default: ""
 outputs:
   matrix:
     description: Secondary runners selected by the build plan
@@ -24,11 +27,22 @@ runs:
       shell: bash
       env:
         BUILD_PROFILE: ${{ inputs.profile }}
+        BUILD_TARGET: ${{ inputs.target }}
       run: python modules/ci/run.py --dry-run --github-output "$GITHUB_OUTPUT"
+    - if: steps.plan.outputs.rust_enabled == 'true'
+      name: Isolate selected Rust toolchain
+      shell: bash
+      run: python modules/ci/src/buildctl/toolchain.py configure
     - if: steps.plan.outputs.rust_enabled == 'true'
       uses: dtolnay/rust-toolchain@master
       with:
         toolchain: ${{ steps.plan.outputs.rust }}
+    - if: steps.plan.outputs.rust_enabled == 'true'
+      name: Verify isolated toolchain before cache restore
+      shell: bash
+      env:
+        BUILD_RUST_VERSION: ${{ steps.plan.outputs.rust }}
+      run: python modules/ci/src/buildctl/toolchain.py verify
     - if: steps.plan.outputs.rust_enabled == 'true'
       uses: Swatinem/rust-cache@v2
       with:

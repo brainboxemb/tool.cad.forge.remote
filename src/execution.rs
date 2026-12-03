@@ -1,6 +1,8 @@
 //! UI-independent Build/Connect lifecycle. A real or stub backend executes the same work.
 use crate::{mcp, native};
 use serde_json::{Value, json};
+use crate::parameters::{Binding, Draft};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -15,9 +17,23 @@ impl Mode {
     }
 }
 
+/// Immutable native design bytes are private to the application, never RPC metadata.
+pub struct BuildOutput {
+    pub result: Value,
+    pub snapshot: Option<Arc<[u8]>>,
+}
+
+impl From<Value> for BuildOutput {
+    fn from(result: Value) -> Self { Self { result, snapshot: None } }
+}
+
 pub trait Backend {
     fn connect(&self, mode: Mode, cli: &str, port: u16) -> Result<mcp::Token, String>;
-    fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<Value, String>;
+    fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<BuildOutput, String>;
+    fn edit_parameters(&self, _cli: &str, _port: u16, _token: &mcp::Token,
+                       _snapshot: &[u8], _draft: &Draft) -> Result<BuildOutput, String> {
+        Err("Parameter editing requires the native runtime".into())
+    }
 }
 
 pub const DEFAULT_CAD_PORT: u16 = 27878;
@@ -31,22 +47,27 @@ impl Backend for NativeBackend {
             Mode::Plugin => mcp::connect(cli, port),
         }
     }
-    fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<Value, String> {
+    fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<BuildOutput, String> {
         match mode {
             Mode::Native => native::build(cli, port, source, token),
-            Mode::Plugin => mcp::build(cli, port, source, token),
+            Mode::Plugin => mcp::build(cli, port, source, token).map(Into::into),
         }
+    }
+    fn edit_parameters(&self, cli: &str, port: u16, token: &mcp::Token,
+                       snapshot: &[u8], draft: &Draft) -> Result<BuildOutput, String> {
+        native::edit_parameters(cli, port, token, snapshot, draft)
     }
 }
 
 pub enum Work {
     Connect { mode: Mode, cli: String, port: u16 },
     Build { mode: Mode, cli: String, port: u16, source: String, token: mcp::Token },
+    EditParameters { cli: String, port: u16, token: mcp::Token, snapshot: Arc<[u8]>, draft: Draft },
 }
 
 pub enum Reply {
     Connected(Result<mcp::Token, String>),
-    Built(Result<Value, String>),
+    Built(Result<BuildOutput, String>),
 }
 
 impl Work {
@@ -54,6 +75,7 @@ impl Work {
         match self {
             Self::Connect { mode, cli, port } => Reply::Connected(backend.connect(mode, &cli, port)),
             Self::Build { mode, cli, port, source, token } => Reply::Built(backend.build(mode, &cli, port, &source, &token)),
+            Self::EditParameters { cli, port, token, snapshot, draft } => Reply::Built(backend.edit_parameters(&cli, port, &token, &snapshot, &draft)),
         }
     }
 }
@@ -70,12 +92,13 @@ pub struct Execution {
     job_id: u64,
     status: &'static str,
     result: Option<Value>,
+    snapshot: Option<Arc<[u8]>>,
 }
 
 impl Default for Execution {
     fn default() -> Self {
         Self { mode: Mode::Native, cli: "solidcraft-cli".into(), port: DEFAULT_CAD_PORT, token: None,
-               pending: None, job_id: 0, status: "idle", result: None }
+               pending: None, job_id: 0, status: "idle", result: None, snapshot: None }
     }
 }
 
@@ -89,6 +112,7 @@ impl Execution {
         self.require_idle()?;
         self.mode = mode;
         self.token = None;
+        self.snapshot = None;
         Ok(())
     }
     pub fn configure(&mut self, cli: String, port: u16) -> Result<(), String> {
@@ -97,14 +121,17 @@ impl Execution {
         self.cli = cli;
         self.port = port;
         self.token = None;
+        self.snapshot = None;
         Ok(())
     }
+    pub fn host_build(&self) -> Option<&mcp::HostBuild> { self.token.as_ref()?.host_build.as_ref() }
     pub fn connection_status(&self) -> Value {
         json!({
             "mode": self.mode.name(),
             "port": self.port,
             "state": if self.busy() {"busy"} else if self.connected() {"connected"} else {"disconnected"},
-            "document":self.token.as_ref().map(|t| json!({"document_id":t.document_id,"revision":t.revision}))
+            "document":self.token.as_ref().map(|t| json!({"document_id":t.document_id,"revision":t.revision})),
+            "host_build":self.host_build().map(mcp::HostBuild::as_json)
         })
     }
     pub fn build_status(&self) -> Value {
@@ -113,6 +140,7 @@ impl Execution {
     pub fn begin_connect(&mut self) -> Result<Work, String> {
         self.require_idle()?;
         self.token = None;
+        self.snapshot = None;
         self.pending = Some(Pending::Connect);
         Ok(Work::Connect { mode:self.mode, cli:self.cli.clone(), port:self.port })
     }
@@ -122,12 +150,36 @@ impl Execution {
             return Err("Source must contain 1–65536 UTF-8 bytes".into());
         }
         let token = self.token.take().ok_or("Connect before building")?;
+        self.snapshot = None;
         self.pending = Some(Pending::Build);
         self.job_id += 1;
         self.status = "running";
         self.result = None;
         Ok(Work::Build { mode:self.mode, cli:self.cli.clone(), port:self.port, source:source.to_owned(), token })
     }
+    pub fn parameter_binding(&self, source_tab: u64, source_revision: u64) -> Option<Binding> {
+        if self.mode != Mode::Native || self.busy() || self.snapshot.is_none() { return None; }
+        let token = self.token.as_ref()?;
+        Some(Binding { source_tab, source_revision, document_id:token.document_id.clone(),
+                       document_revision:token.revision.clone() })
+    }
+
+    pub fn begin_parameter_edit(&mut self, draft: &Draft, source_tab: u64,
+                                source_revision: u64) -> Result<Work, String> {
+        self.require_idle()?;
+        let current = self.parameter_binding(source_tab, source_revision)
+            .ok_or("No verified generated design snapshot")?;
+        draft.changes(&current)?;
+        let token = self.token.take().expect("verified binding has a token");
+        let snapshot = self.snapshot.take().expect("verified binding has a snapshot");
+        self.pending = Some(Pending::Build);
+        self.job_id += 1;
+        self.status = "running";
+        self.result = None;
+        Ok(Work::EditParameters { cli:self.cli.clone(), port:self.port, token,
+            snapshot, draft:draft.clone() })
+    }
+
     pub fn complete(&mut self, reply: Reply) -> Result<String, String> {
         match (self.pending, reply) {
             (Some(Pending::Connect), Reply::Connected(result)) => {
@@ -144,11 +196,13 @@ impl Execution {
             (Some(Pending::Build), Reply::Built(result)) => {
                 self.pending = None;
                 match result {
-                    Ok(result) => {
+                    Ok(output) => {
+                        let result = output.result;
                         self.status = "success";
                         self.token = if self.mode == Mode::Native {
                             mcp::Token::from_native_revision(&result["connection"]).ok()
                         } else { None };
+                        self.snapshot = if self.token.is_some() { output.snapshot } else { None };
                         let followup = if self.token.is_some() {
                             "Connected; ready for next Run."
                         } else { "Reconnect before next Run." };
@@ -175,6 +229,7 @@ impl Execution {
             self.result = Some(json!({"error":"Worker ended without a reply"}));
         }
         self.token = None;
+        self.snapshot = None;
     }
 
     fn require_idle(&self) -> Result<(), String> {
@@ -193,16 +248,17 @@ mod tests {
             assert_eq!(mode, self.mode);
             assert_eq!(cli, "fake-cli");
             assert_eq!(port, 1234);
-            Ok(mcp::Token {document_id:"doc".into(), revision:"revision".into()})
+            Ok(mcp::Token {document_id:"doc".into(), revision:"revision".into(),
+                host_build: (mode == Mode::Native).then(||mcp::HostBuild {version:"fixture".into(),commit:None})})
         }
-        fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<Value, String> {
+        fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<BuildOutput, String> {
             assert_eq!(mode, self.mode);
             assert_eq!(cli, "fake-cli");
             assert_eq!(port, 1234);
             assert_eq!(source, "Box(1,2,3)");
             assert_eq!(token.document_id, "doc");
             assert_eq!(token.revision, "revision");
-            if self.fail { Err("stub error".into()) } else { Ok(json!({"stub":true})) }
+            if self.fail { Err("stub error".into()) } else { Ok(json!({"stub":true}).into()) }
         }
     }
 
@@ -260,12 +316,41 @@ mod tests {
         state.complete(work.run(&stub)).unwrap();
         state.begin_build("Box(1,2,3)").unwrap();
         state.complete(Reply::Built(Ok(json!({
-            "connection": {"document_id":"new-tab","revision":8}
-        })))).unwrap();
+            "connection": {"document_id":"new-tab","revision":8,"host_build":{"mode":"app","version":"refreshed"}}
+        }).into()))).unwrap();
         assert!(state.connected());
         assert_eq!(state.connection_status()["document"]["document_id"], "new-tab");
+        assert_eq!(state.connection_status()["host_build"]["version"], "refreshed");
         let work = state.begin_build("Box(1,2,3)").unwrap();
         assert!(matches!(work, Work::Build { token, .. } if token.document_id == "new-tab" && token.revision == "8"));
+    }
+
+    #[test]
+    fn edit_requires_immutable_snapshot_and_current_source_binding() {
+        let mut state = Execution::default();
+        let stub = Stub { mode:Mode::Native, fail:false };
+        state.configure("fake-cli".into(), 1234).unwrap();
+        let work = state.begin_connect().unwrap();
+        state.complete(work.run(&stub)).unwrap();
+        assert!(state.parameter_binding(1,3).is_none());
+        state.begin_build("Box(1,2,3)").unwrap();
+        state.complete(Reply::Built(Ok(BuildOutput {
+            result:json!({"connection":{"document_id":"generated","revision":8}}),
+            snapshot:Some(Arc::from(&b"immutable design"[..]))
+        }))).unwrap();
+        let binding = state.parameter_binding(1,3).unwrap();
+        let mut draft = Draft::from_snapshot(binding.clone(), &json!([{
+            "name":"width_mm","expression":"60","unit":"mm","display_value":60,
+            "source":"user","uses":[],"error":null
+        }])).unwrap();
+        draft.set_value(&binding,"width_mm",80.0).unwrap();
+        assert!(state.begin_parameter_edit(&draft,2,3).is_err());
+        assert!(state.begin_parameter_edit(&draft,1,4).is_err());
+        let work = state.begin_parameter_edit(&draft,1,3).unwrap();
+        assert!(matches!(work, Work::EditParameters { snapshot, .. } if &*snapshot == b"immutable design"));
+        assert!(state.busy());
+        state.worker_lost();
+        assert!(state.parameter_binding(1,3).is_none());
     }
 
     #[test]
@@ -284,5 +369,6 @@ mod tests {
         state.set_mode(Mode::Plugin).unwrap();
         assert!(!state.connected());
         assert_eq!(state.connection_status()["mode"], "plugin");
+        assert!(state.connection_status()["host_build"].is_null());
     }
 }

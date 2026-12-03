@@ -1,3 +1,3 @@
-# First preview feedback: full Linux regression, then Windows platform.
+# Incoming read-only semantic gateway only: core and stub tests.
 schema: 1
-profile: preview
+profile: fast

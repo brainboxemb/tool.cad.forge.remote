@@ -10,7 +10,7 @@ from buildctl.preview import package
 
 
 NATIVE_CASES = ("box", "parametric_box", "sketch_plate", "component",
-                "invalid_dimension", "syntax_error")
+                "invalid_dimension", "syntax_error", "slot_straight", "slot_arc_center", "slot_arc_three_point")
 
 
 class PreviewTests(unittest.TestCase):
@@ -54,17 +54,24 @@ class PreviewTests(unittest.TestCase):
                 "result":"passed","binary_sha256":digest,"cases":{name:{"result":"passed"} for name in NATIVE_CASES}}))
             (root / "docs/preview").mkdir(parents=True)
             (root / "docs/preview/README.md").write_text("Instructions")
+            (root / "Cargo.toml").write_text('[package]\nversion = "0.1.0"\n', encoding="utf-8")
             (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n", encoding="utf-8")
             for manual in ("user_manual.md", "developer_manual.md"):
                 (root / "docs" / manual).write_text(manual, encoding="utf-8")
             (root / "tests/fixtures/models").mkdir(parents=True)
             (root / "tests/fixtures/models/parameter_box.py").write_text("# Example")
-            with patch("buildctl.preview.subprocess.check_output", return_value="a"*40):
+            (root / "build").mkdir()
+            identity = {"remote_commit": "a"*40, "runtime": {"revision": "b"*40}, "archive_id": "example-dev-build"}
+            (root / "build/build-identity.json").write_text(json.dumps(identity))
+            with patch("buildctl.preview.subprocess.check_output", side_effect=["a"*40, json.dumps(identity)]):
                 manifest = package(root, binary, {"shared_runtime":{"revision":"b"*40},
                                                   "toolchain":{"solidcraft":"0.53.0"}})
             output = root / "build/preview"
             self.assertEqual((output / binary.name).read_bytes(), b"fixture")
             self.assertEqual(manifest["binary_sha256"], digest)
+            self.assertEqual(manifest["version"], "0.1.0")
+            self.assertEqual(manifest["build_identity"], identity)
+            self.assertEqual((output / "BUILD_ID.txt").read_text().strip(), "example-dev-build")
             self.assertTrue((output / "examples/box.py").is_file())
             self.assertTrue((output / "examples/invalid_box.py").is_file())
             self.assertTrue((output / "manifest.json").is_file())

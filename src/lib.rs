@@ -5,6 +5,9 @@ pub mod document;
 pub mod document_io;
 pub mod execution;
 pub mod mcp;
+pub mod mcp_server;
+pub mod parameters;
+pub mod process;
 
 #[cfg(feature = "native-runtime")]
 pub mod native;
@@ -13,15 +16,21 @@ pub mod native;
 pub mod native {
     //! A development build without the runtime never pretends to execute models.
     use crate::mcp::Token;
-    use serde_json::Value;
+    use crate::execution::BuildOutput;
+    use crate::parameters::Draft;
 
     pub fn connect(_: &str, _: u16) -> Result<Token, String> {
         Err("Native runtime is not included in this development build".into())
     }
-    pub fn build(_: &str, _: u16, _: &str, _: &Token) -> Result<Value, String> {
+    pub fn build(_: &str, _: u16, _: &str, _: &Token) -> Result<BuildOutput, String> {
+        Err("Native runtime is not included in this development build".into())
+    }
+    pub fn edit_parameters(_: &str, _: u16, _: &Token, _: &[u8], _: &Draft) -> Result<BuildOutput, String> {
         Err("Native runtime is not included in this development build".into())
     }
     pub fn worker_main() {
         println!("{{\"ok\":false,\"error\":\"Native runtime is not included\"}}");
     }
 }
+
+pub mod workspace;

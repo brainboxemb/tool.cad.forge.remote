@@ -2,6 +2,8 @@
 import hashlib
 import json
 import math
+import struct
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -18,6 +20,18 @@ def worker(remote, cli, source, workspace):
         return json.loads(run.stdout)
     except ValueError as exc:
         raise AssertionError(f"Worker did not return JSON: {run.stdout!r}; {run.stderr!r}") from exc
+
+
+def parameter_stage(remote, cli, source, table, workspace, changes):
+    workspace.mkdir()
+    shutil.copyfile(source, workspace / "source.sc")
+    request = {"operation":"parameter_edit", "cli":str(cli), "workspace":str(workspace),
+               "binding":{"source_tab":1,"source_revision":3,"document_id":"generated",
+                          "document_revision":"8"},
+               "parameters":table["parameters"], "changes":changes}
+    run = subprocess.run([str(remote), "--native-worker"], input=json.dumps(request),
+                         capture_output=True, encoding="utf-8", timeout=140, check=True)
+    return json.loads(run.stdout)
 
 
 def native_commands(cli, design, commands):
@@ -76,6 +90,12 @@ def main():
                          [24000 - 160 * math.pi]),
         "component": ((fixtures / "component_context.py").read_text(encoding="utf-8"),
                       [1000, 500 * math.pi, 24000]),
+        "slot_straight": ((fixtures / "center_point_slot.py").read_text(encoding="utf-8"),
+                          [80 * 80 * 5 - (20 * 8 + math.pi * 4**2) * 5]),
+        "slot_arc_center": ((fixtures / "arc_center_slot.py").read_text(encoding="utf-8"),
+                            [80 * 80 * 5 - (20 * math.radians(120) * 6 + math.pi * 3**2) * 5]),
+        "slot_arc_three_point": ((fixtures / "arc_three_point_slot.py").read_text(encoding="utf-8"),
+                                 [80 * 80 * 5 - (20 * math.pi * 6 + math.pi * 3**2) * 5]),
     }
     negative = {
         "invalid_dimension": ("from forge import Box\nmodel = Box(0,10,5)\n", "INVALID_DIMENSION"),
@@ -86,6 +106,14 @@ def main():
     report = Path("native-headless-evidence.json")
     failures = []
     try:
+        if sys.platform == "win32" and remote.name.lower() == "forge-cad-remote.exe":
+            binary = remote.read_bytes()
+            assert binary[:2] == b"MZ"
+            offset = struct.unpack_from("<I", binary, 0x3c)[0]
+            assert binary[offset:offset+4] == b"PE\0\0"
+            subsystem = struct.unpack_from("<H", binary, offset + 24 + 68)[0]
+            evidence["windows_subsystem"] = subsystem
+            assert subsystem == 2, "Desktop executable must use Windows GUI subsystem"
         with tempfile.TemporaryDirectory(prefix="native-worker-ci-") as directory:
             root = Path(directory)
             evidence["workspace_input"] = str(root)
@@ -126,6 +154,23 @@ def main():
                         entry["after_change_measure"] = results[3]
                         assert not results[2]["errors"] and results[2]["recomputed"] >= 1, results[2]
                         check_measure(results[3], [74 * 77 * 10])
+                        original = design.read_bytes()
+                        valid = root / "parameter-stage-valid"
+                        changed = parameter_stage(remote, cli, design, results[1], valid, {"width_mm":80})
+                        assert changed["ok"] is True, changed
+                        check_measure(changed["result"]["measure"], [74 * 77 * 10])
+                        check_measure(native_commands(cli, valid / "edited.sc",
+                                     [("inspect.measure", {})])[0], [74 * 77 * 10])
+                        assert design.read_bytes() == original
+                        for case, values in [("derived", {"inner_mm":80}), ("invalid", {"height_mm":0})]:
+                            dest = root / ("parameter-stage-" + case)
+                            refused = parameter_stage(remote, cli, design, results[1], dest, values)
+                            assert refused["ok"] is False, refused
+                            assert not (dest / "edited.sc").exists()
+                            assert design.read_bytes() == original
+                        entry["staged_parameter_edit"] = changed["result"]
+                        entry["staged_parameter_refusals"] = ["derived", "invalid"]
+
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)

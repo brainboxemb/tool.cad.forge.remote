@@ -2,25 +2,35 @@
 //! Geometry is staged in a separate SolidCraft session and only a finished file is opened.
 use crate::mcp::{self, Session, Token};
 use crate::communication;
+use crate::execution::BuildOutput;
+use crate::parameters::Draft;
+use std::sync::Arc;
 use forge_runtime::{Host, HostError, Request};
 use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod parameter_stage;
+
 const MAX_REPLY: u64 = 1024 * 1024;
+const MAX_EDIT_SNAPSHOT: u64 = 16 * 1024 * 1024;
 // RustPython's unoptimized native import frames exceed ordinary Rust test-thread stacks.
 // Keep its native stack guard and Python recursion limit enabled.
 const VM_STACK_BYTES: usize = 32 * 1024 * 1024;
 
 pub fn connect(cli: &str, port: u16) -> Result<Token, String> {
-    Session::desktop(cli, port, None, &["execute", "open", "documents"])?.native_token()
+    let mut session = Session::desktop(cli, port, None, &["execute", "open", "documents"])?;
+    let host_build = session.app_build();
+    let mut token = session.native_token()?;
+    token.host_build = host_build;
+    Ok(token)
 }
 
-pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Value, String> {
+pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<BuildOutput, String> {
     if source.trim().is_empty() || source.len() > mcp::MAX_SOURCE {
         return Err("Source must contain 1–65536 UTF-8 bytes.".into());
     }
@@ -35,7 +45,45 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Val
     if !output.is_file() {
         return Err("Native worker did not produce a design file.".into());
     }
-    let mut desktop = Session::desktop(cli, port, Some(&workspace), &["execute", "open", "documents"])?;
+    publish_stage(cli, port, expected, stage, &workspace, &output, result, "build")
+}
+
+pub fn edit_parameters(cli: &str, port: u16, expected: &Token, snapshot: &[u8],
+                       draft: &Draft) -> Result<BuildOutput, String> {
+    if draft.binding().document_id != expected.document_id ||
+        draft.binding().document_revision != expected.revision ||
+        snapshot.is_empty() || snapshot.len() as u64 > MAX_EDIT_SNAPSHOT {
+        return Err("Invalid or stale generated design snapshot".into());
+    }
+    let mut desktop = Session::desktop(cli, port, None, &["execute", "open", "documents"])?;
+    check_token(&mut desktop, expected)?;
+    drop(desktop);
+    let stage = tempfile::Builder::new().prefix("forge-parameter-edit-").tempdir().map_err(|e|e.to_string())?;
+    let workspace = canonical_workspace(stage.path())?;
+    std::fs::write(workspace.join("source.sc"), snapshot).map_err(|e|e.to_string())?;
+    let mut request = draft.worker_request(draft.binding())?;
+    request["cli"] = json!(cli);
+    request["workspace"] = json!(workspace.to_str().ok_or("Non-UTF-8 workspace")?);
+    let result = run_child_request(request)?;
+    let output = workspace.join("edited.sc");
+    if !output.is_file() { return Err("Parameter worker produced no edited design".into()); }
+    let mut published = publish_stage(cli, port, expected, stage, &workspace, &output, result, "parameter_edit")?;
+    if published.result["connection"].is_object() &&
+        draft.verify_edited(&published.result["parameters"]).is_err() {
+        // The new tab was already opened. Do not retry publication or retain a stale binding.
+        published.result["connection"] = Value::Null;
+        published.result["connection_warning"] = json!("Edited copy opened, but desktop parameter verification failed; reconnect.");
+        published.snapshot = None;
+    }
+    Ok(published)
+}
+
+fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempfile::TempDir,
+                 workspace: &Path, output: &Path, result: Value, operation: &str)
+                 -> Result<BuildOutput, String> {
+    // Capture before the desktop opens the file; never use a mutable path for a later edit.
+    let snapshot = capture_snapshot(output);
+    let mut desktop = Session::desktop(cli, port, Some(workspace), &["execute", "open", "documents"])?;
     check_token(&mut desktop, expected)?;
     // From here the desktop may have opened the file even if its reply is lost. Keep it.
     let _retained_directory = stage.keep();
@@ -44,14 +92,16 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Val
         .map_err(|e| format!("Build staged at {path}, but desktop open failed or outcome is unknown: {e}"))?;
     // Publication already succeeded. An observation failure must not turn it into
     // a failed/retried build. Only retain a connection to a newly observed tab.
-    let mut reply = json!({"mode":"native","design_path":path,"build":result,"desktop_open":opened});
+    let mut reply = json!({"mode":"native","operation":operation,"design_path":path,"build":result,"desktop_open":opened});
     match desktop.native_token() {
         Ok(current) if current.document_id != expected.document_id && published_tab(&mut desktop, &current, path) => {
             let parameters = desktop.native_call("parameters.list", json!({"filter":"user"}));
+            let host_build = desktop.app_build().map(|value| value.as_json());
             match desktop.native_token() {
                 Ok(confirmed) if confirmed.document_id == current.document_id && confirmed.revision == current.revision => {
                     reply["connection"] = json!({"document_id": confirmed.document_id,
-                        "revision": confirmed.revision.parse::<u64>().expect("native revision is numeric")});
+                        "revision": confirmed.revision.parse::<u64>().expect("native revision is numeric"),
+                        "host_build": host_build});
                     match parameters {
                         Ok(value) if value["parameters"].is_array() => reply["parameters"] = value["parameters"].clone(),
                         Ok(_) => reply["parameter_warning"] = json!("Unexpected parameter response"),
@@ -63,7 +113,15 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Val
         }
         _ => reply["connection_warning"] = json!("Published design, but could not verify new active tab; reconnect."),
     }
-    Ok(reply)
+    let snapshot = if reply["connection"].is_object() && reply["parameters"].is_array() { snapshot } else { None };
+    Ok(BuildOutput { result: reply, snapshot })
+}
+
+fn capture_snapshot(path: &Path) -> Option<Arc<[u8]>> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_EDIT_SNAPSHOT + 1).read_to_end(&mut bytes).ok()?;
+    (!bytes.is_empty() && bytes.len() as u64 <= MAX_EDIT_SNAPSHOT).then(||Arc::from(bytes))
 }
 
 // Bind the refreshed token to the exact staged file, not just any other active tab.
@@ -118,13 +176,17 @@ fn check_token(session: &mut Session, expected: &Token) -> Result<(), String> {
 }
 
 fn run_child(cli: &str, source: &str, workspace: &Path) -> Result<Value, String> {
+    run_child_request(json!({"cli":cli,"source":source,
+        "workspace":workspace.to_str().ok_or("Non-UTF-8 workspace")?}))
+}
+
+fn run_child_request(input: Value) -> Result<Value, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut child = Command::new(executable)
+    let mut child = crate::process::quiet_command(executable)
         .arg("--native-worker")
         .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn().map_err(|e| e.to_string())?;
-    let input = json!({"cli":cli,"source":source,"workspace":workspace.to_str().ok_or("Non-UTF-8 workspace")?});
     let sent = child.stdin.take().ok_or("Missing worker input").and_then(|mut pipe| {
         writeln!(pipe, "{input}").map_err(|_| "Cannot write worker input")
     });
@@ -196,8 +258,13 @@ fn worker() -> Result<Value, String> {
     if bytes.len() > 512 * 1024 { return Err("Worker input too large".into()); }
     let input: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let cli = input["cli"].as_str().ok_or("Missing CLI")?;
-    let source = input["source"].as_str().ok_or("Missing source")?;
     let workspace = canonical_workspace(Path::new(input["workspace"].as_str().ok_or("Missing workspace")?))?;
+    match input.get("operation").and_then(Value::as_str) {
+        Some("parameter_edit") => return parameter_stage::run(cli, &workspace, &input),
+        None | Some("build") => {}
+        _ => return Err("Unsupported worker operation".into()),
+    }
+    let source = input["source"].as_str().ok_or("Missing source")?;
     if source.trim().is_empty() || source.len() > mcp::MAX_SOURCE {
         return Err("Invalid source size".into());
     }
@@ -241,7 +308,7 @@ mod tests {
 
     #[test]
     fn published_token_must_name_the_generated_file() {
-        let token = Token { document_id: "new".into(), revision: "7".into() };
+        let token = Token { document_id: "new".into(), revision: "7".into(), host_build: None };
         let mut list = json!({"active_document_id":"new","documents":[
             {"document_id":"new","active":true,"path":"stage/model.sc"}
         ]});

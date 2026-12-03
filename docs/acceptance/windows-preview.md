@@ -45,3 +45,17 @@ Windows CI establishes native geometry, including the exact binary used in this 
 Verify default port 27878, selectable Run output and Copy output, Communication and Copy communication (no credentials), visible Connected state after opening a different source and successful Native Run, and a user parameter snapshot after a parameterized model. Verify failure output after attempting an unavailable port; reconnect only when necessary. Confirm no automatic execution on source open.
 
 Test normal SolidCraft Preferences control enablement and token-file discovery, CLI selection through Browse, and a deliberately unavailable port. Never copy or include token contents in the report.
+
+## Source workspace acceptance (#5)
+
+- Open several .py files at once; each appears in its own tab. New creates an empty source tab. Edit two tabs independently and switch between them. Open another file while one is dirty; the unsaved text must survive.
+- Save a named file and Save As for an untitled file, including the keyboard shortcuts. Attempt closing a dirty tab and the window; unsaved source must not disappear. Save before closing.
+- Copy text from Notepad and paste into the active editor using Ctrl+V; copy selected editor text back to Notepad. Run only the active tab, without reconnecting solely because a source tab changed.
+- Confirm version in native title, manifest.json and --version agree; the title build revision must match the prefix of manifest remote_commit.
+
+## Layout acceptance (#6)
+
+- One native application title; interior begins with File/Edit/View/Tools/Help, not a second application heading.
+- In light and dark themes check text contrast, selected tabs, enabled/disabled Run and connection state.
+- Drag the visible diagnostics grip up and down. Collapse and Expand must preserve the preferred expanded height and leave the status bar visible. Check at minimum window size, then maximize and resize again.
+- Check that menu Copy/Paste operate on the source editor and do not execute a model. Run output and Communication retain their own copy actions.

@@ -59,7 +59,7 @@ Local profile selection does not launch a CI matrix. CI reads root build.yml; wo
 
 ## Remote Control API (optional, local development)
 
-This is the Remote editor API, distinct from SolidCraft's desktop control/MCP connection. It is disabled without a random 64-hex-character FORGE_REMOTE_CONTROL_TOKEN. Bind is IPv4 loopback only; read FORGE_REMOTE_CONTROL_PORT from the launching terminal. Optional environment variables: FORGE_REMOTE_CLI, FORGE_REMOTE_CAD_PORT and FORGE_REMOTE_WORKSPACE (existing private directory). Configure executable paths locally only. Never expose the endpoint or share its token.
+This is the Remote editor API, distinct from SolidCraft's desktop control/MCP connection. It is disabled without a random 64-hex-character FORGE_REMOTE_CONTROL_TOKEN. Bind is IPv4 loopback only; read FORGE_REMOTE_CONTROL_PORT from redirected stdout (Windows GUI subsystem) or the launching terminal on Linux. Optional environment variables: FORGE_REMOTE_CLI, FORGE_REMOTE_CAD_PORT and FORGE_REMOTE_WORKSPACE (existing private directory). Configure executable paths locally only. Never expose the endpoint or share its token.
 
 Example launch in PowerShell from the portable directory:
 
@@ -71,7 +71,8 @@ $rng.Dispose()
 $env:FORGE_REMOTE_CONTROL_TOKEN = -join ($bytes | ForEach-Object { $_.ToString('x2') })
 $env:FORGE_REMOTE_CLI = 'C:\pad\naar\solidcraft-cli.exe'
 $env:FORGE_REMOTE_CAD_PORT = '27878'
-.\forge-cad-remote.exe
+Start-Process .\forge-cad-remote.exe -RedirectStandardOutput .\remote-stdout.log -RedirectStandardError .\remote-stderr.log
+# Inspect remote-stdout.log for FORGE_REMOTE_CONTROL_PORT.
 ```
 
 Use one UTF-8 JSON request line per TCP connection to 127.0.0.1 and the emitted Remote control port. Example client (Python standard library; use the actual port and token from your launch environment):
@@ -109,3 +110,55 @@ The visible button is Run; the stable control IDs build.start and build.status r
 The Linux desktop acceptance uses a host-generated token file in an isolated control directory, not an injected authentication token. A connection attempt before host startup must fail with the actual endpoint in a copyable diagnostic. Both native worker platform gates verify the bounded staging trace and independently query user parameters before the existing parameter recompute check. The GUI opens the same independently tested parameter_box.py fixture and compares its snapshot against a second direct desktop query.
 
 The portable archive includes the exact checkout CHANGELOG.md alongside both manuals and the qualified binary. The manifest commit identifies the preview; do not infer a production release from the Cargo package version.
+
+Workspace (src/workspace.rs) owns independent source tabs and a monotonic active revision. editor.tabs, editor.new, editor.select_tab and editor.close_tab extend the existing API; editor.save is local-only, editor.save_as retains no-clobber remote workspace rules. A stale revision cannot edit another tab. The build controller embeds the short Git revision from the actual checkout; direct Cargo builds show local build. Package version is not a release declaration.
+
+The native title displays the package version and checkout revision without changing the stable eframe application ID. --version reports the same identity without opening a window. The package manifest includes the Cargo version. The authenticated local controller may access open editor tabs; the optional workspace grant restricts direct filesystem operations, not the already-open source workspace.
+
+Windows uses the GUI subsystem for the desktop executable. Child CLI and worker launches use CREATE_NO_WINDOW without changing redirected stdin/stdout/stderr. Native Windows acceptance checks the PE subsystem and real worker JSON/geometry; manual acceptance checks actual window behavior. For developer control discovery use redirected stdout, not an assumed attached console.
+
+The diagnostics dock uses an exact-height egui panel with explicit visible pointer grip, bounded preferred expanded height, collapse/expand toggle and available-space-filling scroll content. The UI acceptance checks actual collapse, restore and pointer resizing. Native title bar remains OS-managed; no duplicate app heading.
+
+The menu uses the existing command dispatcher and egui viewport clipboard requests directed at the source editor. Theme selection shares one style function, including contrast-aware selection colors and consistent spacing. The primary Run button has an accent only while enabled; disabled execution remains visibly disabled.
+
+## Independent platform builds
+
+Actions → CI remains the normal configured qualification from build.yml. Actions → Build → Run workflow is independent: select a branch, platform (linux, windows, linux-windows, all), and compatible profile. Use preview for Windows or Linux+Windows, qualify for all. Every selected runner executes its own complete plan; no planning runner or Linux prerequisite. Unsupported combinations fail explicitly. The Build workflow cannot replace required CI checks.
+
+For an open PR, explicitly adding a label also triggers the independent Build workflow once: build:linux follows build.yml on Linux; build:windows and build:linux-windows select preview; build:all selects qualify. Remove and re-add the label to request another build. Ordinary PR events still use CI, and independent builds never cancel CI. For a full qualification retain matching revision evidence for every required gate. Publication can be independent of compilation where applicable; no Pages publication is implemented here.
+
+Combined full/platform profiles run the runtime library tests with the same default desktop feature graph as the desktop binary. This avoids rebuilding shared dependencies for a second feature graph; standalone runtime and native profiles retain native-runtime-only features. The core-only tests, stub tests, real CAD checks and desktop tests remain required. Compare per-action timings and actual test counts before accepting the optimization.
+
+Cache scope matters: GitHub pull_request caches are scoped to that PR merge ref, so a warm PR does not guarantee a warm subsequent PR. After the generic dispatch workflow is on the default branch, a trusted explicit preview build on main can warm its per-platform caches for subsequent PRs. Do not expose secrets, switch to pull_request_target with untrusted checkout, or loosen cache isolation to improve hit rate. Cache hit/miss and compile times are separate from runner queue time.
+
+## Development build identity
+
+The build controller creates build/build-identity.json from the actual checked-out Remote and pinned Runtime source inventory. The executable embeds the same JSON; packaging compares --version-json against that identity and rejects mismatches. About and app.info expose it, including archive_id, run ID and attempt. BUILD_ID.txt gives the unique archive identifier even when GitHub's artifact display name is generic. Untracked local Cargo builds explicitly report unknown values, not the current dev branch. No release tag is implied.
+
+## SolidCraft-inspired palette
+
+`src/theme.rs` owns the Remote semantic colors, using the shipped SolidCraft v0.53.0 palette at `crates/theme/src/palettes.rs` (blob cf06ecac371da62928b0f16c4770c085840d1e1f). Preserve qualified spacing/layout; no new dependencies or upstream artwork. The light dim text uses the upstream form_dim token, and dark Run uses dark app-bar ink to maintain readable contrast. Unit tests check normal text, field, selected text, primary action and status contrast. Actual desktop acceptance captures native-editor.png and native-editor-dark.png with the same source and preserves clipboard, dock and geometry tests. Native OS title-bar appearance is not controlled by this palette.
+
+Step0050: shared runtime 33f69016bb117672c11a13cebaa797bf83cb382a is tree-identical to independently qualified c33e09bf (Linux 46973271206, Windows 46973281509). Native acceptance now retains all six prior cases and adds three actual slot cuts, including both curved constructors, with independently reopened SolidCraft geometry and analytic volume checks. No change to SolidCraft 0.53 or Cargo dependency versions.
+
+## Rust cache identity
+
+The CI action creates a deterministic, isolated RUSTUP_HOME under the disposable runner temporary directory, installs the configured Rust compiler, and checks that no unrelated installed toolchain can influence the Rust cache key. Local builds and developer toolchains are unaffected. The cache still uses the normal compiler/host, lock and environment hashes. PR-ref scope remains separate; benchmark reuse on the same ref and after trusted default-branch cache warming. No dependency or consumer pin is changed.
+
+## Observed connected host identity (#23)
+
+SolidCraft v0.53.0 `crates/mcp/src/tools.rs` advertises a read-only `version` tool, delegated to the selected backend's `ui.help`. This reports the actual desktop when `mode == app`; `initialize.serverInfo` identifies the CLI MCP server and cannot prove the desktop version. Record bounded optional version/commit values in the verified connection token, refresh after publication before final revision confirmation, clear on failure or configuration changes. Do not query on each frame, gate model execution on version equality, persist live values in the package manifest, or expose diagnostics/credentials. Missing or malformed optional version responses remain unavailable. Core/stdio tests cover missing/headless/malformed tool responses. The full actual GUI gate compares the observed value with direct `ui.help` independently before and after runs. Windows visual acceptance remains manual.
+
+Window close is an explicit local modal; the native close event is cancelled only until the user chooses or the active operation completes. Source-changing remote commands are disabled during the prompt. Save all restores active tab selection and does not discard unsaved tabs on failure. X11 acceptance sends WM_DELETE_WINDOW and verifies cancel, discard and clean exit on the actual editor; Windows close behavior remains manual acceptance. Busy and native save-dialog failure scenarios need further end-to-end coverage.
+
+Prepared follow-up acceptance for #21: test a deterministic in-flight stub request via a bounded fixture handshake, verify the close modal cannot discard or save while busy and cannot mutate source via RPC, cancel and release the worker. Exercise actual save failure by replacing a fixture destination with a directory; verify the modal and dirty source remain and restore the fixture. The stub scenario is UI lifecycle evidence only, not a CAD geometry test. Windows title-bar behavior is still manual acceptance.
+
+Prepared actual About acceptance: use native pointer input to open Help > About, capture the real window, copy the displayed build identity through the system clipboard and compare the entire JSON to --version-json/app.info. Explicit Close restores the editor. This is additional UI coverage and not yet qualified.
+
+Parameter editing foundation (#26): src/parameters.rs is a pure revision-bound draft, not an execution path. It permits independent numeric literal inputs in their current display unit and generates a bounded named changes map. Derived, read-only and malformed values cannot be changed through the draft. See docs/changes/0026-edit-generated-parameters.md for the staged-copy publication and qualification design; the Parameters dock remains read-only in this slice.
+
+Parameter staging worker (#26): operation parameter_edit is a local private worker path, not a control/RPC command. Its inputs are a bounded source.sc inside the dedicated workspace, exact parameter snapshot and binding, and numeric changes. It never uses desktop MCP. Validates reopened and post-edit rows, refuses reported feature errors or invalid solids, saves edited.sc without overwrite and reopens for persistence verification. No UI action or live publication yet. Native tests verify unchanged original bytes and independent geometry; no claim of qualification until green.
+
+Native stage run 46986092922: valid width edit, independent save/reopen and derived refusal passed. The proposed invalid width=0 test was wrong: SolidCraft permits the two resulting negative box dimensions as reversed extents, producing a valid 180 mm³ solid. Use height=0 instead to exercise a degenerate solid/rebuild failure. No weakened geometry guard. Rerun before acceptance.
+
+Parameter UI integration: the native builder captures a bounded immutable 16 MiB design snapshot before publishing; BuildOutput transfers private Arc bytes only to Execution, never JSON or RPC. Draft binds source tab/revision to the verified CAD token. Work::EditParameters reuses bounded local worker, verifies current desktop token before and after staging, then uses new-tab publication only. Revalidate edited parameters after publication. Unverified results clear the binding; no automatic retry. Pending drafts block context changes until Apply/Revert; close prompts explicitly disclose discard. Actual GUI tests exercise numeric edit, revert, apply, source preservation, original tab and measured edited solid. No in-place edits or Python rewrite. This candidate needs full qualification.
