@@ -40,6 +40,7 @@ struct Editor {
     close_error: Option<String>,
     about_open: bool,
     source_widget_id: Option<egui::Id>,
+    source_selection: Option<(u64,u64,egui::text::CCursorRange)>,
 
     control: Option<Receiver<control::Request>>,
     ui_controls: Vec<Value>,
@@ -73,6 +74,7 @@ impl Default for Editor {
             close_error: None,
             about_open: false,
             source_widget_id: None,
+            source_selection: None,
 
             control: None,
             ui_controls: Vec::new(),
@@ -196,7 +198,7 @@ impl Editor {
                 self.clear_parameters();
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"frame":self.rendered_frames,"dark":self.dark,
+            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"parameters":self.parameters,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),
                 "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
@@ -754,6 +756,7 @@ impl eframe::App for Editor {
             });
             ui.separator();
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                let remembered=self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|range);
                 let mut draft = self.document.source().to_owned();
                 let mut output = ui.push_id((Command::SetSource.id(), self.document.active_id()), |ui|
                     ui.add_enabled_ui(self.enabled(Command::SetSource), |ui|
@@ -765,10 +768,17 @@ impl eframe::App for Editor {
                 if output.response.changed(){
                     self.ui_command(Command::SetSource,json!({"source":draft,"expected_revision":self.document.revision(),"replace_dirty":true}),&ctx);
                 }
+                if output.response.has_focus(){
+                    if let Some(range)=output.cursor_range.or_else(||output.state.cursor.char_range()){
+                        self.source_selection=Some((self.document.active_id(),self.document.revision(),range));
+                    }
+                }
                 if let Some(action)=line_action{
                     use egui::text::{CCursor,CCursorRange};
                     let count=self.document.source().chars().count();
-                    let previous=output.cursor_range.or_else(||output.state.cursor.char_range())
+                    // A pointer click on a toolbar button can remove TextEdit focus.
+                    // Use the last focused selection for this exact tab/revision.
+                    let previous=remembered.or(output.cursor_range).or_else(||output.state.cursor.char_range())
                         .unwrap_or_else(||CCursorRange::one(CCursor::new(count)));
                     let before=self.document.source().to_owned();
                     let selection=CCursorRange::two(CCursor::new(usize::from(previous.secondary.index).min(count)),
@@ -784,6 +794,7 @@ impl eframe::App for Editor {
                                     undo.add_undo(&(after,self.document.source().to_owned()));
                                     output.state.set_undoer(undo);
                                     output.state.cursor.set_char_range(Some(after));
+                                    self.source_selection=Some((self.document.active_id(),self.document.revision(),after));
                                     output.state.store(&ctx,id);
                                     ctx.memory_mut(|m|m.request_focus(id));
                                     ctx.request_repaint();

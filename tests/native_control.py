@@ -224,15 +224,28 @@ def main():
         rpc("editor.set_source", {"source":mixed,"expected_revision":actual["revision"],"replace_dirty":True})
         click_control("editor.set_source")
         subprocess.run(["xdotool","key","--clearmodifiers","ctrl+a"],check=True)
-        time.sleep(.2)
-        click_control("ui.editor_comment")
-        edited = wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==commented,10)
+        def selection_is_all(state):
+            sel=state.get("source_selection")
+            return sel is not None and sorted(sel.values())==[0,len(mixed)]
+        try:
+            wait_for(lambda:rpc("ui.state"),selection_is_all,10)
+            click_control("ui.editor_comment")
+            edited = wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==commented,10)
+        except TimeoutError:
+            print("Comment probe source:",repr(rpc("editor.get_source")["source"]),
+                  "selection:",rpc("ui.state").get("source_selection"),flush=True)
+            raise
         assert edited["dirty"]
         assert rpc("build.status")["state"]=="idle"
         subprocess.run(["xdotool","key","--clearmodifiers","ctrl+z"],check=True)
         wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==mixed,10)
         subprocess.run(["xdotool","key","--clearmodifiers","ctrl+shift+z"],check=True)
         wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==commented,10)
+        # Explicitly verify selection remains across redo before uncomment.
+        def selection_after_redo(state):
+            sel=state.get("source_selection")
+            return sel is not None and sorted(sel.values())==[2,len(commented)]
+        wait_for(lambda:rpc("ui.state"),selection_after_redo,10)
         click_control("ui.editor_uncomment")
         restored=wait_for(lambda:rpc("editor.get_source"),lambda v:v["source"]==mixed,10)
         assert rpc("build.status")["state"]=="idle"
