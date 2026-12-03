@@ -12,6 +12,16 @@ impl std::fmt::Display for RunId{
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{write!(f,"run-{}",self.0)}
 }
 
+impl RunId{
+    pub fn parse(value:&str)->Result<Self,String>{
+        let id=value.strip_prefix("run-").and_then(|s|s.parse::<u64>().ok())
+            .filter(|id|*id>0).ok_or("Invalid run ID")?;
+        let result=Self(id);
+        if result.to_string()!=value{return Err("Invalid run ID".into());}
+        Ok(result)
+    }
+}
+
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum RunState{Running,Succeeded,UnknownOrFailed}
 
@@ -27,13 +37,18 @@ pub struct ForgeRun{
 }
 
 impl ForgeRun{
-    pub fn as_json(&self)->Value{
+    pub fn summary_json(&self)->Value{
         json!({"run_id":self.id.to_string(),"model_id":self.model.id.to_string(),
             "model_revision":self.model.revision,"model_name":self.model.name,
             "state":match self.state{RunState::Running=>"running",RunState::Succeeded=>"succeeded",
                 RunState::UnknownOrFailed=>"unknown_or_failed"},
-            "elapsed_ms":self.elapsed_ms,"output":self.output,"output_truncated":self.output_truncated,
+            "elapsed_ms":self.elapsed_ms,"output_truncated":self.output_truncated,
             "diagnostic_code":self.diagnostic_code})
+    }
+    pub fn as_json(&self)->Value{
+        let mut result=self.summary_json();
+        result["output"]=json!(self.output);
+        result
     }
 }
 

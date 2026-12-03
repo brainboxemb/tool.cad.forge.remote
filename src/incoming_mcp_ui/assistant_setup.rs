@@ -64,7 +64,7 @@ impl Setup {
     #[cfg(any(target_os="linux",windows))]
     pub(super) fn access_active(&self)->bool{self.chat.access_active()}
     #[cfg(any(target_os="linux",windows))]
-    pub(super) fn take_connect(&mut self)->Option<(forge_cad_remote::assistant::connection::Launch,bool)>{self.chat.take_request()}
+    pub(super) fn take_connect(&mut self)->Option<(forge_cad_remote::assistant::connection::Launch,super::assistant_chat::GrantChoice)>{self.chat.take_request()}
     #[cfg(any(target_os="linux",windows))]
     pub(super) fn start_connect(&mut self,launch:forge_cad_remote::assistant::connection::Launch,
         grant:Result<Option<forge_cad_remote::assistant::grant::McpGrant>,String>){self.chat.start(launch,grant);}
@@ -85,7 +85,7 @@ impl Setup {
         forge_cad_remote::assistant::connection::executable_supported(&path).then(||(path,row.args.iter().map(|a|(*a).to_owned()).collect()))
     }
 
-    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool) {
+    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool,model_mode:bool) {
         if let Some(rx)=&self.pending {
             match rx.try_recv(){
                 Ok(rows)=>{
@@ -118,7 +118,7 @@ impl Setup {
                 if waiting{ui.label("Waiting for MCP lifecycle…");}
                 #[cfg(windows)]
                 if !waiting&&self.selected.is_some()&&selected.is_none(){ui.label("Select an .exe or an explicit executable profile; .cmd/.bat adapters are not launched through a shell.");}
-                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant);
+                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant,model_mode);
             }
             #[cfg(not(any(target_os="linux",windows)))]
             {

@@ -398,9 +398,10 @@ impl Editor {
     #[cfg(feature="incoming-mcp")]
     fn poll_incoming(&mut self,ctx:&egui::Context){
         let blocked=!self.enabled(Command::SetSource);
-        let document=&self.document;
+        let before=self.document.revision();
         let execution=&self.execution;
-        self.incoming.poll(document,blocked,|command,_|Self::read_command(document,execution,command));
+        self.incoming.poll(&mut self.document,execution,blocked,|document,command,_|Self::read_command(document,execution,command));
+        if self.document.revision()!=before{self.clear_parameters();self.source_selection=None;}
         if self.incoming.proposal_mode()||self.incoming.lifecycle_busy(){ctx.request_repaint_after(std::time::Duration::from_millis(250));}
     }
 
