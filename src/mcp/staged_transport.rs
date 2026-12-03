@@ -141,6 +141,20 @@ impl Peer{
     fn exchange_inner(&mut self,request:&[u8])->Result<Vec<u8>,Failure>{
         // One deadline for both the pipe write and the reply, including queueing.
         let deadline=(Instant::now()+self.limits.call).min(self.started+self.limits.run);
+        match self.replies.try_recv(){
+            Ok(_)=>return Err(Failure::UnexpectedFrame),
+            Err(TryRecvError::Disconnected)=>return Err(Failure::Eof),
+            Err(TryRecvError::Empty)=>{}
+        }
+        self.send_frame(request,deadline)?;
+        self.read_frame(deadline)
+    }
+
+    // Shared by the fixed staging exchange and the test-only ACP streaming
+    // driver. The latter admits multiple updates before a final response.
+    fn send_frame(&mut self,request:&[u8],deadline:Instant)->Result<(),Failure>{
+        if self.closed{return Err(Failure::Cleanup);}
+        if let Some(reason)=current(&self.failure){return Err(reason);}
         if Instant::now()>=deadline{return Err(Failure::WriteTimeout);}
         if request.is_empty()||request.len()>self.limits.request||self.requests>=self.limits.requests{
             return Err(Failure::RequestQuota);
@@ -151,17 +165,17 @@ impl Peer{
         let bytes=request.len().checked_add(1).ok_or(Failure::RequestQuota)?;
         self.total_in=self.total_in.checked_add(bytes).ok_or(Failure::RequestQuota)?;
         if self.total_in>self.limits.total_in{return Err(Failure::RequestQuota);}
-        match self.replies.try_recv(){
-            Ok(_)=>return Err(Failure::UnexpectedFrame),
-            Err(TryRecvError::Disconnected)=>return Err(Failure::Eof),
-            Err(TryRecvError::Empty)=>{}
-        }
         let mut payload=request.to_vec();payload.push(b'\n');
         let (done,ack)=mpsc::sync_channel(1);
         self.requests+=1;
         self.writer.as_ref().ok_or(Failure::Write)?.try_send(WriteJob{bytes:payload,done})
             .map_err(|_|Failure::Write)?;
         recv_until(&ack,&self.failure,deadline,Failure::WriteTimeout,Failure::Write)??;
+        Ok(())
+    }
+
+    fn read_frame(&mut self,deadline:Instant)->Result<Vec<u8>,Failure>{
+        if self.closed{return Err(Failure::Cleanup);}
         let reply=recv_until(&self.replies,&self.failure,deadline,Failure::ReadTimeout,Failure::Eof)?;
         if let Some(reason)=current(&self.failure){return Err(reason);}
         Ok(reply)
@@ -324,3 +338,7 @@ mod tests{
 mod strict_rpc;
 
 pub(super) fn qualify_rpc(){strict_rpc::qualify();}
+
+mod assistant_peer;
+
+pub(super) fn qualify_assistant(){assistant_peer::qualify();}

@@ -79,7 +79,7 @@ Het kruisje of File → Exit sluit een schoon document direct. Bij gewijzigde ta
 
 Open Help → About voor de exacte ontwikkelversie, bouwdatum, Forge DEV-stap, Forge- en runtime-revisies, doelversie van SolidCraft en platform. Kopieer de gegevens via Copy build information. Dezelfde identiteit staat in manifest.json en BUILD_ID.txt van de preview; --version en --version-json geven tekst respectievelijk JSON bij omgeleide uitvoer. De doelversie en de gemeten versie van de verbonden SolidCraft-applicatie zijn afzonderlijke gegevens.
 
-De lichte en donkere kleurstelling sluiten aan op de standaardthema's van SolidCraft 0.53. De eigen applicatietitel en native Windows-titelbalk blijven behouden. Wissel met Light/Dark in de menubalk.
+Forge Remote gebruikt eigen lichte en donkere werkplaatsthema's: koele grijsblauwe oppervlakken, een subtiel groenblauw accent en afzonderlijke statuskleuren. De eigen applicatietitel en native Windows-titelbalk blijven behouden. Wissel met Light/Dark in de menubalk.
 
 De About-dialoog toont naast de doelversie ook de laatst geverifieerde versie en commit van de verbonden SolidCraft-applicatie. Bij een verbroken verbinding of een host die geen versie rapporteert staat er Not connected or version unavailable. Copy build information blijft de onveranderlijke identiteit van de eigen Remote-build kopiëren.
 
@@ -113,6 +113,10 @@ Maak een sectie van volledige Python-statements op het hoogste niveau met `# reg
 ## MCP Agent (optionele ontwikkelbuild)
 
 Via Tools → MCP Agent… kun je een lokale MCP-server inschakelen voor een externe AI-client. Het venster toont de verleende toegang, bij bronrechten het exacte tabblad en revisienummer, en maximaal 64 recent door de GUI-owner afgehandelde operaties. Clear wist de lokale activiteitenlijst; Stop and revoke trekt de toegang in. Deze lijst blijft zichtbaar na intrekking maar wordt niet naar schijf geschreven. De activiteitenlijst bevat geen broncode of tokens en is geen netwerkcapture. Een bronvoorstel vereist nog steeds lokale beoordeling; uitvoering door de agent is niet beschikbaar. De standaard Step0062 portable preview bevat dit optionele onderdeel niet.
+
+## Assistant setup (optionele ontwikkelbuild)
+
+Tools → Assistant… opent een afzonderlijk setupvenster. Met Refresh installed agents zoekt Remote naar Claude Code, Codex en OpenCode ACP-adapters. Found (unverified) betekent uitsluitend dat een kandidaatbestand is gevonden; versie, login en werking zijn nog niet getest. Er wordt niets gestart, geen toegang verleend en geen modelinformatie gedeeld. Chat en uitvoering zijn nog niet beschikbaar. De standaard portable preview bevat dit onderdeel niet.
 
 ## Live Communication (ontwikkelcheckpoint)
 

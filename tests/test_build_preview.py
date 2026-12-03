@@ -61,6 +61,10 @@ class PreviewTests(unittest.TestCase):
             (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n", encoding="utf-8")
             for manual in ("user_manual.md", "developer_manual.md"):
                 (root / "docs" / manual).write_text(manual, encoding="utf-8")
+            (root / "LICENSE").write_text("Project license", encoding="utf-8")
+            (root / "NOTICE.md").write_text("Attribution", encoding="utf-8")
+            (root / "LICENSES").mkdir()
+            (root / "LICENSES/solidcraft-MIT.txt").write_text("Upstream license", encoding="utf-8")
             (root / "tests/fixtures/models").mkdir(parents=True)
             (root / "tests/fixtures/models/parameter_box.py").write_text("# Example")
             (root / "build").mkdir()
@@ -80,5 +84,7 @@ class PreviewTests(unittest.TestCase):
             self.assertTrue((output / "manifest.json").is_file())
             self.assertEqual((output / "CHANGELOG.md").read_bytes(), (root / "CHANGELOG.md").read_bytes())
             self.assertTrue((output / "examples/syntax_error.py").is_file())
+            for path in ("LICENSE", "NOTICE.md", "LICENSES/solidcraft-MIT.txt"):
+                self.assertEqual((output / path).read_bytes(), (root / path).read_bytes())
             for manual in ("user_manual.md", "developer_manual.md"):
                 self.assertEqual((output / manual).read_text(encoding="utf-8"), manual)

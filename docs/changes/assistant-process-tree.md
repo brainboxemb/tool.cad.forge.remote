@@ -1,0 +1,7 @@
+# Assistant Linux process group feasibility (#78)
+
+Refs #74/#68/#49. SolidCraft agent_chat/process.rs at 30cb37341da7f449eaa1e6c42f7ba6585467d1c7 starts Unix process groups and uses nix killpg. Reuse that approach, retaining stricter bounded lifecycle and keeping the group leader unreaped until the last group signal to avoid a recycled process group ID. Linux-only test module, explicit already locked nix 0.31.4 dev dependency (signal/process); root lock dependency edge added, no package version change. No real adapter or production transport, credentials, grant, runtime or preview changes.
+
+Fixed Python fixture: helper inherits the parent's pipe and ignores TERM, normal parent, early-exited leader and TERM-resistant parent. Establish group before spawn; close stdin, TERM, bounded grace, KILL, then reap. Verify Linux helper starttime/state (no longer executing, zombie is not live), pipe EOF and reader join. No wait/reap before final group signal. Group signaling cannot contain helpers that intentionally escape; ACP is not a sandbox. Windows lifecycle/job-object qualification is separate; do not assume taskkill is sufficient. Fast gate only.
+
+2026-12-03 — #78 exact head fd0657c1f2c825c059d9c8e9b05b9b5c4f05c7c4 Linux fast 47109742626 job 144264994145 PASS: 27 controller, 66 core and six explicit stdio including bounded_assistant_process_group. Evidence 15720599167. Reconcile disjoint #77 discovery, rerun combined fast. No actual adapter, sandbox, Windows process tree or GUI qualification for process lifecycle.

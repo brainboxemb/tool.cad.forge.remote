@@ -1,0 +1,135 @@
+//! Filesystem-only ACP adapter discovery, adapted from SolidCraft discover.rs (MIT).
+//! Upstream: tangency-labs/solidcraft 30cb37341da7f449eaa1e6c42f7ba6585467d1c7.
+//! Copyright (c) 2026 SolidCraft contributors. See LICENSES/solidcraft-MIT.txt.
+//! No process, version probes, login inspection or credential access.
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+const MAX_DIRS: usize = 128;
+
+struct Known {
+    id: &'static str,
+    name: &'static str,
+    programs: &'static [&'static str],
+}
+
+// Initial candidates from upstream. Discovery does not imply compatibility.
+const KNOWN: &[Known] = &[
+    Known { id: "claude", name: "Claude Code", programs: &["claude-agent-acp", "claude-code-acp"] },
+    Known { id: "codex", name: "Codex", programs: &["codex-acp"] },
+    Known { id: "opencode", name: "OpenCode", programs: &["opencode"] },
+];
+
+/// A name and presence flag only; do not retain or publish installation paths.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub found: bool,
+}
+
+/// Run only on an explicit local request, off the window thread.
+pub fn scan() -> Vec<Candidate> {
+    let dirs = search_dirs_in(&|name| std::env::var_os(name), cfg!(windows));
+    detect_in(&dirs)
+}
+
+fn search_dirs_in(var: &dyn Fn(&str) -> Option<OsString>, windows: bool) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = var("PATH").map(|p| std::env::split_paths(&p).take(MAX_DIRS).collect()).unwrap_or_default();
+    if let Some(prefix) = var("NPM_CONFIG_PREFIX").map(PathBuf::from) {
+        dirs.push(if windows { prefix } else { prefix.join("bin") });
+    }
+    if let Some(home) = var(if windows { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).filter(|p| p.is_absolute()) {
+        for dir in [".local/bin", ".npm-global/bin", ".npm-packages/bin", ".volta/bin", ".bun/bin", ".cargo/bin", "bin"] {
+            dirs.push(home.join(dir));
+        }
+    }
+    if windows {
+        if let Some(appdata) = var("APPDATA") { dirs.push(PathBuf::from(appdata).join("npm")); }
+        for name in ["ProgramFiles", "ProgramFiles(x86)"] {
+            dirs.extend(var(name).map(|p| PathBuf::from(p).join("nodejs")));
+        }
+        dirs.extend(var("NVM_SYMLINK").map(PathBuf::from));
+    } else {
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin", "/usr/bin"] {
+            dirs.push(PathBuf::from(dir));
+        }
+    }
+    // No current-directory lookup, recursive nvm scan, network paths or unbounded list.
+    let mut seen = HashSet::new();
+    dirs.retain(|d| d.is_absolute() && local_directory(d) && seen.insert(d.clone()));
+    dirs.truncate(MAX_DIRS);
+    dirs
+}
+
+fn local_directory(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+    }
+    #[cfg(not(windows))]
+    { let _ = path; true }
+}
+
+fn detect_in(dirs: &[PathBuf]) -> Vec<Candidate> {
+    KNOWN.iter().map(|k| Candidate {
+        id: k.id, name: k.name,
+        found: k.programs.iter().any(|program| find_in(program, dirs)),
+    }).collect()
+}
+
+fn find_in(program: &str, dirs: &[PathBuf]) -> bool {
+    let names = names_for(program, cfg!(windows));
+    dirs.iter().take(MAX_DIRS).filter(|d| d.is_absolute() && local_directory(d))
+        .flat_map(|d| names.iter().map(move |n| d.join(n))).any(|p| candidate_file(&p))
+}
+
+fn names_for(program: &str, windows: bool) -> Vec<String> {
+    if windows { [".exe", ".cmd", ".bat"].iter().map(|e| format!("{program}{e}")).collect() }
+    else { vec![program.to_string()] }
+}
+
+fn candidate_file(path: &Path) -> bool {
+    let Ok(meta) = path.metadata() else { return false };
+    if !meta.is_file() { return false; }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    { true }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn known_adapters_only_and_no_launch() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(if cfg!(windows) { "codex-acp.cmd" } else { "codex-acp" });
+        std::fs::write(&path, "not a runnable program").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert!(!detect_in(&[temp.path().into()]).iter().any(|c| c.found));
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let candidates = detect_in(&[temp.path().into()]);
+        assert_eq!(candidates.iter().filter(|c| c.found).map(|c| c.id).collect::<Vec<_>>(), vec!["codex"]);
+        assert!(!detect_in(&[PathBuf::from(".")]).iter().any(|c| c.found));
+        assert_eq!(names_for("codex-acp", true), vec!["codex-acp.exe", "codex-acp.cmd", "codex-acp.bat"]);
+    }
+
+    #[test]
+    fn search_dirs_are_absolute_bounded_and_unique() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = std::env::join_paths([PathBuf::from("."), temp.path().into(), temp.path().into()]).unwrap();
+        let dirs = search_dirs_in(&|name| match name { "PATH" => Some(path.clone()), _ => None }, cfg!(windows));
+        assert!(dirs.iter().all(|d| d.is_absolute()));
+        assert!(dirs.len() <= MAX_DIRS);
+        assert_eq!(dirs.iter().filter(|d| d.as_path() == temp.path()).count(), 1);
+    }
+}
