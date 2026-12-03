@@ -4,4 +4,6 @@ Refs #11/#39/#41. Existing default-disabled local listener and read-only modes r
 
 Accepted AI-originated live tabs cannot build; subsequent local edits and save retain that origin, and reopening an AI-saved path in the same session also retains it. Other tabs unaffected. Source provenance does not survive process restart or arbitrary external copy/rename; local files remain trusted-only and no sandbox claim. No trust override or MCP execution in this milestone. Actual Linux GUI/HTTP qualification must preserve all existing read-only/parser and close regressions, and add proposal staging/denial/reject/apply/other-tab/stale tests. Core Workspace tests exercise live/session path Run guard. No new preview or runtime pin.
 
-Candidate until full mcp-ui gate passes.
+Scoped Linux desktop qualification passed; see evidence below.
+
+2026-12-03 — #43 optional desktop source proposal PASSED Linux run 47078916136, job 144157369289, exact head 2de1d9ec1ce85decfea965b582b744b039f797c3, artifact 15706500116. 23 controller, 45 core, two stdio, four desktop tests; 33 actual MCP/UI/HTTP cases (28 retained + five proposal cases) passed, including staging without mutation, explicit pointer rejection/approval, origin status, other tab and stale grant revocation. Core tests verify Run guard after local edit/save/reopen in same session. No actual CAD connection/build qualification in this profile, persistent provenance, Windows GUI, native pin or release. Restore fast selection; source proposals remain optional and no MCP execution.
