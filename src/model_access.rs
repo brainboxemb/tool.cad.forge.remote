@@ -6,7 +6,7 @@ use std::collections::{HashSet,HashMap};
 
 pub(crate) const MAX_MODEL_JSON:usize=60*1024;
 const MAX_CREATED:usize=32;
-pub(crate) const NAMES:[&str;7]=["model_list","model_create","model_read","model_update","run_list","run_read","run_parameters"];
+pub(crate) const NAMES:[&str;8]=["model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure"];
 
 pub(crate) struct ModelGrant{
     allowed:HashSet<ModelId>,
@@ -33,7 +33,8 @@ impl ModelGrant{
             spec("model_update","Replace source at the expected revision. No save or execution.",json!({"model_id":id,"revision":revision,"source":source}),json!(["model_id","revision","source"])),
             spec("run_list","List retained source runs of an authorized model. Each run is bound to the source revision at submission.",json!({"model_id":id}),json!(["model_id"])),
             spec("run_read","Read one retained run's status, timing, bounded output and diagnostic code. This does not inspect the live CAD document.",json!({"model_id":id,"run_id":{"type":"string","maxLength":32}}),json!(["model_id","run_id"])),
-            spec("run_parameters","Read the retained parameter values of one exact source run. Pending or unavailable is explicit; never queries the current CAD document.",json!({"model_id":id,"run_id":{"type":"string","maxLength":32}}),json!(["model_id","run_id"]))
+            spec("run_parameters","Read the retained parameter values of one exact source run. Pending or unavailable is explicit; never queries the current CAD document.",json!({"model_id":id,"run_id":{"type":"string","maxLength":32}}),json!(["model_id","run_id"])),
+            spec("run_measure","Read the retained geometry measurement of one exact source run: body count, closed state, volume and bounding box in millimeters. No live CAD query.",json!({"model_id":id,"run_id":{"type":"string","maxLength":32}}),json!(["model_id","run_id"]))
         ]})
     }
 
@@ -83,12 +84,12 @@ impl ModelGrant{
                 let id=self.authorized(args,workspace)?;
                 Ok(json!({"runs":execution.model_runs(id).map(|r|r.summary_json()).collect::<Vec<_>>()}))
             }
-            "run_read"|"run_parameters"=>{
+            "run_read"|"run_parameters"|"run_measure"=>{
                 keys(args,&["model_id","run_id"])?;
                 let id=self.authorized(args,workspace)?;
                 let run_id=RunId::parse(text(args,"run_id")?)?;
                 let run=execution.model_run(run_id).filter(|r|r.model.id==id).ok_or("Run not retained or not authorized")?;
-                Ok(if name=="run_parameters"{run.parameters_json()}else{run.as_json()})
+                Ok(match name{"run_parameters"=>run.parameters_json(),"run_measure"=>run.measurement_json(),_=>run.as_json()})
             }
             _=>Err("Unknown model tool".into()),
         }
@@ -117,6 +118,38 @@ fn text<'a>(args:&'a Value,key:&str)->Result<&'a str,String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn run_observations_require_both_model_and_run_identity(){
+        use crate::{execution::Reply,mcp::Token};
+        let mut workspace=Workspace::default();
+        let private=workspace.create_model("Private","Box(1,2,3)",Origin::Local).unwrap();
+        let shared=workspace.create_model("Shared","Box(20,10,5)",Origin::Local).unwrap();
+        let mut execution=Execution::default();
+        execution.begin_connect().unwrap();
+        execution.complete(Reply::Connected(Ok(Token{document_id:"prior".into(),revision:"1".into(),host_build:None}))).unwrap();
+        let (private_run,_work)=execution.begin_model_run(&workspace.model(private).unwrap()).unwrap();
+        execution.complete(Reply::Built(Ok(json!({"mode":"native","operation":"build","connection":{"document_id":"private","revision":2}}).into()))).unwrap();
+        let mut grant=ModelGrant::new(shared);
+        let model=workspace.model(shared).unwrap();
+        let (run,_work)=execution.begin_model_run(&model).unwrap();
+        let args=json!({"model_id":shared.to_string(),"run_id":run.to_string()});
+        assert_eq!(grant.call("run_measure",&args,&mut workspace,&execution,true).unwrap()["state"],"pending");
+        execution.complete(Reply::Built(Ok(json!({"mode":"native","operation":"build","connection":{"document_id":"generated","revision":3},
+            "parameter_table":[{"name":"width","expression":"20","unit":"mm","source":"user","display_value":20}],
+            "geometry_measurement":{"body_count":1,"bodies":[{"closed":true,"volume_mm3":1000,"bbox":{"min":[0,0,0],"max":[20,10,5]}}]}}).into()))).unwrap();
+        workspace.update_model(shared,model.summary.revision,"Box(40,10,5)",Origin::Assistant).unwrap();
+        workspace.select(private.0).unwrap();
+        let measured=grant.call("run_measure",&args,&mut workspace,&execution,false).unwrap();
+        assert_eq!(measured["model_revision"],model.summary.revision);
+        assert_eq!(measured["measurement"]["bodies"][0]["volume_mm3"],1000.0);
+        let parameters=grant.call("run_parameters",&args,&mut workspace,&execution,false).unwrap();
+        assert_eq!(parameters["parameters"][0]["value"],20);
+        for name in ["run_read","run_parameters","run_measure"]{
+            assert!(grant.call(name,&json!({"model_id":shared.to_string(),"run_id":private_run.to_string()}),&mut workspace,&execution,false).is_err());
+            assert!(grant.call(name,&json!({"model_id":private.to_string(),"run_id":private_run.to_string()}),&mut workspace,&execution,false).is_err());
+        }
+    }
+
     #[test]
     fn scoped_session_creation_editing_and_replay_are_view_independent(){
         let mut workspace=Workspace::default();
@@ -147,6 +180,7 @@ mod tests{
         assert!(!model.can_run());
         assert_eq!(grant.call("run_list",&json!({"model_id":created["model_id"]}),&mut workspace,&execution,false).unwrap(),json!({"runs":[]}));
         assert!(grant.call("run_parameters",&json!({"model_id":created["model_id"],"run_id":"run-1"}),&mut workspace,&execution,false).is_err());
+        assert!(grant.call("run_measure",&json!({"model_id":created["model_id"],"run_id":"run-1"}),&mut workspace,&execution,false).is_err());
         assert!(grant.call("model_run",&json!({}),&mut workspace,&execution,false).is_err());
         assert!(grant.call("model_update",&json!({"model_id":private.to_string(),"revision":1,"source":"bad"}),&mut workspace,&execution,false).is_err());
     }

@@ -6,7 +6,9 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 
 ### Added
 
-- Experimental explicit Assistant model-authoring grant using the shared in-memory ForgeScript model and retained source-run results; no agent execution or disk persistence.
+- Experimental explicit Assistant model-authoring grant using the shared in-memory ForgeScript model and retained source-run results; no agent execution or disk persistence (#119).
+- Retain verified parameters and body measurements for the exact source run, accessible through scoped MCP tools (#119).
+- Connect the Assistant without requiring a working directory; an explicit override remains optional (#119).
 
 ### Added
 - Assistant agent picker with GitHub Copilot CLI, missing-agent hints and temporary Add agent profiles (#91).

@@ -113,6 +113,9 @@ fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempfile::TempDi
         Ok(current) if current.document_id != expected.document_id && published_tab(&mut desktop, &current, path) => {
             let parameters = desktop.native_call("parameters.list", json!({"filter":"user"}));
             let table = desktop.native_call("parameters.list", json!({"filter":"all"}));
+            // Measure only the exact published design, never a later active-document fallback.
+            let measurement = if operation=="build"{desktop.native_call("inspect.measure",json!({})).ok()
+                .and_then(|value|crate::forge_run::normalize_measurement(&value))}else{None};
             let host_build = desktop.app_build().map(|value| value.as_json());
             match desktop.native_token() {
                 Ok(confirmed) if confirmed.document_id == current.document_id && confirmed.revision == current.revision => {
@@ -124,6 +127,7 @@ fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempfile::TempDi
                             reply["parameter_table"] = value["parameters"].clone();
                         }
                     }
+                    if let Some(value)=measurement{reply["geometry_measurement"]=value;}
                     match parameters {
                         Ok(value) if value["parameters"].is_array() => reply["parameters"] = value["parameters"].clone(),
                         Ok(_) => reply["parameter_warning"] = json!("Unexpected parameter response"),
