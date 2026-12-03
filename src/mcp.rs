@@ -51,6 +51,7 @@ pub(crate) struct Session {
     input: ChildStdin,
     output: Receiver<Result<String, String>>,
     next_id: u64,
+    trace_link: communication::Link,
     stderr: Arc<Mutex<Vec<u8>>>,
     stderr_done: Receiver<()>,
     #[cfg(any(feature = "native-runtime", test))]
@@ -76,17 +77,17 @@ impl Session {
             args.extend(["--allow-path".into(), path.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()]);
         }
         communication::record(&format!("Desktop MCP 127.0.0.1:{port}"));
-        Self::start(cli, &args, required)
+        Self::start(cli, &args, required, "Desktop")
     }
 
     #[cfg(feature = "native-runtime")]
     pub(crate) fn headless(cli: &str, workspace: &Path) -> Result<Self, String> {
         communication::record("Staging MCP (isolated headless)");
         Self::start(cli, &["mcp".into(), "--headless".into(), "--structured".into(), "--all-tools".into(), "--allow-path".into(),
-            workspace.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()], &["execute", "save"])
+            workspace.to_str().ok_or("Non-UTF-8 workspace path")?.to_owned()], &["execute", "save"], "Staging")
     }
 
-    fn start(cli: &str, args: &[String], required: &[&str]) -> Result<Self, String> {
+    fn start(cli: &str, args: &[String], required: &[&str], scope: &'static str) -> Result<Self, String> {
         if cli.trim().is_empty() { return Err("Specify the SolidCraft CLI executable.".into()); }
         let mut child = crate::process::quiet_command(cli)
             .args(args)
@@ -122,7 +123,7 @@ impl Session {
                 }
             }
         });
-        let mut session = Self { child, input, output, next_id: 1, stderr, stderr_done,
+        let mut session = Self { child, input, output, next_id: 1, trace_link: communication::new_link(scope), stderr, stderr_done,
             #[cfg(any(feature = "native-runtime", test))]
             has_version: false };
         let init = session.request("initialize", json!({
@@ -148,12 +149,15 @@ impl Session {
         let name = params["name"].as_str().unwrap_or("");
         let command = params["arguments"]["command"].as_str().unwrap_or("");
         let operation = format!("{method} {name} {command}");
-        communication::record(&format!("→ {}", operation.trim()));
+        let id=self.next_id;
+        communication::record_rpc(self.trace_link,id,operation.trim(),communication::RpcEvent::Attempt);
         let start = Instant::now();
         let result = self.request_inner(method, params);
         let failed = result.as_ref().map_or(true, |v| v["isError"] == true);
-        communication::record(&format!("← {} — {} ({} ms)", operation.trim(),
-            if failed { "error" } else { "ok" }, start.elapsed().as_millis()));
+        let duration_ms=start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+        let event=if result.is_ok(){communication::RpcEvent::Result{failed,duration_ms}}
+            else{communication::RpcEvent::Unknown{duration_ms}};
+        communication::record_rpc(self.trace_link,id,operation.trim(),event);
         result.map_err(|error| {
             // When the child terminated, give the stderr drain a brief chance to finish.
             let _ = self.stderr_done.recv_timeout(Duration::from_millis(100));
@@ -284,17 +288,23 @@ fn bounded_text(value: &Value, limit: usize) -> Option<String> {
 }
 
 #[cfg(test)]
-mod staged_transport;
-
-#[cfg(test)]
 mod tests {
     #[test]
     #[ignore = "requires Python stdio fixture; run the stub action"]
-    fn bounded_stage_direct_child() { super::staged_transport::qualify(); }
+    fn bounded_stage_direct_child() { crate::process_transport::qualify(); }
 
     #[test]
     #[ignore = "requires Python stdio fixture; run the stub action"]
-    fn bounded_stage_strict_rpc() { super::staged_transport::qualify_rpc(); }
+    fn bounded_stage_strict_rpc() { crate::process_transport::qualify_rpc(); }
+
+    #[test]
+    #[ignore = "requires Python stdio fixture; run the stub action"]
+    fn bounded_assistant_stream() { crate::process_transport::qualify_assistant(); }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires Python stdio fixture; run the stub action"]
+    fn bounded_assistant_process_group() { crate::assistant::process_group::qualify(); }
 
     use super::*;
     #[test]
@@ -325,7 +335,7 @@ mod tests {
         let python = std::env::var("FORGE_TEST_PYTHON").expect("stub action supplies Python");
         let peer = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mcp_peer.py");
         let open = |scenario: &str| Session::start(&python,
-            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &[STATUS, BUILD]);
+            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &[STATUS, BUILD], "Fixture");
         let mut session = open("success").unwrap();
         let expected = session.status().unwrap();
         assert_eq!(expected.document_id, "stub-document");
@@ -349,7 +359,7 @@ mod tests {
         let python = std::env::var("FORGE_TEST_PYTHON").expect("stub action supplies Python");
         let peer = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mcp_peer.py");
         let open = |scenario: &str| Session::start(&python,
-            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &["execute", "open", "documents"]);
+            &["-u".into(), peer.to_string_lossy().into_owned(), scenario.into()], &["execute", "open", "documents"], "Fixture");
         let mut session = open("native-success").unwrap();
         assert_eq!(session.app_build().unwrap().version, "0.53.0-fixture");
         for scenario in ["native-no-version","native-headless-version","native-bad-version"] {

@@ -41,3 +41,7 @@ Select the profile by editing root build.yml; workflow dispatch can explicitly o
 The checked-in root `ci.yml` defines durable build policy; `build.yml` only selects a profile. The GitHub workflow and local composite action are shared in structure with the other Forge Rust repository. The Python entry point is `modules/ci/run.py`.
 
 The shared runtime checkout is pinned by commit in root ci.yml, obtained in `.deps/forge-runtime` and prepared through its own build controller. The app owns the isolated CAD transport and process lifetime; no duplicate interpreter or Python runner remains. The development-only preview branch must not be published before its exact runtime pin and Linux native/desktop gates pass.
+
+## License
+
+Forge CAD Remote is licensed under the [MIT License](LICENSE). See [third-party source attribution](NOTICE.md); third-party material retains its applicable licenses.

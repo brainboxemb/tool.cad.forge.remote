@@ -5,9 +5,14 @@ use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::Sourc
     mcp_proposal::{SourceContext,Review},workspace::Workspace};
 use serde_json::{Value,json};
 
+mod assistant_setup;
+#[cfg(target_os="linux")]
+mod assistant_chat;
+
 #[derive(Default)]
 pub struct Incoming{
     owner:ReadOwner,
+    assistant:assistant_setup::Setup,
     server:Option<Server>,
     shared:Option<SourceBinding>,
     open:bool,
@@ -19,14 +24,20 @@ pub struct Incoming{
 
 impl Incoming{
     pub fn status(&self)->Value{
-        json!({"enabled":self.server.is_some(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
-            "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending()})
+        json!({"assistant":self.assistant.status(),"enabled":self.server.is_some(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
+            "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending(),
+            "granted_binding":self.shared.map(|b|json!({"tab_id":b.tab_id,"revision":b.revision})),
+            "activity_count":self.owner.activity().len(),
+            "activity":self.owner.activity().iter().map(|a|json!({"sequence":a.sequence,"operation":a.operation,"outcome":a.outcome})).collect::<Vec<_>>()})
     }
 
     pub fn menu(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>){
         let response=ui.button("MCP Server…");
         record(controls,"ui.mcp_dialog",&response);
         if response.clicked(){self.open=true;ui.close();}
+        let assistant=ui.button("Assistant…");
+        record(controls,"ui.assistant_dialog",&assistant);
+        if assistant.clicked(){self.assistant.open=true;ui.close();}
     }
 
     /// Returns an approval ID only from a deliberate local pointer action.
@@ -47,20 +58,39 @@ impl Incoming{
             }
             return None;
         }
+        self.assistant.show(ctx,controls);
         if !self.open { return None; }
         let mut open=self.open;
         let mut action=0;
-        egui::Window::new("MCP Server (local)").open(&mut open).resizable(false)
+        egui::Window::new("MCP Server (local)").open(&mut open).resizable(true).default_width(430.0)
             .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
-            ui.label("Local clients only. This server cannot run models.");
+            ui.label("External MCP clients • local only");
+            ui.label("Use your existing agent directly. Assistant chat is optional and is not required.");
+            ui.label("Execution: unavailable. Proposals require local review.");
+            ui.separator();
             if let Some(server)=&self.server{
                 ui.strong("Enabled");
                 ui.monospace(server.url());
                 ui.label(if self.proposal_mode{"One source proposal; local review required"}
                     else if self.shared.is_some(){"Sharing the exact active source revision"}else{"Metadata only"});
+                if let Some(binding)=self.shared{
+                    ui.monospace(format!("Tab {} · revision {}",binding.tab_id,binding.revision));
+                }
                 let copy=ui.button("Copy connection details");
                 record(controls,"ui.mcp_copy",&copy);
                 if copy.clicked(){ctx.copy_text(server.connection_details());}
+                ui.horizontal_wrapped(|ui|{
+                    let codex=ui.button("Copy Codex TOML");
+                    record(controls,"ui.mcp_copy_codex",&codex);
+                    if codex.clicked(){ctx.copy_text(server.codex_config());}
+                    let claude=ui.button("Copy Claude JSON");
+                    record(controls,"ui.mcp_copy_claude",&claude);
+                    if claude.clicked(){ctx.copy_text(server.claude_config());}
+                    let token=ui.button("Copy token");
+                    record(controls,"ui.mcp_copy_token",&token);
+                    if token.clicked(){ctx.copy_text(server.copy_token());}
+                });
+                ui.label("Templates use FORGE_REMOTE_MCP_TOKEN. Set it in the local client environment. Never commit or share the token; restart/reconfigure after a new grant.");
                 let stop=ui.button("Stop and revoke");
                 record(controls,"ui.mcp_stop",&stop);
                 if stop.clicked(){action=2;}
@@ -78,6 +108,24 @@ impl Incoming{
                 if start.clicked(){action=1;}
             }
             if let Some(message)=&self.message{ui.label(message);}
+            ui.separator();
+            ui.horizontal(|ui|{
+                ui.strong("Agent activity");
+                let clear=ui.button("Clear");
+                record(controls,"ui.mcp_clear_activity",&clear);
+                if clear.clicked(){self.owner.clear_activity();}
+            });
+            ui.label("Owner-dispatched operations only, not a network capture.");
+            egui::ScrollArea::vertical().id_salt("mcp_agent_activity").max_height(145.0)
+                .stick_to_bottom(true).show(ui,|ui|{
+                    egui::Grid::new("mcp_agent_activity_grid").striped(true).show(ui,|ui|{
+                        for heading in ["#","Operation","Outcome"]{ui.strong(heading);}
+                        ui.end_row();
+                        for row in self.owner.activity(){
+                            ui.label(row.sequence.to_string());ui.label(row.operation);ui.label(row.outcome);ui.end_row();
+                        }
+                    });
+                });
             let close=ui.button("Close");
             record(controls,"ui.mcp_close",&close);
             if close.clicked(){action=3;}
@@ -121,7 +169,10 @@ impl Incoming{
     pub fn close_requested(&mut self){
         self.stop();
         self.open=false;
+        self.assistant.close_requested();
     }
+
+    pub fn assistant_busy(&self)->bool{self.assistant.busy()}
 
     pub fn reconcile(&mut self,workspace:&Workspace,blocked:bool){
         if self.server.is_none(){return;}

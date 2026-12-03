@@ -1,0 +1,7 @@
+# Assistant scripted ACP peer (#74)
+
+Refs #72/#68. Upstream reference: SolidCraft examples/acp_test_agent.rs, pinned 30cb37341da7f449eaa1e6c42f7ba6585467d1c7. Adapt the deterministic peer pattern to Forge Remote, with no CAD or MCP grant. Reuse existing test-only direct-child staging transport and strict JSON duplicate-key/depth parser. Split write and read so notifications and agent requests can be consumed before a final ACP response; fixed staging exchange still rejects unsolicited frames. Same bounded queues, deadlines and cleanup. New driver only launches the fixed Python fixture, one turn per process. No production transport, credentials, actual agent, desktop GUI or runtime changes.
+
+Tests: independent subprocess handshake, text/tool status before completion, automatic permission cancellation, explicit Stop, late update ignored, clean child reap/worker join. Duplicate keys, wrong response ID, malformed JSON, overlong frame, timeout fail and reap; fresh process recovery. Existing staging tests remain required. No descendant process claim: actual adapter process groups/job objects and timeout/cancel policy remain separate. No preview or dependency changes. Fast gate must pass before merge.
+
+2026-12-03 — #74 exact head 8d8b79a2d806579301b5e60e2bb10562c8c04f54 Linux fast 47108232490 passed 27 controller, 66 core and 5 explicit stdio including scripted ACP peer. Evidence 15720942583. PR #75 merged to dev at 20dd1fa522e958c5c3edd0a58eaeb0fa87b3cb96. No real process or GUI qualification.

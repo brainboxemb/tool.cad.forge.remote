@@ -8,6 +8,7 @@ import queue
 import secrets
 import socket
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -24,7 +25,15 @@ META = {"io.modelcontextprotocol/protocolVersion":"2026-07-28",
 
 def main():
     token = secrets.token_hex(32)
-    process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token),
+    fake = tempfile.TemporaryDirectory()
+    adapter = Path(fake.name) / "codex-acp"
+    peer=Path(__file__).parent/"fixtures"/"acp_chat_peer.py"
+    adapter.write_text(f"#!{sys.executable}\n"+peer.read_text(encoding="utf-8"),encoding="utf-8")
+    adapter.chmod(0o700)
+    copilot=Path(fake.name)/"copilot"
+    copilot.write_bytes(adapter.read_bytes());copilot.chmod(0o700)
+    process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token,
+                               PATH=fake.name+os.pathsep+os.environ.get("PATH","")),
                                stdout=subprocess.PIPE,text=True,bufsize=1)
     lines = queue.Queue()
     def read():
@@ -59,10 +68,23 @@ def main():
                 time.sleep(.1)
             raise TimeoutError("Expected UI/endpoint state not reached")
         def focus():
-            window=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(process.pid),
-                "--name","^Forge CAD Remote "],text=True).splitlines()[0]
-            subprocess.run(["xdotool","windowraise",window,"windowfocus",window],check=True)
-            return window
+            # X11 QueryTree can race a disappearing clipboard window. Retry only
+            # discovery/focus, never an actual click or its expected state.
+            deadline=time.monotonic()+5
+            last=None
+            while time.monotonic()<deadline and process.poll() is None:
+                try:
+                    windows=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(process.pid),
+                        "--name","^Forge CAD Remote "],text=True,timeout=2,stderr=subprocess.PIPE).splitlines()
+                    if windows:
+                        window=windows[0]
+                        subprocess.run(["xdotool","windowraise",window,"windowfocus",window],
+                            check=True,timeout=2,stderr=subprocess.PIPE)
+                        return window
+                except subprocess.SubprocessError as error:
+                    last=error
+                time.sleep(.1)
+            raise RuntimeError("Could not focus Forge CAD Remote window") from last
         def click(name):
             click_stable_control(rpc, focus(), name)
         def status():
@@ -100,6 +122,27 @@ def main():
             auth=info["headers"]["Authorization"]
             assert url.scheme=="http" and url.hostname=="127.0.0.1" and url.path=="/mcp"
             assert auth.startswith("Bearer ") and len(auth)==71
+            def copied_text(control, predicate):
+                subprocess.run(["xclip","-selection","clipboard","-i"],input="pending",text=True,check=True)
+                click(control)
+                def read():
+                    try:
+                        return subprocess.check_output(["xclip","-selection","clipboard","-o"],
+                            text=True,timeout=3,stderr=subprocess.DEVNULL)
+                    except subprocess.SubprocessError:
+                        return ""
+                return wait(read,predicate)
+            if not share and not proposal:
+                codex=copied_text("ui.mcp_copy_codex",lambda v:v.startswith("[mcp_servers.forge_remote]"))
+                assert codex == '[mcp_servers.forge_remote]\nurl = "'+info["url"]+'"\nbearer_token_env_var = "FORGE_REMOTE_MCP_TOKEN"\n'
+                claude=copied_text("ui.mcp_copy_claude",lambda v:'"mcpServers"' in v)
+                assert json.loads(claude)=={"mcpServers":{"forge_remote":{"type":"http","url":info["url"],"headers":{"Authorization":"Bearer ${FORGE_REMOTE_MCP_TOKEN}"}}}}
+                assert auth[7:] not in codex and auth[7:] not in claude
+                credential=copied_text("ui.mcp_copy_token",lambda v:v==auth[7:])
+                assert credential==auth[7:]
+                # Remove the credential from clipboard; never include it in evidence.
+                subprocess.run(["xclip","-selection","clipboard","-i"],input="cleared",text=True,check=True)
+
             assert auth not in json.dumps(rpc("ui.state"))
             return url.port,auth
         def http(endpoint,body,*,extra=None,auth=True,expected=200,path="/mcp"):
@@ -143,6 +186,95 @@ def main():
             evidence["cases"].append(name)
             print("Incoming MCP UI verified:",name,flush=True)
         assert not status()["enabled"]
+        initial_assistant=status()["assistant"]
+        assert {k:v for k,v in initial_assistant.items() if k!="chat"} == {"open":False,"scanning":False,"scanned":False,"failed":False,"candidates":[],"selected":None,"profile_count":0,"add_open":False,"connect_available":False}
+        assert initial_assistant["chat"]["phase"]=="Disconnected" and not initial_assistant["chat"]["active"]
+        click("ui.tools_menu")
+        click("ui.assistant_dialog")
+        wait(status,lambda v:v["assistant"]["open"])
+        assert not status()["assistant"]["scanned"]
+        click("ui.assistant_refresh")
+        discovered=wait(status,lambda v:v["assistant"]["scanned"])["assistant"]
+        assert not discovered["failed"] and not discovered["scanning"]
+        rows=discovered["candidates"]
+        assert {r["id"] for r in rows}=={"claude","codex","opencode","copilot"}
+        assert next(r for r in rows if r["id"]=="codex")["found"]
+        assert all(set(r)=={"id","name","found"} for r in rows)
+        assert fake.name not in json.dumps(discovered) and not status()["enabled"]
+        assert not adapter.with_suffix(".launched").exists()
+        assert next(r for r in rows if r["id"]=="copilot")["found"]
+        click("ui.assistant_agent.copilot")
+        wait(status,lambda v:v["assistant"]["selected"]=="copilot")
+        click("ui.assistant_agent.codex")
+        wait(status,lambda v:v["assistant"]["selected"]=="codex")
+        click("ui.assistant_add")
+        wait(status,lambda v:v["assistant"]["add_open"])
+        click("ui.assistant_add_save")
+        wait(status,lambda v:v["assistant"]["profile_count"]==1 and not v["assistant"]["add_open"])
+        assert status()["assistant"]["selected"]=="profile:1"
+        click("ui.assistant_add")
+        wait(status,lambda v:v["assistant"]["add_open"])
+        click("ui.assistant_kind.endpoint")
+        assert not next(c for c in rpc("ui.state")["controls"] if c["command"]=="ui.assistant_add_save")["enabled"]
+        click("ui.assistant_add_cancel")
+        wait(status,lambda v:not v["assistant"]["add_open"])
+        click("ui.assistant_remove.1")
+        wait(status,lambda v:v["assistant"]["profile_count"]==0)
+        assert not status()["enabled"] and not adapter.with_suffix(".launched").exists()
+        assert not copilot.with_suffix(".launched").exists()
+        assert fake.name not in json.dumps(status()["assistant"])
+        case("assistant-picker-profile-no-launch")
+        # Actual local clicks only: explicit working directory, then Connect.
+        def type_control(name,text):
+            click(name)
+            subprocess.run(["xdotool","key","ctrl+a"],check=True)
+            subprocess.run(["xdotool","type","--",text],check=True)
+        click("ui.assistant_agent.codex")
+        type_control("ui.assistant_directory",fake.name)
+        wait(status,lambda v:v["assistant"]["connect_available"])
+        assert not adapter.with_suffix(".launched").exists()
+        click("ui.assistant_connect")
+        ready=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
+        assert ready["assistant"]["chat"]["config_count"]==1 and not ready["enabled"]
+        assert adapter.with_suffix(".launched").exists() and not copilot.with_suffix(".launched").exists()
+        pids=json.loads(adapter.with_suffix(".launched").read_text(encoding="utf-8"))
+        click("ui.assistant_config.0")
+        click("ui.assistant_choice.0.1")
+        wait(status,lambda v:v["assistant"]["chat"]["config_status"]=="Confirmed")
+        type_control("ui.assistant_prompt","first turn")
+        click("ui.assistant_send")
+        streamed=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>0)
+        assert streamed["assistant"]["chat"]["turn_count"]==1 and not streamed["enabled"]
+        wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
+        type_control("ui.assistant_prompt","second turn")
+        click("ui.assistant_send")
+        wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>=2)
+        click("ui.assistant_stop")
+        try:
+            done=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready" and v["assistant"]["chat"]["turn_count"]==2)
+        except TimeoutError:
+            # Only counts/phase/ack metadata; never provider text or credentials.
+            print("Assistant cancellation state:",status()["assistant"]["chat"],flush=True)
+            raise
+        assert done["assistant"]["chat"]["event_count"]==3 and not done["enabled"]
+        wait(lambda:adapter.with_suffix(".complete").exists(),bool)
+        # No model names, messages, paths or inherited credentials in control state.
+        control_state=json.dumps(rpc("ui.state"))
+        assert all(secret not in control_state for secret in (fake.name,"first turn","second turn","First response",token))
+        click("ui.assistant_disconnect")
+        wait(status,lambda v:not v["assistant"]["chat"]["active"] and v["assistant"]["chat"]["phase"]=="Disconnected")
+        def not_live(pid):
+            try:
+                fields=Path(f"/proc/{pid}/stat").read_text().rsplit(") ",1)[1].split()
+                return fields[0] in ("Z","X")
+            except FileNotFoundError:
+                return True
+        wait(lambda:all(not_live(pid) for pid in pids.values()),bool)
+        assert not Path(f"/proc/{pids['pid']}").exists()
+        case("assistant-connect-two-turns-stream-config-cancel-cleanup")
+        click("ui.assistant_close")
+        wait(status,lambda v:not v["assistant"]["open"])
+        case("assistant-local-discovery-no-grant")
         source="# shared café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
         rpc("editor.set_source",{"source":"# private tab","expected_revision":0,"replace_dirty":False})
         private=rpc("editor.tabs")["active"]
@@ -156,6 +288,13 @@ def main():
         assert call(first,"editor_tabs")=={"active":None,"tabs":[]}
         assert "instance" not in call(first,"app_info")
         assert "port" not in call(first,"connection_status")
+        activity=wait(status,lambda v:any(a["operation"]=="app_info" and a["outcome"]=="Completed on owner" for a in v["activity"]))
+        assert activity["granted_binding"] is None
+        assert all(set(a)=={"sequence","operation","outcome"} for a in activity["activity"])
+        assert activity["activity_count"]<=64
+        click("ui.mcp_clear_activity")
+        wait(status,lambda v:v["activity_count"]==0)
+        case("agent-activity-and-clear")
         case("metadata-only")
         init=message("initialize",{"protocolVersion":"2025-11-25","capabilities":{},
             "clientInfo":{"name":"legacy","version":"1"}})
@@ -195,6 +334,12 @@ def main():
         denied=modern(second,"tools/call",{"name":"editor_read",
             "arguments":{"tab_id":private,"revision":binding["revision"]}},"editor_read")
         assert "error" in denied or denied.get("result",{}).get("isError") is True
+        agent=wait(status,lambda v:any(a["operation"]=="editor_read" and a["outcome"]=="Rejected" for a in v["activity"]))
+        assert agent["granted_binding"]==binding
+        assert any(a["operation"]=="editor_read" and a["outcome"]=="Completed on owner" for a in agent["activity"])
+        serialized=json.dumps(agent["activity"])
+        assert source not in serialized and second[1] not in serialized
+        case("agent-activity-source-grant")
         case("exact-source-grant")
         # Actual rendered dialog, with endpoint but no displayed credential.
         focus()
@@ -205,6 +350,9 @@ def main():
         Path("native-incoming-mcp.png").write_bytes(base64.b64decode(image["image"]["base64"],validate=True))
         rpc("editor.set_source",{"source":source+"# changed","expected_revision":binding["revision"],"replace_dirty":True})
         wait(status,lambda v:not v["enabled"]);wait(lambda:closed(second),bool)
+        stopped=status()
+        assert stopped["granted_binding"] is None and stopped["activity_count"]>0
+        case("agent-activity-survives-revoke")
         case("source-edit-revokes")
         region_peer=enable(True)
         click("ui.mcp_close")
@@ -312,6 +460,7 @@ def main():
             process.terminate()
             try: process.wait(timeout=5)
             except subprocess.TimeoutExpired: process.kill();process.wait()
+        fake.cleanup()
         Path("build/incoming-mcp-ui.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
 
 
