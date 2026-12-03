@@ -225,13 +225,14 @@ def main():
         assert not copilot.with_suffix(".launched").exists()
         assert fake.name not in json.dumps(status()["assistant"])
         case("assistant-picker-profile-no-launch")
-        # Actual local clicks only: explicit working directory, then Connect.
+        # Actual local clicks only: default application directory, then explicit override.
         def type_control(name,text):
             click(name)
             subprocess.run(["xdotool","key","ctrl+a"],check=True)
             subprocess.run(["xdotool","type","--",text],check=True)
         click("ui.assistant_agent.codex")
-        type_control("ui.assistant_directory",fake.name)
+        expected_cwd=adapter.with_suffix(".expected_cwd")
+        expected_cwd.write_text(str(Path(sys.argv[1]).resolve().parent),encoding="utf-8")
         wait(status,lambda v:v["assistant"]["connect_available"])
         assert not adapter.with_suffix(".launched").exists()
         click("ui.assistant_connect")
@@ -273,6 +274,9 @@ def main():
         wait(lambda:all(not_live(pid) for pid in pids.values()),bool)
         assert not Path(f"/proc/{pids['pid']}").exists()
         case("assistant-connect-two-turns-stream-config-cancel-cleanup")
+        case("assistant-connect-without-working-directory")
+        expected_cwd.unlink()
+        type_control("ui.assistant_directory",fake.name)
         click("ui.assistant_close")
         wait(status,lambda v:not v["assistant"]["open"])
         case("assistant-local-discovery-no-grant")

@@ -108,7 +108,9 @@ def qualify_mcp(server,path):
 
 def main():
     path=Path(__file__).resolve()
-    assert Path.cwd()==path.parent
+    marker=path.with_suffix(".expected_cwd")
+    expected=Path(marker.read_text(encoding="utf-8")).resolve() if marker.exists() else path.parent
+    assert Path.cwd().resolve()==expected
     assert all(name not in os.environ for name in (
         "FORGE_REMOTE_CONTROL_TOKEN","FORGE_REMOTE_CONTROL_PORT","FORGE_REMOTE_MCP_TOKEN"))
     helper=subprocess.Popen([sys.executable,"-c",
@@ -122,7 +124,7 @@ def main():
     reply(init,{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":True}}})
     new=read()
     assert new["method"]=="session/new"
-    assert Path(new["params"]["cwd"]).resolve()==path.parent
+    assert Path(new["params"]["cwd"]).resolve()==expected
     assert set(new["params"])=={"cwd","mcpServers"}
     servers=new["params"]["mcpServers"]
     if servers:

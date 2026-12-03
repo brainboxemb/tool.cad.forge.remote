@@ -43,7 +43,7 @@ impl Chat {
         if self.active(){ctx.request_repaint_after(Duration::from_millis(50));}
     }
     pub(super) fn available(&self,selected:bool)->bool{
-        selected&&!self.active()&&std::path::Path::new(&self.directory).is_absolute()
+        selected&&!self.active()&&(self.directory.is_empty()||std::path::Path::new(&self.directory).is_absolute())
     }
     pub(super) fn status(&self,selected:bool)->Value{
         let snap=self.snapshot();
@@ -59,7 +59,8 @@ impl Chat {
     }
     pub(super) fn show_connect(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>,
         selected:Option<(PathBuf,Vec<String>)>,external_grant:bool,assistant_grant:bool,model_mode:bool){
-        ui.label("Choose a local working directory. Agents run with your OS permissions, not in a sandbox.");
+        ui.label("Working directory is optional. By default the agent starts in the application directory.");
+        ui.small("Agents run with your OS permissions, not in a sandbox.");
         ui.small("The agent uses its existing sign-in. CAD execution is not granted.");
         if !self.active(){
             if external_grant{self.share_source=false;self.share_models=false;}
@@ -76,7 +77,7 @@ impl Chat {
         }
         ui.horizontal(|ui|{
             let r=ui.add_enabled(!self.active(),egui::TextEdit::singleline(&mut self.directory)
-                .hint_text("Absolute working directory").char_limit(4096).desired_width(270.0));
+                .hint_text("Optional absolute working directory").char_limit(4096).desired_width(270.0));
             super::record(controls,"ui.assistant_directory",&r);
             let r=ui.add_enabled(!self.active(),egui::Button::new("Browse…"));
             if r.clicked(){
