@@ -1,7 +1,7 @@
 //! Scripted ACP peer only, inspired by SolidCraft's examples/acp_test_agent.rs.
 //! Reuse the already qualified direct-child transport; no arbitrary process launch.
 use super::{Failure, Limits, Peer, strict_rpc::strict_json};
-use crate::assistant::{Event, Phase, Session, ToolStatus};
+use crate::assistant::{ConfigStatus, Event, Phase, Session, ToolStatus};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -82,6 +82,8 @@ pub(super) fn qualify() {
     assert!(f.peer.reaped && f.peer.joined);
     println!("ACP scripted peer verified: stream-before-completion, permission denied, cancel, cleanup");
 
+    qualify_config();
+
     for (scenario, reason) in [
         ("duplicate", Failure::Protocol), ("wrong-id", Failure::Protocol),
         ("malformed", Failure::Protocol), ("oversize", Failure::FrameQuota),
@@ -99,4 +101,31 @@ pub(super) fn qualify() {
     fresh.peer.finish().unwrap();
     assert!(fresh.peer.reaped && fresh.peer.joined);
     println!("ACP scripted peer verified: independent recovery");
+}
+
+fn qualify_config() {
+    let mut f=Fixture::open("config");
+    f.initialize(Duration::from_secs(3)).unwrap();
+    let deadline=f.deadline(Duration::from_secs(3));
+    let new=f.session.new_session("/fixture-only").unwrap();
+    f.send(new,deadline).unwrap();f.receive(deadline).unwrap();
+    assert_eq!(f.session.config()[0].current_value,"fast");
+    let change=f.session.set_config("model","smart").unwrap();
+    f.send(change,deadline).unwrap();
+    f.receive(deadline).unwrap(); // stale session notification
+    f.receive(deadline).unwrap(); // same session notification, not acknowledgement
+    assert_eq!(f.session.config_status(),ConfigStatus::Pending);
+    assert_eq!(f.session.config()[0].current_value,"fast");
+    f.receive(deadline).unwrap(); // rejected
+    assert_eq!(f.session.config_status(),ConfigStatus::Rejected);
+    assert_eq!(f.session.config()[0].current_value,"fast");
+    let change=f.session.set_config("model","smart").unwrap();
+    f.send(change,deadline).unwrap();f.receive(deadline).unwrap();
+    assert_eq!(f.session.config_status(),ConfigStatus::Confirmed);
+    assert_eq!(f.session.config()[0].current_value,"smart");
+    assert_eq!(f.session.config()[1].current_value,"high");
+    f.receive(deadline).unwrap(); // authoritative idle notification
+    assert_eq!(f.session.config()[1].current_value,"medium");
+    f.peer.finish().unwrap();assert!(f.peer.reaped&&f.peer.joined);
+    println!("ACP scripted peer verified: model config confirmation, rejection and dependent choices");
 }

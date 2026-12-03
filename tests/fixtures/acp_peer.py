@@ -28,6 +28,32 @@ def update(kind, **fields):
     }})
 
 
+def options(model, effort=None):
+    rows = [{"type":"select","id":"model","name":"Model","category":"model",
+             "currentValue":model,"options":[{"value":"fast","name":"Fast"},{"value":"smart","name":"Smart"}]}]
+    if effort:
+        rows.append({"type":"select","id":"effort","name":"Reasoning","category":"thought_level",
+                     "currentValue":effort,"options":[{"value":"high","name":"High"},{"value":"medium","name":"Medium"}]})
+    return rows
+
+
+def config(new):
+    reply(new, {"sessionId":"fixture","configOptions":options("fast")})
+    first=read()
+    assert first["method"]=="session/set_config_option"
+    assert first["params"]=={"sessionId":"fixture","configId":"model","value":"smart"}
+    send({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"stale","update":{
+        "sessionUpdate":"config_option_update","configOptions":options("smart","high")}}})
+    update("config_option_update",configOptions=options("smart","high"))
+    send({"jsonrpc":"2.0","id":first["id"],"error":{"code":-32001,"message":"Rejected"}})
+    second=read()
+    assert second["method"]==first["method"] and second["params"]==first["params"]
+    assert second["id"]!=first["id"]
+    reply(second,{"configOptions":options("smart","high")})
+    update("config_option_update",configOptions=options("smart","medium"))
+    assert sys.stdin.read()==""
+
+
 def main():
     scenario = sys.argv[1]
     init = read()
@@ -53,10 +79,13 @@ def main():
     if scenario == "initialize-only":
         assert sys.stdin.read() == ""
         return
-    assert scenario == "stream"
+    assert scenario in ("stream", "config")
     new = read()
     assert new["method"] == "session/new"
     assert new["params"]["mcpServers"] == []
+    if scenario == "config":
+        config(new)
+        return
     reply(new, {"sessionId": "fixture"})
     prompt = read()
     assert prompt["method"] == "session/prompt"
