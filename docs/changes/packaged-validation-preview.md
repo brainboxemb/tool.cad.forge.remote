@@ -3,7 +3,11 @@
 Stacked on Editor Problems #144 and Runtime #59. The runtime pin is the merged
 Step0077 Runtime #59 commit d2d26fec4284ad60c4674bd5ce4b448c6ae57b93.
 Keep the validation status on its own editor row so the docked Assistant
-and long model metadata cannot push the Problems entry out of view. Build the actual standalone
+and long model metadata cannot push the Problems entry out of view.
+Linux GUI evidence from run 47220297221 shows the floating Assistant can
+cover the editor itself. The permanent status strip therefore exposes a
+second local Problems entry for the same active revision; the existing GUI
+qualification must still exercise a real click and verify the Problems tab. Build the actual standalone
 worker from the pinned runtime controller and verify manifest, guest
 identity, executable checksum and unchanged locks. Compile the Remote
 with the matching identity; use the fixed sibling worker. Build acceptance

@@ -568,7 +568,7 @@ impl Editor {
         ui.horizontal(|ui| {
             let status=validation_ui::snapshot(self.validation.as_ref(), &self.document);
             let r=ui.button(validation_ui::label(&status)).on_hover_text("Open Problems for this exact source revision; validation never runs CAD.");
-            self.ui_controls.push(json!({"command":"ui.validation_status","enabled":true,
+            self.ui_controls.push(json!({"command":"ui.editor_validation_status","enabled":true,
                 "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
             if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
         });
@@ -882,6 +882,15 @@ impl eframe::App for Editor {
                 ui.label(label);
                 ui.separator();
                 ui.label(format!("127.0.0.1:{}", self.execution.port()));
+                ui.separator();
+                // The floating Assistant can cover the editor header. Keep
+                // revision-specific Problems reachable from the global status.
+                let validation=validation_ui::snapshot(self.validation.as_ref(), &self.document);
+                let r=ui.button(validation_ui::label(&validation))
+                    .on_hover_text("Open Problems for the active model revision; validation never runs CAD.");
+                self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),
+                    "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+                if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
                 if self.draft_dirty(){
                     let count=self.parameter_draft.as_ref().map_or(0,|d|d.pending().len());
                     ui.separator();
