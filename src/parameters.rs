@@ -1,5 +1,7 @@
 //! UI-independent draft of user parameter edits; no CAD or source mutation here.
 //! A draft is bound to the exact source tab and generated design revision.
+pub mod table;
+
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -482,11 +482,18 @@ def main():
             assert any(row["name"] == "width_mm" and row["display_value"] == 60 for row in rows), rows
             independent_parameters = cad("engine.execute", {"command":"parameters.list","params":{"filter":"user"}})
             assert independent_parameters["parameters"] == rows
+            table = rpc("ui.state")["parameter_table"]
+            assert table == cad("engine.execute", {"command":"parameters.list","params":{"filter":"all"}})["parameters"]
+            assert {r["name"] for r in table if r["source"]=="feature"} == {"d1","d2","d3"}
+            assert any(r["name"]=="width_mm" and "d1" in r["used_by"] for r in table)
             second_measure = cad("engine.execute", {"command":"inspect.measure","params":{}})
             assert second_measure["body_count"] == 1
             assert abs(second_measure["bodies"][0]["volume_mm3"] - 30780) < .001
             click_control("ui.parameters_tab")
             wait_for(lambda: rpc("ui.state"), lambda v: v["output_tab"] == "parameters", 10)
+            click_control("ui.parameters_dimensions")
+            wait_for(lambda:rpc("ui.state"), lambda v:not any(c["command"]=="ui.parameter.width_mm" for c in v["controls"]), 10)
+            click_control("ui.parameters_named")
             parameter_screenshot = screenshot("native-parameters.png")
             source_before = rpc("editor.get_source")
             original_design = cad("document.revision")
