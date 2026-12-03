@@ -34,6 +34,8 @@ impl LocalEndpoint {
         Ok(Self { address, credential })
     }
 
+    pub fn address(&self)->SocketAddr{self.address}
+
     /// Explicit local UI export only. Never log this value or return it as MCP data.
     pub fn bearer_token(&self) -> &str {
         std::str::from_utf8(&self.credential).expect("ASCII credential")
