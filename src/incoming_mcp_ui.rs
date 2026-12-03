@@ -65,13 +65,13 @@ impl Incoming{
     }
 
     pub fn stop(&mut self){
-        let _=self.owner.disable();
+        if self.server.is_some() || self.shared.is_some(){let _=self.owner.disable();}
         self.shared=None;
         self.server=None;
         self.share_source=false;
     }
 
-    pub fn poll(&mut self,workspace:&Workspace,mut read:impl FnMut(Command,Value)->Result<Value,String>){
+    pub fn reconcile(&mut self,workspace:&Workspace){
         if self.server.is_none(){return;}
         let active=SourceBinding::from_workspace(workspace);
         if self.shared.is_some_and(|binding|binding!=active){
@@ -84,6 +84,12 @@ impl Incoming{
             self.message=Some("MCP listener stopped; access revoked.".into());
             return;
         }
+    }
+
+    pub fn poll(&mut self,workspace:&Workspace,mut read:impl FnMut(Command,Value)->Result<Value,String>){
+        self.reconcile(workspace);
+        if self.server.is_none(){return;}
+        let active=SourceBinding::from_workspace(workspace);
         for _ in 0..8{
             if !self.owner.poll(active,&mut read){break;}
         }
@@ -99,7 +105,7 @@ impl Incoming{
         })();
         match result{
             Ok(server)=>{self.server=Some(server);self.shared=binding;self.message=None;}
-            Err(error)=>{self.stop();self.message=Some(error);}
+            Err(error)=>{let _=self.owner.disable();self.stop();self.message=Some(error);}
         }
     }
 }

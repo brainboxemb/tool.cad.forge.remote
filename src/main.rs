@@ -118,7 +118,7 @@ impl Editor {
             return Err(format!("Command disabled: {}", command.id()));
         }
         match command {
-            Command::Info | Command::Source | Command::Tabs | Command::Connection => self.read_command(command),
+            Command::Info | Command::Source | Command::Tabs | Command::Connection => Self::read_command(&self.document,&self.execution,command),
             Command::Commands => Ok(json!(Command::ALL.map(|c| json!({
                 "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":self.remote_enabled(c),"input_schema":c.schema()
             })))),
@@ -325,24 +325,23 @@ impl Editor {
         { Value::Null }
     }
 
-    fn read_command(&self,command:Command)->Result<Value,String>{
+    fn read_command(document:&Workspace,execution:&Execution,command:Command)->Result<Value,String>{
         match command{
             Command::Info=>Ok(json!({"name":"Forge CAD Remote","version":VERSION,"revision":REVISION,
                 "control_version":1,"native_runtime":cfg!(feature="native-runtime"),
                 "instance":std::process::id(),"build_identity":build_identity::metadata()})),
-            Command::Source=>Ok(self.document.snapshot()),
-            Command::Tabs=>Ok(self.document.tab_list()),
-            Command::Connection=>Ok(self.execution.connection_status()),
+            Command::Source=>Ok(document.snapshot()),
+            Command::Tabs=>Ok(document.tab_list()),
+            Command::Connection=>Ok(execution.connection_status()),
             _=>Err("Not a read command".into()),
         }
     }
 
     #[cfg(feature="incoming-mcp")]
     fn poll_incoming(&mut self){
-        // Move only the owner out temporarily to reuse the immutable read dispatcher.
-        let mut incoming=std::mem::take(&mut self.incoming);
-        incoming.poll(&self.document,|command,_|self.read_command(command));
-        self.incoming=incoming;
+        let document=&self.document;
+        let execution=&self.execution;
+        self.incoming.poll(document,|command,_|Self::read_command(document,execution,command));
     }
 
     fn poll_control(&mut self, ctx: &egui::Context) {
@@ -736,6 +735,8 @@ impl eframe::App for Editor {
                 }
             });
         });
+        #[cfg(feature="incoming-mcp")]
+        self.incoming.reconcile(&self.document);
         self.show_close_prompt(&ctx);
     }
 }
