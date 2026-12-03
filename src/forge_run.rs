@@ -6,6 +6,8 @@ use std::{collections::VecDeque,time::Instant};
 const MAX_RUNS:usize=32;
 const MAX_OUTPUT_CHARS:usize=16_384;
 const MAX_PARAMETER_JSON:usize=16*1024;
+const MAX_MEASUREMENT_BODIES:usize=128;
+const MAX_MEASUREMENT_JSON:usize=32*1024;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct RunId(pub(crate) u64);
@@ -34,6 +36,7 @@ pub struct ForgeRun{
     pub output_truncated:bool,
     pub diagnostic_code:Option<String>,
     parameters:Option<Value>,
+    measurement:Option<Value>,
     started:Instant,
     elapsed_ms:Option<u64>,
 }
@@ -53,6 +56,12 @@ impl ForgeRun{
         json!({"run_id":self.id.to_string(),"model_id":self.model.id.to_string(),
             "model_revision":self.model.revision,"state":state,"parameters":self.parameters})
     }
+    /// Historical measurement; not a query against the currently active document.
+    pub fn measurement_json(&self)->Value{
+        let state=if self.state==RunState::Running{"pending"}else if self.measurement.is_some(){"available"}else{"unavailable"};
+        json!({"run_id":self.id.to_string(),"model_id":self.model.id.to_string(),
+            "model_revision":self.model.revision,"state":state,"measurement":self.measurement})
+    }
     pub fn as_json(&self)->Value{
         let mut result=self.summary_json();
         result["output"]=json!(self.output);
@@ -68,7 +77,7 @@ impl History{
     pub fn start(&mut self,id:RunId,model:ModelSummary){
         if self.runs.len()==MAX_RUNS{self.runs.pop_front();}
         self.runs.push_back(ForgeRun{id,model,state:RunState::Running,output:None,
-            output_truncated:false,diagnostic_code:None,parameters:None,started:Instant::now(),elapsed_ms:None});
+            output_truncated:false,diagnostic_code:None,parameters:None,measurement:None,started:Instant::now(),elapsed_ms:None});
     }
     pub fn complete(&mut self,id:RunId,result:&Result<BuildOutput,String>){
         let Some(run)=self.pending(id) else{return;};
@@ -78,6 +87,9 @@ impl History{
                 // Only project the runtime log, not raw CAD transport replies or native paths.
                 capture_log(run,&output.result["build"]["log"]);
                 run.parameters=capture_parameters(&output.result);
+                if output.result["mode"]=="native"&&output.result["operation"]=="build"&&output.result["connection"].is_object(){
+                    run.measurement=normalize_measurement(&output.result["geometry_measurement"]);
+                }
             }
             Err(error)=>{
                 run.state=RunState::UnknownOrFailed;
@@ -130,6 +142,35 @@ fn capture_parameters(result:&Value)->Option<Value>{
     // Do not truncate silently or retain raw backend metadata. An oversized snapshot
     // is unavailable rather than an apparently complete partial table.
     (snapshot.to_string().len()<=MAX_PARAMETER_JSON).then_some(snapshot)
+}
+
+/// Whitelist the measured geometry fields. Body IDs are only meaningful inside
+/// this snapshot, not reusable native selectors. No inferred geometry or partial table.
+pub(crate) fn normalize_measurement(raw:&Value)->Option<Value>{
+    let bodies=raw["bodies"].as_array()?;
+    if bodies.len()>MAX_MEASUREMENT_BODIES||raw["body_count"].as_u64()!=Some(bodies.len() as u64){return None;}
+    let mut normalized=Vec::with_capacity(bodies.len());
+    for (index,body) in bodies.iter().enumerate(){
+        let closed=body["closed"].as_bool()?;
+        let volume=body["volume_mm3"].as_f64().filter(|v|v.is_finite()&&*v>=0.0)?;
+        let min=coordinate(&body["bbox"]["min"])?;
+        let max=coordinate(&body["bbox"]["max"])?;
+        if (0..3).any(|i|min[i]>max[i]){return None;}
+        normalized.push(json!({"body_id":format!("body-{}",index+1),"closed":closed,
+            "volume_mm3":volume,"bbox":{"min":min,"max":max}}));
+    }
+    let result=json!({"body_count":bodies.len(),"length_unit":"mm","volume_unit":"mm3","bodies":normalized});
+    (result.to_string().len()<=MAX_MEASUREMENT_JSON).then_some(result)
+}
+
+fn coordinate(raw:&Value)->Option<[f64;3]>{
+    let values=raw.as_array()?;
+    if values.len()!=3{return None;}
+    let mut coordinate=[0.0;3];
+    for (i,value) in values.iter().enumerate(){
+        coordinate[i]=value.as_f64().filter(|v|v.is_finite())?;
+    }
+    Some(coordinate)
 }
 
 fn finish(run:&mut ForgeRun){
@@ -194,6 +235,42 @@ mod tests{
         history.start(RunId(4),model);
         history.complete(RunId(4),&Ok(large.into()));
         assert_eq!(history.get(RunId(4)).unwrap().parameters_json()["state"],"unavailable");
+    }
+
+    #[test]
+    fn measurement_retains_exact_run_and_rejects_unverified_geometry(){
+        let mut history=History::default();
+        let model=ModelSummary{id:ModelId(1),name:"Plate".into(),revision:3};
+        let result=|length:f64|json!({"mode":"native","operation":"build","connection":{"document_id":"private"},
+            "geometry_measurement":{"body_count":1,"bodies":[{"name":"private","closed":true,"volume_mm3":length*50.0,
+                "bbox":{"min":[0,0,0],"max":[length,10,5]},"native_id":"private"}]}});
+        history.start(RunId(1),model.clone());
+        assert_eq!(history.get(RunId(1)).unwrap().measurement_json()["state"],"pending");
+        history.complete(RunId(1),&Ok(result(20.0).into()));
+        let mut newer=model.clone();newer.revision=4;
+        history.start(RunId(2),newer);
+        history.complete(RunId(2),&Ok(result(40.0).into()));
+        let old=history.get(RunId(1)).unwrap().measurement_json();
+        assert_eq!(old["model_revision"],3);
+        assert_eq!(old["state"],"available");
+        assert_eq!(old["measurement"]["bodies"][0]["volume_mm3"],1000.0);
+        assert_eq!(old["measurement"]["bodies"][0]["body_id"],"body-1");
+        assert!(!old.to_string().contains("private"));
+        assert_eq!(history.get(RunId(2)).unwrap().measurement_json()["measurement"]["bodies"][0]["volume_mm3"],2000.0);
+        let mut unverified=result(60.0);unverified["connection"]=Value::Null;
+        history.start(RunId(3),model.clone());
+        history.complete(RunId(3),&Ok(unverified.into()));
+        assert_eq!(history.get(RunId(3)).unwrap().measurement_json()["state"],"unavailable");
+        let mut invalid=result(80.0);invalid["geometry_measurement"]["bodies"][0]["bbox"]["max"]=json!([-1,10,5]);
+        history.start(RunId(4),model.clone());
+        history.complete(RunId(4),&Ok(invalid.into()));
+        assert_eq!(history.get(RunId(4)).unwrap().measurement_json()["state"],"unavailable");
+        history.start(RunId(5),model);
+        history.lost(RunId(5));
+        assert_eq!(history.get(RunId(5)).unwrap().measurement_json()["state"],"unavailable");
+        assert!(normalize_measurement(&json!({"body_count":1,"bodies":[]})).is_none());
+        assert!(normalize_measurement(&json!({"body_count":129,"bodies":vec![json!({});129]})).is_none());
+        assert_eq!(normalize_measurement(&json!({"body_count":0,"bodies":[]})).unwrap()["body_count"],0);
     }
 
     #[test]

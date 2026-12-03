@@ -68,10 +68,34 @@ def qualify_mcp(server,path):
         return json.loads(call("tools/call",{"name":name,"arguments":arguments or {}},name)["content"][0]["text"])
 
     tools={t["name"] for t in call("tools/list")["tools"]}
-    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read","run_parameters"}:
+    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure"}:
         models=tool("model_list")["models"]
         assert len(models)==1
         shared=tool("model_read",{"model_id":models[0]["model_id"]})
+        native_marker=path.with_suffix(".native_runs")
+        if native_marker.exists():
+            expected=json.loads(native_marker.read_text(encoding="utf-8"))
+            model_id=shared["model_id"]
+            runs=tool("run_list",{"model_id":model_id})["runs"]
+            assert {r["run_id"] for r in runs}==set(expected["runs"]),runs
+            for run_id in expected["runs"]:
+                args={"model_id":model_id,"run_id":run_id}
+                history=tool("run_read",args)
+                assert history["state"]=="succeeded" and history["model_revision"]==shared["revision"]
+                measured=tool("run_measure",args)
+                assert measured["state"]=="available" and measured["model_revision"]==history["model_revision"]
+                assert measured["measurement"]["body_count"]==1
+                body=measured["measurement"]["bodies"][0]
+                assert body["closed"] is True and abs(body["volume_mm3"]-expected["volume_mm3"])<.001
+                assert body["bbox"]==expected["bbox"]
+                params=tool("run_parameters",args)
+                assert params["state"]=="available" and params["model_revision"]==history["model_revision"]
+                assert any(p["name"]=="width_mm" and p["unit"]=="mm" and p["value"]==60 for p in params["parameters"])
+            for name in ("run_read","run_parameters","run_measure"):
+                for denied_id in ("run-1","run-3"):
+                    call("tools/call",{"name":name,"arguments":{"model_id":model_id,"run_id":denied_id}},name,denied=True)
+            path.with_suffix(".native_runs_done").write_text(json.dumps({"verified":True,"runs":expected["runs"]}),encoding="utf-8")
+            return None
         assert shared["source"].startswith("# shared café") and "path" not in shared and "tab_id" not in shared
         initial={"name":"Agent fixture","source":"# agent-created fixture\nfrom forge import Box\nmodel = Box(1,2,3)\n","request_id":"fixture-create"}
         created=tool("model_create",initial)
@@ -81,6 +105,7 @@ def qualify_mcp(server,path):
         assert tool("run_list",{"model_id":created["model_id"]})=={"runs":[]}
         call("tools/call",{"name":"model_read","arguments":{"model_id":"model-1"}},"model_read",denied=True)
         call("tools/call",{"name":"run_parameters","arguments":{"model_id":created["model_id"],"run_id":"run-1"}},"run_parameters",denied=True)
+        call("tools/call",{"name":"run_measure","arguments":{"model_id":created["model_id"],"run_id":"run-1"}},"run_measure",denied=True)
         path.with_suffix(".models").write_text(json.dumps({"port":url.port,"model_id":created["model_id"],"revision":created["revision"]}),encoding="utf-8")
         def continue_model():
             # The GUI has now selected a different, ungranted model. The same grant survives.
