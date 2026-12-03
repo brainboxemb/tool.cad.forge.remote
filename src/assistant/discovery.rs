@@ -7,6 +7,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const MAX_DIRS: usize = 128;
+#[cfg(any(windows,test))]
+mod npm;
 
 struct Known {
     id: &'static str,
@@ -31,7 +33,7 @@ pub struct Candidate {
     pub name: &'static str,
     pub found: bool,
     pub executable: Option<PathBuf>,
-    pub args: &'static [&'static str],
+    pub args: Vec<String>,
     pub install: &'static str,
 }
 
@@ -82,7 +84,17 @@ fn local_directory(path: &Path) -> bool {
 fn detect_in(dirs: &[PathBuf]) -> Vec<Candidate> {
     KNOWN.iter().map(|k| {
         let executable=k.programs.iter().find_map(|program| find_in(program, dirs));
-        Candidate { id:k.id,name:k.name,found:executable.is_some(),executable,args:k.args,install:k.install }
+        let args=k.args.iter().map(|a|(*a).to_owned()).collect::<Vec<_>>();
+        #[cfg(windows)]
+        let (executable,args)=match executable.as_ref().and_then(|path|npm::resolve(k.id,path,dirs)){
+            Some((node,script))=>{
+                let mut launch_args=vec![script];
+                launch_args.extend(args);
+                (Some(node),launch_args)
+            }
+            None=>(executable,args),
+        };
+        Candidate { id:k.id,name:k.name,found:executable.is_some(),executable,args,install:k.install }
     }).collect()
 }
 
