@@ -76,7 +76,7 @@ def main():
             last=None
             while time.monotonic()<deadline and process.poll() is None:
                 try:
-                    windows=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(process.pid),
+                    windows=subprocess.check_output(["xdotool","search","--all","--onlyvisible","--pid",str(process.pid),
                         "--name","^ForgeScript Assistant$" if native else "^Forge CAD Remote "],text=True,timeout=2,stderr=subprocess.PIPE).splitlines()
                     if windows:
                         window=windows[0]
