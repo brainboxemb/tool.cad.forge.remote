@@ -9,7 +9,7 @@ use std::time::{Duration,Instant};
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 enum Failure{Launch,Quarantined,RequestQuota,FrameQuota,TotalQuota,FrameCount,
     InvalidFrame,Truncated,Eof,Queue,UnexpectedFrame,Read,Write,WriteTimeout,ReadTimeout,
-    StderrQuota,Cleanup,ChildExit}
+    StderrQuota,Cleanup,ChildExit,Protocol,RemoteError}
 type Latch=Arc<Mutex<Option<Failure>>>;
 static QUARANTINED:AtomicBool=AtomicBool::new(false);
 
@@ -130,6 +130,12 @@ impl Peer{
             return Err(current(&self.failure).unwrap_or(reason));
         }
         result
+    }
+
+    fn abort(&mut self, reason:Failure)->Failure{
+        latch(&self.failure,reason);
+        self.shutdown(true);
+        current(&self.failure).unwrap_or(reason)
     }
 
     fn exchange_inner(&mut self,request:&[u8])->Result<Vec<u8>,Failure>{
@@ -314,3 +320,7 @@ mod tests{
         assert_eq!(d.eof(),Err(Failure::Truncated));
     }
 }
+
+mod strict_rpc;
+
+pub(super) fn qualify_rpc(){strict_rpc::qualify();}
