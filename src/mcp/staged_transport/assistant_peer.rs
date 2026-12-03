@@ -83,6 +83,7 @@ pub(super) fn qualify() {
     println!("ACP scripted peer verified: stream-before-completion, permission denied, cancel, cleanup");
 
     qualify_config();
+    qualify_attachments();
 
     for (scenario, reason) in [
         ("duplicate", Failure::Protocol), ("wrong-id", Failure::Protocol),
@@ -128,4 +129,24 @@ fn qualify_config() {
     assert_eq!(f.session.config()[1].current_value,"medium");
     f.peer.finish().unwrap();assert!(f.peer.reaped&&f.peer.joined);
     println!("ACP scripted peer verified: model config confirmation, rejection and dependent choices");
+}
+
+fn qualify_attachments(){
+    use crate::assistant::attachments::Kind;
+    let mut f=Fixture::open("attachments");
+    f.initialize(Duration::from_secs(3)).unwrap();
+    let deadline=f.deadline(Duration::from_secs(3));
+    let new=f.session.new_session("/fixture-only").unwrap();
+    f.send(new,deadline).unwrap();f.receive(deadline).unwrap();
+    let base=std::env::temp_dir();
+    f.session.attach(Kind::File,&base.join("fixture drawing.pdf")).unwrap();
+    f.session.attach(Kind::Folder,&base.join("fixture project")).unwrap();
+    f.session.attach(Kind::File,&base.join("removed.txt")).unwrap();
+    f.session.remove_attachment(2).unwrap();
+    let prompt=f.session.prompt("").unwrap();
+    f.send(prompt,deadline).unwrap();f.receive(deadline).unwrap();
+    assert_eq!(f.session.phase(),Phase::Ready);
+    assert!(f.session.attachments().is_empty());
+    f.peer.finish().unwrap();assert!(f.peer.reaped&&f.peer.joined);
+    println!("ACP scripted peer verified: explicitly attached file and folder references");
 }

@@ -221,3 +221,7 @@ The full native display snapshot is read within the verified post-publication to
 ## Assistant dynamic configuration (#93)
 
 Modern ACP configOptions are session-owned authoritative data. Pending selection is not optimistic; exact correlated response settles it, including dependent choices. Unsupported choices refused, prompt blocked during update, ordinary remote rejection retains confirmed data; auth/protocol failure disconnects. Fixed fixture only, no real provider or GUI yet.
+
+## Assistant file references (#95)
+
+Explicit owner-selected local paths only. Bounded session draft, removable before send; attachment-only messages supported. Paths encoded as JSON data in ACP text, not file contents, grants or shell syntax. No file read/import; no cross-session retention. UI picker and endpoint content adapters are separate.
