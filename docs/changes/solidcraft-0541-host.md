@@ -1,0 +1,5 @@
+# SolidCraft 0.54.1 host migration (#45)
+
+Refs brainboxemb/lib.rs.cad.forge.runtime#37. The qualified Step0056 runtime pin is intentionally unchanged for this isolated native-worker host test. Official tangency-labs/solidcraft release v0.54.1 published 2026-12-02T21:21:06Z. Exact GitHub asset metadata digests: Linux x86_64 tar.gz 71d3f7adbf3ae971bfb8217d36cfde656708f221d023d8e3e145f721c8485711 (asset 824102270); Windows x64 portable ae56d67113b4b70b339954631adb3ca26b83b174fdb743b1856cc65df24c092c (824102821); macOS universal CLI 447eb6fd9fd2a4df44682a64aee8d5ec7191cc817c38e9c2d150d04ace2142c4 (824103712). Verify actual downloaded bytes through the existing checksum gate. Extract into version-specific directory; avoid accidentally selecting a binary from an earlier extraction in local workspaces. Keep archive cache and all 13 native acceptance cases with independent measurement, parameter edits and original file preservation. First Linux native gate only, no preview package or GUI claim. Combined Step0061 pin migration requires independent Runtime qualification, then actual Linux and Windows consumer acceptance. No release.
+
+Candidate only.

@@ -5,17 +5,17 @@ default_profile: fast
 toolchain:
   rust: "1.99.1"
   python: "3.12"
-  solidcraft: "0.53.0"
+  solidcraft: "0.54.1"
   host:
     linux:
-      name: solidcraft-0.53.0-linux-x86_64.tar.gz
-      sha256: 796a5783e4b9875175e9ae690b2ea4605a04f9cfb260b5f3b0ec34aa82fc73d5
+      name: solidcraft-0.54.1-linux-x86_64.tar.gz
+      sha256: 71d3f7adbf3ae971bfb8217d36cfde656708f221d023d8e3e145f721c8485711
     windows:
-      name: solidcraft-0.53.0-windows-x64-portable.zip
-      sha256: b99bf2cef63e0e470a744bfe297e3b4ef3279ea6df1148838f4739b295841d27
+      name: solidcraft-0.54.1-windows-x64-portable.zip
+      sha256: ae56d67113b4b70b339954631adb3ca26b83b174fdb743b1856cc65df24c092c
     macos:
-      name: solidcraft-cli-0.53.0-macos-universal.zip
-      sha256: 8d3fa145a293f96ba8fd6a7220b97d41a1924cb4bea50bf5465f94409a67ab5d
+      name: solidcraft-cli-0.54.1-macos-universal.zip
+      sha256: 447eb6fd9fd2a4df44682a64aee8d5ec7191cc817c38e9c2d150d04ace2142c4
 shared_runtime:
   repository: brainboxemb/lib.rs.cad.forge.runtime
   revision: 28d0d5b78420bfc31dd6319f6dfb4d4b76e65d62

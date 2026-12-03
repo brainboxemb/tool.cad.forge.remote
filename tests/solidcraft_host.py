@@ -1,4 +1,4 @@
-"""Download the exact SolidCraft 0.53 host used in plugin qualification."""
+"""Download and verify the configured SolidCraft host, isolated by version."""
 import hashlib
 from pathlib import Path
 import platform
@@ -16,7 +16,8 @@ ROOT = Path(".host")
 
 def executable(root, name):
     suffix = ".exe" if platform.system() == "Windows" else ""
-    matches = [p for p in root.rglob(name + suffix) if p.is_file()]
+    version_root = root / CONFIG["solidcraft"]
+    matches = [p for p in version_root.rglob(name + suffix) if p.is_file()]
     if len(matches) != 1:
         raise RuntimeError(f"Expected one {name} executable: {matches}")
     path = matches[0]
@@ -35,12 +36,14 @@ def main():
     with archive.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != sha256:
             raise ValueError("SolidCraft host archive checksum mismatch")
+    destination = ROOT / CONFIG["solidcraft"]
+    destination.mkdir(exist_ok=True)
     if name.endswith(".tar.gz"):
         with tarfile.open(archive, "r:gz") as bundle:
-            bundle.extractall(ROOT, filter="data")
+            bundle.extractall(destination, filter="data")
     else:
         with zipfile.ZipFile(archive) as bundle:
-            bundle.extractall(ROOT)
+            bundle.extractall(destination)
     print(executable(ROOT, "solidcraft-cli"))
     if platform.system() == "Linux":
         print(executable(ROOT, "solidcraft"))
