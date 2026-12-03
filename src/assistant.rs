@@ -292,15 +292,29 @@ impl Session {
             }
             "tool_call" | "tool_call_update" => {
                 let id = identifier(&update["toolCallId"])?;
-                let status = match update["status"].as_str().unwrap_or("pending") {
-                    "pending" => ToolStatus::Pending,
-                    "in_progress" => ToolStatus::InProgress,
-                    "completed" => ToolStatus::Completed,
-                    "failed" => ToolStatus::Failed,
+                let status = match update["status"].as_str() {
+                    Some("pending") => Some(ToolStatus::Pending),
+                    Some("in_progress") => Some(ToolStatus::InProgress),
+                    Some("completed") => Some(ToolStatus::Completed),
+                    Some("failed") => Some(ToolStatus::Failed),
+                    None if update["status"].is_null() => None,
                     _ => return Err(Error::Protocol),
                 };
-                let title = update["title"].as_str().unwrap_or("").chars().take(256).collect();
-                self.push(Event::Tool { id, title, status })?;
+                let title: Option<String> = update["title"].as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.chars().take(256).collect());
+                // ACP sends deltas, often without title/status. Keep one bounded
+                // transcript entry per tool ID, in first-seen order, for this turn.
+                // Transport frame/byte quotas still apply to every notification.
+                if let Some(Event::Tool { title: previous_title, status: previous_status, .. }) =
+                    self.events.iter_mut().find(|event| matches!(event, Event::Tool { id: existing, .. } if existing == &id))
+                {
+                    if let Some(title) = title { *previous_title = title; }
+                    if let Some(status) = status { *previous_status = status; }
+                } else {
+                    self.push(Event::Tool { id, title: title.unwrap_or_default(),
+                        status: status.unwrap_or(ToolStatus::Pending) })?;
+                }
             }
             _ => {} // Unsupported updates are not interpreted as commands.
         }
@@ -388,14 +402,43 @@ mod tests {
     }
 
     #[test]
-    fn tool_status_and_event_limit() {
+    fn tool_deltas_coalesce_and_preserve_missing_fields() {
+        let mut s = ready();
+        let prompt = s.prompt("test").unwrap();
+        let tool = |update:Value|wire::notification("session/update",json!({"sessionId":"s","update":update}));
+        s.receive(&tool(json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"Inspect","status":"in_progress"}))).unwrap();
+        s.receive(&chunk("s","Before ")).unwrap();
+        for _ in 0..MAX_EVENTS*2 {
+            s.receive(&tool(json!({"sessionUpdate":"tool_call_update","toolCallId":"t","content":[]}))).unwrap();
+        }
+        assert_eq!(s.events()[0],Event::Tool{id:"t".into(),title:"Inspect".into(),status:ToolStatus::InProgress});
+        s.receive(&tool(json!({"sessionUpdate":"tool_call","toolCallId":"u","title":"Other"}))).unwrap();
+        s.receive(&tool(json!({"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed"}))).unwrap();
+        s.receive(&tool(json!({"sessionUpdate":"tool_call_update","toolCallId":"u","title":"Updated"}))).unwrap();
+        s.receive(&chunk("s","after")).unwrap();
+        s.receive(&wire::reply(prompt["id"].clone(),json!({"stopReason":"end_turn"}))).unwrap();
+        assert_eq!(s.events(),&[
+            Event::Tool{id:"t".into(),title:"Inspect".into(),status:ToolStatus::Completed},
+            Event::Text("Before ".into()),
+            Event::Tool{id:"u".into(),title:"Updated".into(),status:ToolStatus::Pending},
+            Event::Text("after".into()),Event::Ended]);
+        assert_eq!(s.phase(),Phase::Ready);
+        s.prompt("new turn").unwrap();
+        s.receive(&tool(json!({"sessionUpdate":"tool_call_update","toolCallId":"t","status":"pending"}))).unwrap();
+        assert_eq!(s.events(),&[Event::Tool{id:"t".into(),title:String::new(),status:ToolStatus::Pending}]);
+    }
+
+    #[test]
+    fn distinct_tool_events_remain_bounded() {
         let mut s = ready();
         s.prompt("test").unwrap();
-        let tool = wire::notification("session/update",json!({"sessionId":"s","update":{
-            "sessionUpdate":"tool_call","toolCallId":"t","title":"Inspect","status":"in_progress"}}));
-        for _ in 0..MAX_EVENTS { s.receive(&tool).unwrap(); }
-        assert_eq!(s.events()[0],Event::Tool{id:"t".into(),title:"Inspect".into(),status:ToolStatus::InProgress});
-        assert_eq!(s.receive(&tool),Err(Error::Limit));
+        let tool = |id:usize|wire::notification("session/update",json!({"sessionId":"s","update":{
+            "sessionUpdate":"tool_call","toolCallId":format!("t{id}"),"title":"Inspect","status":"in_progress"}}));
+        for i in 0..MAX_EVENTS { s.receive(&tool(i)).unwrap(); }
+        s.receive(&tool(0)).unwrap();
+        assert_eq!(s.events().len(),MAX_EVENTS);
+        assert_eq!(s.receive(&tool(MAX_EVENTS)),Err(Error::Limit));
+        assert_eq!(s.phase(),Phase::Failed);
     }
 
     #[test]
