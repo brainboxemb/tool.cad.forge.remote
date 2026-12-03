@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from . import identity, preview, runtime_dependency
+from . import identity, preview, runtime_dependency, forge_reference
 from .console import echo
 
 
@@ -65,6 +65,7 @@ class Build:
         self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
         self.report["shared_runtime_revision"] = self.config["shared_runtime"]["revision"]
         self.identity = identity.create(ROOT, self.runtime_path, self.config)
+        self.report["forge_reference"] = forge_reference.verify(ROOT, self.runtime_path, self.identity["forge"])
         self.report["build_identity"] = self.identity
         (self.output / "build-identity.json").write_text(json.dumps(self.identity, indent=2), encoding="utf-8")
 

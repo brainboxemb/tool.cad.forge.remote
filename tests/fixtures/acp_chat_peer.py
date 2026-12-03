@@ -68,7 +68,25 @@ def qualify_mcp(server,path):
         return json.loads(call("tools/call",{"name":name,"arguments":arguments or {}},name)["content"][0]["text"])
 
     tools={t["name"] for t in call("tools/list")["tools"]}
-    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure"}:
+    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure","api_index","api_lookup"}:
+        index=tool("api_index",{"category":"index"})
+        assert index["status"]=="matched" and index["forge"]["step"]=="step0063"
+        assert index["operation_count"]==96 and len(index["categories"])==11
+        category=tool("api_index",{"category":"primitives3d"})
+        assert any(row["id"]=="primitives3d.box" for row in category["operations"])
+        box=tool("api_lookup",{"name":"forge.Box"})
+        assert box["operation"]["syntax"]=="Box(length, width, height, *, anchor=Anchor.CENTER, name=None)"
+        cut=tool("api_lookup",{"name":"booleans.cut"})
+        assert cut["operation"]["syntax"]=="a - b" and cut["operation"]["operators"]==["-"]
+        hole=tool("api_lookup",{"name":"Hole.on"})
+        assert hole["operation"]["id"]=="primitives3d.hole-on"
+        pattern=tool("api_lookup",{"name":"Shape.rectangular_pattern"})
+        assert any("consumer_plate" in row["file"] and "rectangular_pattern" in row["code"] for row in pattern["operation"]["examples"])
+        assert all("expected" not in row for row in pattern["operation"]["examples"])
+        ambiguous=tool("api_lookup",{"name":"move"})
+        assert ambiguous["status"]=="ambiguous" and len(ambiguous["candidates"])==4
+        for invalid in ("forge.box","Shape.cut","../private"):
+            call("tools/call",{"name":"api_lookup","arguments":{"name":invalid}},"api_lookup",denied=True)
         models=tool("model_list")["models"]
         assert len(models)==1
         shared=tool("model_read",{"model_id":models[0]["model_id"]})

@@ -421,7 +421,7 @@ mod tests {
         let legacy=owner.enable(None).unwrap();
         assert!(matches!(legacy.call("model_list",json!({}),WAIT),Err(BridgeError::Rejected)));
         let client=owner.enable_models(workspace.active_model().summary.id).unwrap();
-        assert_eq!(owner.catalogue().unwrap()["tools"].as_array().unwrap().len(),8);
+        assert_eq!(owner.catalogue().unwrap()["tools"].as_array().unwrap().len(),10);
         let pending=client.call("model_create",json!({"name":"Created","source":"Box(1,2,3)","request_id":"request-1"}),WAIT).unwrap();
         owner.poll_models(&mut workspace,&execution,false);
         let created=pending.wait().unwrap();

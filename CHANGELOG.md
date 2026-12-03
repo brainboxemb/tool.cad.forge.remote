@@ -3,6 +3,7 @@
 All notable changes to Forge CAD Remote are recorded here. Entries under Unreleased are candidates until their linked PR is accepted. No versioned release has been published.
 
 ## [Unreleased]
+- Assistant authoring: version-bound Forge DEV API index and lookup from the existing qualified modeling contract (#132).
 
 ### Added
 - Explicit Dock/Undock for the Assistant and ForgeScript Editor, preserving model and conversation state (#128).
