@@ -117,3 +117,7 @@ Via Tools → MCP Agent… kun je een lokale MCP-server inschakelen voor een ext
 ## Assistant setup (optionele ontwikkelbuild)
 
 Tools → Assistant… opent een afzonderlijk setupvenster. Met Refresh installed agents zoekt Remote naar Claude Code, Codex en OpenCode ACP-adapters. Found (unverified) betekent uitsluitend dat een kandidaatbestand is gevonden; versie, login en werking zijn nog niet getest. Er wordt niets gestart, geen toegang verleend en geen modelinformatie gedeeld. Chat en uitvoering zijn nog niet beschikbaar. De standaard portable preview bevat dit onderdeel niet.
+
+## Live Communication (ontwikkelcheckpoint)
+
+Het Communication-paneel toont de ouder-operatie gedurende de uitvoering (verversing circa 50 ms). Het traceoverzicht blijft begrensd en bevat geen JSON-payloads. De native staging-worker levert zijn eigen trace nog na afloop; Python Run output is nog niet live. De pijlen tonen de aanvraagpoging en het resultaat van de aanvraag, geen volledige netwerkcapture.

@@ -205,3 +205,7 @@ Optional incoming-mcp development UI only. Explicit refresh invokes a bounded fi
 ## Source licensing (#80)
 
 Original Remote source: MIT, root LICENSE and Cargo SPDX metadata. Retain NOTICE.md and LICENSES/ for upstream adaptations; new preview packaging includes them. Embedded runtime, Forge and dependencies retain their own licenses. A full binary redistribution inventory is still outstanding.
+
+## Parent communication snapshots (#66)
+
+Per-operation worker retains the existing bounded redacted trace. A nonblocking shared snapshot feeds the GUI while busy; final trace is authoritative. Linux delayed plugin stdio peer and actual GUI 47104716894 proved a request appears before completion. No native staging or Python live output claim. Follow-up retains transport/endpoint identities, actual wire frames and loss markers without credentials.
