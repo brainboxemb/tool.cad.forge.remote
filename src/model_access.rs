@@ -6,7 +6,7 @@ use std::collections::{HashSet,HashMap};
 
 pub(crate) const MAX_MODEL_JSON:usize=60*1024;
 const MAX_CREATED:usize=32;
-pub(crate) const NAMES:[&str;6]=["model_list","model_create","model_read","model_update","run_list","run_read"];
+pub(crate) const NAMES:[&str;7]=["model_list","model_create","model_read","model_update","run_list","run_read","run_parameters"];
 
 pub(crate) struct ModelGrant{
     allowed:HashSet<ModelId>,
@@ -32,7 +32,8 @@ impl ModelGrant{
             spec("model_read","Read the current source and revision of an authorized model.",json!({"model_id":id}),json!(["model_id"])),
             spec("model_update","Replace source at the expected revision. No save or execution.",json!({"model_id":id,"revision":revision,"source":source}),json!(["model_id","revision","source"])),
             spec("run_list","List retained source runs of an authorized model. Each run is bound to the source revision at submission.",json!({"model_id":id}),json!(["model_id"])),
-            spec("run_read","Read one retained run's status, timing, bounded output and diagnostic code. This does not inspect the live CAD document.",json!({"model_id":id,"run_id":{"type":"string","maxLength":32}}),json!(["model_id","run_id"]))
+            spec("run_read","Read one retained run's status, timing, bounded output and diagnostic code. This does not inspect the live CAD document.",json!({"model_id":id,"run_id":{"type":"string","maxLength":32}}),json!(["model_id","run_id"])),
+            spec("run_parameters","Read the retained parameter values of one exact source run. Pending or unavailable is explicit; never queries the current CAD document.",json!({"model_id":id,"run_id":{"type":"string","maxLength":32}}),json!(["model_id","run_id"]))
         ]})
     }
 
@@ -82,12 +83,12 @@ impl ModelGrant{
                 let id=self.authorized(args,workspace)?;
                 Ok(json!({"runs":execution.model_runs(id).map(|r|r.summary_json()).collect::<Vec<_>>()}))
             }
-            "run_read"=>{
+            "run_read"|"run_parameters"=>{
                 keys(args,&["model_id","run_id"])?;
                 let id=self.authorized(args,workspace)?;
                 let run_id=RunId::parse(text(args,"run_id")?)?;
                 let run=execution.model_run(run_id).filter(|r|r.model.id==id).ok_or("Run not retained or not authorized")?;
-                Ok(run.as_json())
+                Ok(if name=="run_parameters"{run.parameters_json()}else{run.as_json()})
             }
             _=>Err("Unknown model tool".into()),
         }
@@ -145,6 +146,7 @@ mod tests{
         let model=workspace.model(ModelId::parse(read["model_id"].as_str().unwrap()).unwrap()).unwrap();
         assert!(!model.can_run());
         assert_eq!(grant.call("run_list",&json!({"model_id":created["model_id"]}),&mut workspace,&execution,false).unwrap(),json!({"runs":[]}));
+        assert!(grant.call("run_parameters",&json!({"model_id":created["model_id"],"run_id":"run-1"}),&mut workspace,&execution,false).is_err());
         assert!(grant.call("model_run",&json!({}),&mut workspace,&execution,false).is_err());
         assert!(grant.call("model_update",&json!({"model_id":private.to_string(),"revision":1,"source":"bad"}),&mut workspace,&execution,false).is_err());
     }

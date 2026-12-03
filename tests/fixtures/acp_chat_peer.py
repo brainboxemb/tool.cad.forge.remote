@@ -68,7 +68,7 @@ def qualify_mcp(server,path):
         return json.loads(call("tools/call",{"name":name,"arguments":arguments or {}},name)["content"][0]["text"])
 
     tools={t["name"] for t in call("tools/list")["tools"]}
-    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read"}:
+    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read","run_parameters"}:
         models=tool("model_list")["models"]
         assert len(models)==1
         shared=tool("model_read",{"model_id":models[0]["model_id"]})
@@ -80,6 +80,7 @@ def qualify_mcp(server,path):
         assert len(tool("model_list")["models"])==2
         assert tool("run_list",{"model_id":created["model_id"]})=={"runs":[]}
         call("tools/call",{"name":"model_read","arguments":{"model_id":"model-1"}},"model_read",denied=True)
+        call("tools/call",{"name":"run_parameters","arguments":{"model_id":created["model_id"],"run_id":"run-1"}},"run_parameters",denied=True)
         path.with_suffix(".models").write_text(json.dumps({"port":url.port,"model_id":created["model_id"],"revision":created["revision"]}),encoding="utf-8")
         def continue_model():
             # The GUI has now selected a different, ungranted model. The same grant survives.

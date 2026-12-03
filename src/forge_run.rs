@@ -5,6 +5,7 @@ use std::{collections::VecDeque,time::Instant};
 
 const MAX_RUNS:usize=32;
 const MAX_OUTPUT_CHARS:usize=16_384;
+const MAX_PARAMETER_JSON:usize=16*1024;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct RunId(pub(crate) u64);
@@ -32,6 +33,7 @@ pub struct ForgeRun{
     pub output:Option<String>,
     pub output_truncated:bool,
     pub diagnostic_code:Option<String>,
+    parameters:Option<Value>,
     started:Instant,
     elapsed_ms:Option<u64>,
 }
@@ -44,6 +46,12 @@ impl ForgeRun{
                 RunState::UnknownOrFailed=>"unknown_or_failed"},
             "elapsed_ms":self.elapsed_ms,"output_truncated":self.output_truncated,
             "diagnostic_code":self.diagnostic_code})
+    }
+    /// Read the immutable parameter observation for this run, never the active CAD document.
+    pub fn parameters_json(&self)->Value{
+        let state=if self.state==RunState::Running{"pending"}else if self.parameters.is_some(){"available"}else{"unavailable"};
+        json!({"run_id":self.id.to_string(),"model_id":self.model.id.to_string(),
+            "model_revision":self.model.revision,"state":state,"parameters":self.parameters})
     }
     pub fn as_json(&self)->Value{
         let mut result=self.summary_json();
@@ -60,7 +68,7 @@ impl History{
     pub fn start(&mut self,id:RunId,model:ModelSummary){
         if self.runs.len()==MAX_RUNS{self.runs.pop_front();}
         self.runs.push_back(ForgeRun{id,model,state:RunState::Running,output:None,
-            output_truncated:false,diagnostic_code:None,started:Instant::now(),elapsed_ms:None});
+            output_truncated:false,diagnostic_code:None,parameters:None,started:Instant::now(),elapsed_ms:None});
     }
     pub fn complete(&mut self,id:RunId,result:&Result<BuildOutput,String>){
         let Some(run)=self.pending(id) else{return;};
@@ -69,6 +77,7 @@ impl History{
                 run.state=RunState::Succeeded;
                 // Only project the runtime log, not raw CAD transport replies or native paths.
                 capture_log(run,&output.result["build"]["log"]);
+                run.parameters=capture_parameters(&output.result);
             }
             Err(error)=>{
                 run.state=RunState::UnknownOrFailed;
@@ -95,6 +104,32 @@ impl History{
     fn pending(&mut self,id:RunId)->Option<&mut ForgeRun>{
         self.runs.iter_mut().find(|r|r.id==id&&r.state==RunState::Running)
     }
+}
+
+// The native publisher attaches a table only after checking the published document and
+// revision before and after the read. No fallback to a subsequent active-document query.
+fn capture_parameters(result:&Value)->Option<Value>{
+    if result["mode"]!="native"||result["operation"]!="build"||!result["connection"].is_object(){return None;}
+    let table=&result["parameter_table"];
+    crate::parameters::table::Table::from_snapshot(table).ok()?;
+    let rows=table.as_array()?;
+    let mut projected=Vec::with_capacity(rows.len());
+    for row in rows{
+        let error=row.get("error").is_some_and(|v|!v.is_null());
+        let value=if error{Value::Null}else if let Some(text)=row["text"].as_str(){
+            if text.len()>1024||text.chars().any(char::is_control){return None;}
+            json!(text)
+        }else if row["display_value"].as_f64().is_some_and(f64::is_finite){
+            row["display_value"].clone()
+        }else{Value::Null};
+        let state=if error{"error"}else if value.is_null(){"unavailable"}else{"available"};
+        projected.push(json!({"name":row["name"],"expression":row["expression"],"unit":row["unit"],
+            "value":value,"source":row["source"],"state":state}));
+    }
+    let snapshot=json!(projected);
+    // Do not truncate silently or retain raw backend metadata. An oversized snapshot
+    // is unavailable rather than an apparently complete partial table.
+    (snapshot.to_string().len()<=MAX_PARAMETER_JSON).then_some(snapshot)
 }
 
 fn finish(run:&mut ForgeRun){
@@ -126,6 +161,39 @@ mod tests{
         let result=history.get(RunId(33)).unwrap();
         assert_eq!(result.state,RunState::Succeeded);
         assert!(!result.as_json().to_string().contains("private"));
+    }
+
+    #[test]
+    fn parameters_are_immutable_verified_and_backend_neutral(){
+        let mut history=History::default();
+        let model=ModelSummary{id:ModelId(1),name:"Plate".into(),revision:3};
+        let result=|width|json!({"mode":"native","operation":"build","connection":{"document_id":"private"},
+            "parameter_table":[{"name":"width","expression":"width_input","unit":"mm","source":"user",
+                "display_value":width,"native_id":"private","error":null},
+                {"name":"broken","expression":"x","unit":"mm","source":"feature","error":"private error"}]});
+        history.start(RunId(1),model.clone());
+        assert_eq!(history.get(RunId(1)).unwrap().parameters_json()["state"],"pending");
+        history.complete(RunId(1),&Ok(result(20).into()));
+        let mut newer=model.clone();newer.revision=4;
+        history.start(RunId(2),newer);
+        history.complete(RunId(2),&Ok(result(40).into()));
+        let old=history.get(RunId(1)).unwrap().parameters_json();
+        assert_eq!(old["model_revision"],3);
+        assert_eq!(old["state"],"available");
+        assert_eq!(old["parameters"][0]["value"],20);
+        assert_eq!(old["parameters"][1]["state"],"error");
+        assert!(old["parameters"][1]["value"].is_null());
+        assert!(!old.to_string().contains("private"));
+        assert_eq!(history.get(RunId(2)).unwrap().parameters_json()["parameters"][0]["value"],40);
+        let mut unverified=result(60);unverified["connection"]=Value::Null;
+        history.start(RunId(3),model.clone());
+        history.complete(RunId(3),&Ok(unverified.into()));
+        assert_eq!(history.get(RunId(3)).unwrap().parameters_json()["state"],"unavailable");
+        let mut large=result(80);
+        large["parameter_table"]=json!((0..32).map(|i|json!({"name":format!("p{i}"),"expression":"x".repeat(1024),"unit":"mm","source":"user","display_value":1})).collect::<Vec<_>>());
+        history.start(RunId(4),model);
+        history.complete(RunId(4),&Ok(large.into()));
+        assert_eq!(history.get(RunId(4)).unwrap().parameters_json()["state"],"unavailable");
     }
 
     #[test]
