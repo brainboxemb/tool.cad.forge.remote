@@ -52,7 +52,7 @@ pub struct Connection {
 impl Connection {
     pub fn start(launch:Launch)->Result<Self,String>{Self::start_with_grant(launch,None)}
     pub fn start_with_grant(launch:Launch,grant:Option<McpGrant>)->Result<Self,String>{
-        if !launch.executable.is_absolute()||!launch.directory.is_absolute()||launch.arguments.len()>64
+        if !executable_supported(&launch.executable)||!launch.executable.is_absolute()||!launch.directory.is_absolute()||launch.arguments.len()>64
             ||launch.arguments.iter().any(|a|a.len()>4096||a.chars().any(char::is_control)){
             return Err("Select an absolute executable and working directory.".into());
         }
@@ -92,6 +92,26 @@ impl Connection {
 }
 impl Drop for Connection{fn drop(&mut self){self.disconnect();}}
 
+/// Windows batch wrappers are not executable profiles: no implicit cmd.exe.
+pub fn executable_supported(path:&std::path::Path)->bool{
+    #[cfg(windows)]
+    {path.is_absolute()&&path.extension().and_then(|e|e.to_str()).is_some_and(|e|e.eq_ignore_ascii_case("exe"))}
+    #[cfg(not(windows))]
+    {path.is_absolute()}
+}
+#[cfg(windows)]
+fn ordinary_drive_path(path:PathBuf)->Result<PathBuf,String>{
+    use std::path::{Component,Prefix};
+    match path.components().next(){
+        Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_))=>Ok(path),
+        Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::VerbatimDisk(_))=>{
+            let text=path.to_str().ok_or("Working directory is not UTF-8")?;
+            Ok(PathBuf::from(text.strip_prefix(r"\\?\").ok_or("Invalid drive path")?))
+        }
+        _=>Err("Select a local drive working directory".into()),
+    }
+}
+
 fn read_snapshot(shared:&Mutex<Arc<Snapshot>>,cached:&RefCell<Arc<Snapshot>>)->Arc<Snapshot>{
     if let Ok(value)=shared.try_lock(){
         let next=Arc::clone(&value);
@@ -116,6 +136,8 @@ fn sync(state:&mut Snapshot,session:&Session){
 fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
     shared:&Mutex<Arc<Snapshot>>,state:&mut Snapshot)->Result<(),String>{
     let cwd=launch.directory.canonicalize().map_err(|_|"Working directory is unavailable")?;
+    #[cfg(windows)]
+    let cwd=ordinary_drive_path(cwd)?;
     if !cwd.is_dir(){return Err("Working directory is not a directory".into());}
     let cwd_text=cwd.to_str().ok_or("Working directory is not UTF-8")?;
     if stop.load(Ordering::Acquire){return Ok(());}
@@ -226,5 +248,56 @@ mod snapshot_tests{
         let final_state=read_snapshot(&shared,&cache);
         assert_eq!(final_state.phase,Phase::Failed);
         assert_eq!(final_state.error.as_deref(),Some("fixture"));
+    }
+}
+
+#[cfg(all(test,windows))]
+mod windows_tests{
+    use super::*;
+    fn wait(c:&Connection,check:impl Fn(&Snapshot)->bool)->Arc<Snapshot>{
+        let deadline=Instant::now()+Duration::from_secs(15);
+        loop{
+            let state=c.snapshot();
+            assert_ne!(state.phase,Phase::Failed,"Windows fixture connection failed: {:?}",state.error);
+            if check(&state){return state;}
+            assert!(Instant::now()<deadline,"Windows fixture phase timeout: {:?}",state.phase);
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    #[test]
+    #[ignore="requires Windows Python subprocess; run mcp-windows-test"]
+    fn windows_chat_connection(){
+        let tmp=tempfile::tempdir().unwrap();
+        let script=tmp.path().join("peer.py");
+        std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp_chat_peer.py"),&script).unwrap();
+        let python=PathBuf::from(std::env::var_os("FORGE_TEST_PYTHON").unwrap());
+        assert!(executable_supported(&python));
+        assert!(!executable_supported(&tmp.path().join("agent.cmd")));
+        let mut c=Connection::start(Launch{executable:python,arguments:vec![script.to_str().unwrap().into()],directory:tmp.path().into()}).unwrap();
+        wait(&c,|s|s.phase==Phase::Ready);
+        c.submit(Command::Config("model".into(),"smart".into())).unwrap();
+        wait(&c,|s|s.config_status==ConfigStatus::Confirmed);
+        c.submit(Command::Prompt("first turn".into())).unwrap();
+        wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|!t.events.is_empty()));
+        wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        c.submit(Command::Prompt("second turn".into())).unwrap();
+        wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|t.events.contains(&Event::PermissionDenied)));
+        c.submit(Command::Cancel).unwrap();
+        let done=wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==2);
+        assert_eq!(done.turns[1].events,vec![Event::Text("Second response".into()),Event::PermissionDenied,Event::Ended]);
+        let deadline=Instant::now()+Duration::from_secs(5);
+        while !script.with_extension("complete").is_file(){
+            assert!(Instant::now()<deadline);thread::sleep(Duration::from_millis(10));
+        }
+        let pids:serde_json::Value=serde_json::from_slice(&std::fs::read(script.with_extension("launched")).unwrap()).unwrap();
+        c.disconnect();
+        wait(&c,|s|s.phase==Phase::Disconnected);
+        let deadline=Instant::now()+Duration::from_secs(5);
+        while !c.finished(){assert!(Instant::now()<deadline);thread::sleep(Duration::from_millis(10));}
+        drop(c);
+        for name in ["pid","helper"]{
+            assert!(subc_jobobject::wait_for_process_exit(pids[name].as_u64().unwrap() as u32,Duration::from_secs(5)));
+        }
+        println!("Windows ACP chat verified: actual subprocess, model choice, two turns, stream, cancel and cleanup");
     }
 }

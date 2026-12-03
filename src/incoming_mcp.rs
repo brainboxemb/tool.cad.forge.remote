@@ -87,7 +87,7 @@ impl Server {
     fn endpoint(&self)->&policy::LocalEndpoint{self.endpoint.as_deref().expect("ready endpoint")}
     pub fn url(&self)->String{format!("http://{}/mcp",self.endpoint().address())}
 
-    #[cfg(target_os="linux")]
+    #[cfg(any(target_os="linux",windows))]
     pub fn assistant_grant(&self)->Option<forge_cad_remote::assistant::grant::McpGrant>{
         forge_cad_remote::assistant::grant::McpGrant::new(self.endpoint().address().port(),self.endpoint().bearer_token().to_string())
     }

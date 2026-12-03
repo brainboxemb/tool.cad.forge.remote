@@ -6,7 +6,7 @@ use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::Sourc
 use serde_json::{Value,json};
 
 mod assistant_setup;
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",windows))]
 mod assistant_chat;
 
 #[derive(Default)]
@@ -14,7 +14,7 @@ pub struct Incoming{
     owner:ReadOwner,
     assistant:assistant_setup::Setup,
     server:Option<Server>,
-    #[cfg(target_os="linux")]
+    #[cfg(any(target_os="linux",windows))]
     pending_launch:Option<forge_cad_remote::assistant::connection::Launch>,
     shared:Option<SourceBinding>,
     open:bool,
@@ -68,7 +68,7 @@ impl Incoming{
         }
         let waiting=self.lifecycle()=="starting"||self.lifecycle()=="stopping";
         self.assistant.show(ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting);
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         if let Some((launch,share))=self.assistant.take_connect(){
             if !share{self.assistant.start_connect(launch,Ok(None));}
             else if self.server.is_some(){self.assistant.start_connect(launch,Err("MCP lifecycle already active".into()));}
@@ -188,7 +188,7 @@ impl Incoming{
         if self.owner.enabled(){let _=self.owner.disable();}
         self.shared=None;
         if let Some(server)=self.server.as_mut(){server.shutdown();}
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         {self.pending_launch=None;}
         self.share_source=false;
         self.offer_proposal=false;
@@ -211,11 +211,11 @@ impl Incoming{
             if self.server.as_ref().is_some_and(Server::finished){self.server=None;}
             return;
         }
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         if self.pending_launch.is_some()&&!self.assistant.open{
             self.stop();self.message=Some("Assistant closed; MCP access revoked.".into());return;
         }
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         if self.assistant_grant&&!self.assistant.access_active(){
             self.stop();self.message=Some("Assistant session ended; MCP access revoked.".into());return;
         }
@@ -233,7 +233,7 @@ impl Incoming{
             self.message=Some(result.err().unwrap_or_else(||"MCP listener stopped; access revoked.".into()));
             return;
         }
-        #[cfg(target_os="linux")]
+        #[cfg(any(target_os="linux",windows))]
         if self.server.as_ref().is_some_and(Server::ready){
             if let Some(launch)=self.pending_launch.take(){
                 let grant=self.server.as_ref().and_then(Server::assistant_grant);
