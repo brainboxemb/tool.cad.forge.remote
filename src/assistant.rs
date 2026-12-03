@@ -1,5 +1,6 @@
 //! Isolated Assistant conversation state. No process, network, file or MCP authority.
 //! Inspired by SolidCraft's ChatBackend/event and AcpBackend separation.
+pub mod discovery;
 pub mod wire;
 
 use serde_json::{Value, json};

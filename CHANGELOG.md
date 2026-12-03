@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Optional Assistant setup preview with local ACP adapter discovery (no agent launch or chat yet) (#76).
 - Optional MCP Agent window with exact source grant identity and bounded local owner activity (#68).
 - Named top-level Python region checkboxes with source-visible persistent disable state, exact reversible restoration and undo/redo (#55).
 - Local Comment and Uncomment editor buttons, preserving selected lines, indentation and undo/redo (#55 first milestone).

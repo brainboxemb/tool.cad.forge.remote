@@ -5,9 +5,12 @@ use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::Sourc
     mcp_proposal::{SourceContext,Review},workspace::Workspace};
 use serde_json::{Value,json};
 
+mod assistant_setup;
+
 #[derive(Default)]
 pub struct Incoming{
     owner:ReadOwner,
+    assistant:assistant_setup::Setup,
     server:Option<Server>,
     shared:Option<SourceBinding>,
     open:bool,
@@ -19,7 +22,7 @@ pub struct Incoming{
 
 impl Incoming{
     pub fn status(&self)->Value{
-        json!({"enabled":self.server.is_some(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
+        json!({"assistant":self.assistant.status(),"enabled":self.server.is_some(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
             "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending(),
             "granted_binding":self.shared.map(|b|json!({"tab_id":b.tab_id,"revision":b.revision})),
             "activity_count":self.owner.activity().len(),
@@ -30,6 +33,9 @@ impl Incoming{
         let response=ui.button("MCP Agent…");
         record(controls,"ui.mcp_dialog",&response);
         if response.clicked(){self.open=true;ui.close();}
+        let assistant=ui.button("Assistant…");
+        record(controls,"ui.assistant_dialog",&assistant);
+        if assistant.clicked(){self.assistant.open=true;ui.close();}
     }
 
     /// Returns an approval ID only from a deliberate local pointer action.
@@ -50,6 +56,7 @@ impl Incoming{
             }
             return None;
         }
+        self.assistant.show(ctx,controls);
         if !self.open { return None; }
         let mut open=self.open;
         let mut action=0;
@@ -147,6 +154,7 @@ impl Incoming{
     pub fn close_requested(&mut self){
         self.stop();
         self.open=false;
+        self.assistant.open=false;
     }
 
     pub fn reconcile(&mut self,workspace:&Workspace,blocked:bool){
