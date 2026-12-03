@@ -292,6 +292,10 @@ mod tests {
     #[ignore = "requires Python stdio fixture; run the stub action"]
     fn bounded_stage_direct_child() { super::staged_transport::qualify(); }
 
+    #[test]
+    #[ignore = "requires Python stdio fixture; run the stub action"]
+    fn bounded_stage_strict_rpc() { super::staged_transport::qualify_rpc(); }
+
     use super::*;
     #[test]
     fn only_observed_app_identity_is_accepted() {
