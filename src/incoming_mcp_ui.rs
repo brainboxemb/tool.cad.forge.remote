@@ -60,7 +60,7 @@ impl Incoming{
     }
 
     /// Returns an approval ID only from a deliberate local pointer action.
-    pub fn show(&mut self,ctx:&egui::Context,workspace:&Workspace,blocked:bool,
+    pub fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,workspace:&Workspace,blocked:bool,
         controls:&mut Vec<Value>)->Option<u64>{
         self.reconcile(workspace,blocked);
         if let Some(review)=self.owner.proposal_review(workspace,blocked){
@@ -79,7 +79,7 @@ impl Incoming{
         }
         let waiting=self.lifecycle()=="starting"||self.lifecycle()=="stopping";
         let tools_state=self.assistant_tools_state();
-        self.assistant.show(ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting,self.model_mode,tools_state);
+        self.assistant.show(root,ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting,self.model_mode,tools_state);
         #[cfg(any(target_os="linux",windows))]
         if let Some((launch,grant))=self.assistant.take_connect(){
             use assistant_chat::GrantChoice;

@@ -37,6 +37,7 @@ struct Editor {
     parameter_table: Option<Value>,
     parameter_filter: forge_cad_remote::parameters::table::Filter,
     output_tab: OutputTab,
+    editor_docked: bool,
     dock_expanded: bool,
     dock_height: f32,
     dock_preferred_height: f32,
@@ -76,6 +77,7 @@ impl Default for Editor {
             parameter_table: None,
             parameter_filter: Default::default(),
             output_tab: OutputTab::Output,
+            editor_docked: true,
             dock_expanded: true,
             dock_height: 210.0,
             dock_preferred_height: 210.0,
@@ -221,7 +223,7 @@ impl Editor {
             Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,
                 "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameters,"parameter_table":self.parameter_table,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
-                "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
+                "editor_docked":self.editor_docked,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
@@ -526,6 +528,149 @@ impl Editor {
     }
 }
 
+impl Editor {
+    fn show_source(&mut self,ui:&mut egui::Ui,ctx:&egui::Context,busy:bool){
+        ui.horizontal(|ui|{
+            ui.strong("ForgeScript Editor");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                let r=ui.button(if self.editor_docked{"Undock"}else{"Dock"});
+                self.ui_controls.push(json!({"command":"ui.editor_dock_toggle","enabled":r.enabled(),
+                    "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+                if r.clicked(){self.editor_docked=!self.editor_docked;}
+            });
+        });
+        let tabs = self.document.tab_list();
+        let active = self.document.active_id();
+        egui::ScrollArea::horizontal().id_salt("source_tabs").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for row in tabs["tabs"].as_array().expect("tabs") {
+                    let id = row["id"].as_u64().expect("id");
+                    let name = row["name"].as_str().unwrap_or("Untitled");
+                    let dirty = row["dirty"] == true;
+                    ui.push_id(id, |ui| {
+                        let tab = ui.add_enabled(!busy, egui::Button::selectable(id == active, format!("{name}{}", if dirty {" *"} else {""})));
+                        if tab.clicked() { self.ui_command(Command::SelectTab, json!({"id":id}), ctx); }
+                        if ui.add_enabled(!busy, egui::Button::new("×")).on_hover_text("Close tab (save unsaved changes first)").clicked() {
+                            self.ui_command(Command::CloseTab, json!({"id":id}), ctx);
+                        }
+                    });
+                }
+            });
+        });
+        ui.separator();
+        let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
+        ui.horizontal(|ui| {
+            ui.strong(label);
+            if self.document.dirty() { ui.label("Modified"); }
+            if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
+            ui.label(format!("{} bytes", self.document.source().len()));
+        });
+        let mut line_action = None;
+        ui.horizontal(|ui| {
+            use forge_cad_remote::editor_comments::Action;
+            for (id,label,action) in [("ui.editor_comment","Comment",Action::Comment),
+                                     ("ui.editor_uncomment","Uncomment",Action::Uncomment)] {
+                let response=ui.add_enabled(self.enabled(Command::SetSource) && !self.document.source().is_empty(),egui::Button::new(label))
+                    .on_hover_text("Selected lines, or the current line");
+                self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                    "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                        "width":response.rect.width(),"height":response.rect.height()}}));
+                if response.clicked(){line_action=Some(action);}
+            }
+        });
+        let mut region_action=None;
+        match forge_cad_remote::editor_regions::discover(self.document.source()){
+            Ok(regions) if !regions.is_empty()=>{
+                egui::ScrollArea::horizontal().id_salt("source_regions").show(ui,|ui|{
+                    ui.horizontal(|ui|{
+                        ui.label("Regions:");
+                        for region in regions{
+                            let mut enabled=region.enabled;
+                            let response=ui.push_id((self.document.active_id(),region.start),|ui|
+                                ui.add_enabled(self.enabled(Command::SetSource),
+                                    egui::Checkbox::new(&mut enabled,region.name))).inner
+                                .on_hover_text("Include or exclude this section in the saved Python source");
+                            let id=format!("ui.region.{}",region.start);
+                            if ui.is_rect_visible(response.rect){
+                                self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                                    "checked":region.enabled,"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                                        "width":response.rect.width(),"height":response.rect.height()}}));
+                            }
+                            if response.changed(){
+                                region_action=Some((region.start,enabled,self.document.revision()));
+                            }
+                        }
+                    });
+                });
+            }
+            Ok(_)=>{}
+            Err(error)=>{ui.colored_label(ui.visuals().warn_fg_color,format!("Regions unavailable: {error}"));}
+        }
+        ui.separator();
+        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+            let remembered=self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|range);
+            let mut draft = self.document.source().to_owned();
+            let mut output = ui.push_id((Command::SetSource.id(), self.document.active_id()), |ui|
+                ui.add_enabled_ui(self.enabled(Command::SetSource), |ui|
+                    egui::TextEdit::multiline(&mut draft).id(egui::Id::new(("source_editor", self.document.active_id())))
+                    .font(egui::TextStyle::Monospace).code_editor()
+                    .desired_width(f32::INFINITY).desired_rows(25).show(ui)).inner).inner;
+            let id=output.response.id;
+            self.source_widget_id=Some(id);
+            self.record_control(Command::SetSource,&output.response);
+            if output.response.changed(){
+                self.ui_command(Command::SetSource,json!({"source":draft,"expected_revision":self.document.revision(),"replace_dirty":true}),ctx);
+            }
+            if output.response.has_focus(){
+                if let Some(range)=output.cursor_range.or_else(||output.state.cursor.char_range()){
+                    self.source_selection=Some((self.document.active_id(),self.document.revision(),range));
+                }
+            }
+            if line_action.is_some() || region_action.is_some(){
+                use egui::text::{CCursor,CCursorRange};
+                let count=self.document.source().chars().count();
+                // A pointer click on a toolbar button can remove TextEdit focus.
+                // Use the last focused selection for this exact tab/revision.
+                let previous=remembered.or(output.cursor_range).or_else(||output.state.cursor.char_range())
+                    .unwrap_or_else(||CCursorRange::one(CCursor::new(count)));
+                let before=self.document.source().to_owned();
+                let selection=CCursorRange::two(CCursor::new(usize::from(previous.secondary.index).min(count)),
+                    CCursor::new(usize::from(previous.primary.index).min(count)));
+                let anchor=selection.secondary.index.into();
+                let cursor=selection.primary.index.into();
+                let edit=if let Some(action)=line_action{
+                    forge_cad_remote::editor_comments::transform(&before,anchor,cursor,action)
+                }else if let Some((start,enabled,revision))=region_action{
+                    if revision!=self.document.revision(){Err("Stale region source revision")}
+                    else{forge_cad_remote::editor_regions::transform(&before,start,enabled,anchor,cursor)}
+                }else{unreachable!()};
+                match edit{
+                    Ok(edit) if edit.source!=before=>{
+                        let after=CCursorRange::two(CCursor::new(edit.anchor),CCursor::new(edit.cursor));
+                        let params=json!({"source":edit.source,"expected_revision":self.document.revision(),"replace_dirty":true});
+                        match self.execute(Command::SetSource,params,ctx,false){
+                            Ok(_)=>{
+                                let mut undo=output.state.undoer();
+                                undo.add_undo(&(selection,before));
+                                undo.add_undo(&(after,self.document.source().to_owned()));
+                                output.state.set_undoer(undo);
+                                output.state.cursor.set_char_range(Some(after));
+                                self.source_selection=Some((self.document.active_id(),self.document.revision(),after));
+                                output.state.store(ctx,id);
+                                ctx.memory_mut(|m|m.request_focus(id));
+                                ctx.request_repaint();
+                            }
+                            Err(error)=>self.output=error,
+                        }
+                    }
+                    Ok(_)=>{ctx.memory_mut(|m|m.request_focus(id));}
+                    Err(error)=>self.output=error.to_owned(),
+                }
+            }
+        });
+    }
+}
+
 impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
@@ -585,19 +730,6 @@ impl eframe::App for Editor {
                 });
             });
         if close_about { self.about_open = false; }
-        #[cfg(feature="incoming-mcp")]
-        if !self.close_prompt && !self.close_approved {
-            let blocked=!self.enabled(Command::SetSource);
-            if let Some(id)=self.incoming.show(&ctx,&self.document,blocked,&mut self.ui_controls){
-                let result=self.incoming.approve(id,&self.document,blocked)
-                    .and_then(|(command,args)|self.execute(command,args,&ctx,false));
-                if result.is_ok(){
-                    self.document.mark_ai_origin();
-                    self.output="AI-originated source applied without running. Run is blocked in this tab.".into();
-                }else if let Err(error)=&result{self.output=error.clone();}
-                self.incoming.applied(result.is_ok());
-            }
-        }
         let busy = self.execution.busy();
         if !busy && !self.close_prompt && !self.close_approved {
             for (key, modifiers, command) in [
@@ -815,136 +947,40 @@ impl eframe::App for Editor {
         });
         self.dock_height = panel.response.rect.height();
         self.dock_expanded = if toggle {!showing} else {showing};
-        egui::CentralPanel::default().show(root, |ui| {
-            let tabs = self.document.tab_list();
-            let active = self.document.active_id();
-            egui::ScrollArea::horizontal().id_salt("source_tabs").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    for row in tabs["tabs"].as_array().expect("tabs") {
-                        let id = row["id"].as_u64().expect("id");
-                        let name = row["name"].as_str().unwrap_or("Untitled");
-                        let dirty = row["dirty"] == true;
-                        ui.push_id(id, |ui| {
-                            let tab = ui.add_enabled(!busy, egui::Button::selectable(id == active, format!("{name}{}", if dirty {" *"} else {""})));
-                            if tab.clicked() { self.ui_command(Command::SelectTab, json!({"id":id}), &ctx); }
-                            if ui.add_enabled(!busy, egui::Button::new("×")).on_hover_text("Close tab (save unsaved changes first)").clicked() {
-                                self.ui_command(Command::CloseTab, json!({"id":id}), &ctx);
-                            }
-                        });
-                    }
-                });
-            });
-            ui.separator();
-            let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
-            ui.horizontal(|ui| {
-                ui.strong(label);
-                if self.document.dirty() { ui.label("Modified"); }
-                if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
-                ui.label(format!("{} bytes", self.document.source().len()));
-            });
-            let mut line_action = None;
-            ui.horizontal(|ui| {
-                use forge_cad_remote::editor_comments::Action;
-                for (id,label,action) in [("ui.editor_comment","Comment",Action::Comment),
-                                         ("ui.editor_uncomment","Uncomment",Action::Uncomment)] {
-                    let response=ui.add_enabled(self.enabled(Command::SetSource) && !self.document.source().is_empty(),egui::Button::new(label))
-                        .on_hover_text("Selected lines, or the current line");
-                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
-                        "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
-                            "width":response.rect.width(),"height":response.rect.height()}}));
-                    if response.clicked(){line_action=Some(action);}
-                }
-            });
-            let mut region_action=None;
-            match forge_cad_remote::editor_regions::discover(self.document.source()){
-                Ok(regions) if !regions.is_empty()=>{
-                    egui::ScrollArea::horizontal().id_salt("source_regions").show(ui,|ui|{
-                        ui.horizontal(|ui|{
-                            ui.label("Regions:");
-                            for region in regions{
-                                let mut enabled=region.enabled;
-                                let response=ui.push_id((self.document.active_id(),region.start),|ui|
-                                    ui.add_enabled(self.enabled(Command::SetSource),
-                                        egui::Checkbox::new(&mut enabled,region.name))).inner
-                                    .on_hover_text("Include or exclude this section in the saved Python source");
-                                let id=format!("ui.region.{}",region.start);
-                                if ui.is_rect_visible(response.rect){
-                                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
-                                        "checked":region.enabled,"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
-                                            "width":response.rect.width(),"height":response.rect.height()}}));
-                                }
-                                if response.changed(){
-                                    region_action=Some((region.start,enabled,self.document.revision()));
-                                }
-                            }
-                        });
-                    });
-                }
-                Ok(_)=>{}
-                Err(error)=>{ui.colored_label(ui.visuals().warn_fg_color,format!("Regions unavailable: {error}"));}
+        #[cfg(feature="incoming-mcp")]
+        if !self.close_prompt && !self.close_approved {
+            let blocked=!self.enabled(Command::SetSource);
+            if let Some(id)=self.incoming.show(root,&ctx,&self.document,blocked,&mut self.ui_controls){
+                let result=self.incoming.approve(id,&self.document,blocked)
+                    .and_then(|(command,args)|self.execute(command,args,&ctx,false));
+                if result.is_ok(){
+                    self.document.mark_ai_origin();
+                    self.output="AI-originated source applied without running. Run is blocked in this tab.".into();
+                }else if let Err(error)=&result{self.output=error.clone();}
+                self.incoming.applied(result.is_ok());
             }
-            ui.separator();
-            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                let remembered=self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|range);
-                let mut draft = self.document.source().to_owned();
-                let mut output = ui.push_id((Command::SetSource.id(), self.document.active_id()), |ui|
-                    ui.add_enabled_ui(self.enabled(Command::SetSource), |ui|
-                        egui::TextEdit::multiline(&mut draft).font(egui::TextStyle::Monospace).code_editor()
-                        .desired_width(f32::INFINITY).desired_rows(25).show(ui)).inner).inner;
-                let id=output.response.id;
-                self.source_widget_id=Some(id);
-                self.record_control(Command::SetSource,&output.response);
-                if output.response.changed(){
-                    self.ui_command(Command::SetSource,json!({"source":draft,"expected_revision":self.document.revision(),"replace_dirty":true}),&ctx);
-                }
-                if output.response.has_focus(){
-                    if let Some(range)=output.cursor_range.or_else(||output.state.cursor.char_range()){
-                        self.source_selection=Some((self.document.active_id(),self.document.revision(),range));
-                    }
-                }
-                if line_action.is_some() || region_action.is_some(){
-                    use egui::text::{CCursor,CCursorRange};
-                    let count=self.document.source().chars().count();
-                    // A pointer click on a toolbar button can remove TextEdit focus.
-                    // Use the last focused selection for this exact tab/revision.
-                    let previous=remembered.or(output.cursor_range).or_else(||output.state.cursor.char_range())
-                        .unwrap_or_else(||CCursorRange::one(CCursor::new(count)));
-                    let before=self.document.source().to_owned();
-                    let selection=CCursorRange::two(CCursor::new(usize::from(previous.secondary.index).min(count)),
-                        CCursor::new(usize::from(previous.primary.index).min(count)));
-                    let anchor=selection.secondary.index.into();
-                    let cursor=selection.primary.index.into();
-                    let edit=if let Some(action)=line_action{
-                        forge_cad_remote::editor_comments::transform(&before,anchor,cursor,action)
-                    }else if let Some((start,enabled,revision))=region_action{
-                        if revision!=self.document.revision(){Err("Stale region source revision")}
-                        else{forge_cad_remote::editor_regions::transform(&before,start,enabled,anchor,cursor)}
-                    }else{unreachable!()};
-                    match edit{
-                        Ok(edit) if edit.source!=before=>{
-                            let after=CCursorRange::two(CCursor::new(edit.anchor),CCursor::new(edit.cursor));
-                            let params=json!({"source":edit.source,"expected_revision":self.document.revision(),"replace_dirty":true});
-                            match self.execute(Command::SetSource,params,&ctx,false){
-                                Ok(_)=>{
-                                    let mut undo=output.state.undoer();
-                                    undo.add_undo(&(selection,before));
-                                    undo.add_undo(&(after,self.document.source().to_owned()));
-                                    output.state.set_undoer(undo);
-                                    output.state.cursor.set_char_range(Some(after));
-                                    self.source_selection=Some((self.document.active_id(),self.document.revision(),after));
-                                    output.state.store(&ctx,id);
-                                    ctx.memory_mut(|m|m.request_focus(id));
-                                    ctx.request_repaint();
-                                }
-                                Err(error)=>self.output=error,
-                            }
-                        }
-                        Ok(_)=>{ctx.memory_mut(|m|m.request_focus(id));}
-                        Err(error)=>self.output=error.to_owned(),
-                    }
-                }
-            });
+        }
+        let docked=self.editor_docked;
+        egui::CentralPanel::default().show(root, |ui| {
+            if docked{
+                self.show_source(ui,&ctx,busy);
+            }else{
+                ui.label("The ForgeScript Editor is floating.");
+                let r=ui.button("Dock Editor");
+                self.ui_controls.push(json!({"command":"ui.editor_restore","enabled":r.enabled(),
+                    "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+                if r.clicked(){self.editor_docked=true;}
+            }
         });
+        if !docked{
+            let mut floating=true;
+            egui::Window::new("ForgeScript Editor").open(&mut floating).resizable(true)
+                .default_width(650.0).default_height(440.0).min_width(300.0).min_height(240.0)
+                .show(&ctx,|ui|self.show_source(ui,&ctx,busy));
+            // Closing the floating editor restores its dock; it never closes
+            // the active model or discards unsaved content.
+            if !floating{self.editor_docked=true;}
+        }
         #[cfg(feature="incoming-mcp")]
         {
             let blocked=!self.enabled(Command::SetSource);

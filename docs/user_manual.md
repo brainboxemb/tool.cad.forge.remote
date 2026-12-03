@@ -156,3 +156,5 @@ Assistant tool activity is updated in place for each tool within a turn. Sparse 
 The Assistant dialog uses right-aligned user bubbles, left-aligned selectable replies, Copy controls, elapsed times, expandable tool activity and a fixed bottom composer. Fenced code is formatted; full Markdown and message queueing are not yet supported. Ctrl+Enter sends while ready. Docking is a later milestone.
 
 Model access status distinguishes awaiting tool discovery, tools discovered, and tools used. These indicate successful authenticated owner requests on the current grant, not proof of the installed provider's general capabilities. If access is revoked, reconnect instead of silently falling back to chat-only.
+
+The first docking slice lets you move the Assistant between its floating dialog and a resizable right-hand dock, and the ForgeScript Editor between the central dock and a floating window. Dock/Undock moves the same session and models; closing the floating Editor redocks it without losing unsaved source. Free tab dragging, arbitrary panel layouts and persistence across restarts are not yet implemented.
