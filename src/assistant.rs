@@ -1,5 +1,6 @@
 //! Isolated Assistant conversation state. No process, network, file or MCP authority.
 //! Inspired by SolidCraft's ChatBackend/event and AcpBackend separation.
+pub mod attachments;
 pub mod discovery;
 pub mod wire;
 
@@ -54,6 +55,7 @@ pub struct Session {
     config: Vec<wire::ConfigOption>,
     pending_config: Option<(String, String)>,
     config_status: ConfigStatus,
+    attachments: attachments::Draft,
 }
 
 impl Session {
@@ -61,6 +63,18 @@ impl Session {
     pub fn events(&self) -> &[Event] { &self.events }
     pub fn config(&self) -> &[wire::ConfigOption] { &self.config }
     pub fn config_status(&self) -> ConfigStatus { self.config_status }
+    pub fn attachments(&self)->&[attachments::Attachment]{self.attachments.items()}
+
+    /// Only call from explicit local owner selection. No filesystem grant is implied.
+    pub fn attach(&mut self,kind:attachments::Kind,path:&std::path::Path)->Result<(),Error>{
+        if self.phase!=Phase::Ready{return Err(Error::State);}
+        self.attachments.add(kind,path)
+    }
+
+    pub fn remove_attachment(&mut self,index:usize)->Result<(),Error>{
+        if self.phase!=Phase::Ready{return Err(Error::State);}
+        self.attachments.remove(index)
+    }
 
     /// Only agent-advertised choices. A change is not confirmed until the correlated reply.
     pub fn set_config(&mut self, id: &str, value: &str) -> Result<Value, Error> {
@@ -92,12 +106,14 @@ impl Session {
 
     pub fn prompt(&mut self, text: &str) -> Result<Value, Error> {
         if self.phase != Phase::Ready { return Err(Error::State); }
-        if text.trim().is_empty() || text.len() > MAX_PROMPT { return Err(Error::Limit); }
+        let composed=self.attachments.compose(text,MAX_PROMPT)?;
         let params = json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,
-            "prompt":[{"type":"text","text":text}]});
+            "prompt":[{"type":"text","text":composed}]});
         self.events.clear();
         self.text_bytes = 0;
-        self.send(Phase::Prompting, "session/prompt", params)
+        let request=self.send(Phase::Prompting, "session/prompt", params)?;
+        self.attachments.clear();
+        Ok(request)
     }
 
     pub fn cancel(&mut self) -> Result<Value, Error> {
@@ -115,6 +131,7 @@ impl Session {
         let result = self.receive_inner(message);
         if result.is_err() {
             self.phase = Phase::Failed; self.pending = None; self.pending_config=None;
+            self.attachments.clear();
             if self.config_status==ConfigStatus::Pending { self.config_status=ConfigStatus::Rejected; }
         }
         result
@@ -128,6 +145,7 @@ impl Session {
         self.events.clear();
         self.text_bytes = 0;
         self.config.clear(); self.pending_config=None; self.config_status=ConfigStatus::Idle;
+        self.attachments.clear();
     }
 
     fn send(&mut self, phase: Phase, method: &str, params: Value) -> Result<Value, Error> {
@@ -411,6 +429,44 @@ mod tests {
             assert_eq!(s.config()[0].current_value,"fast");
             assert_eq!(s.config_status(),ConfigStatus::Rejected);
         }
+    }
+
+    #[test]
+    fn attachment_draft_is_explicit_bounded_and_session_owned(){
+        use attachments::Kind;
+        use std::path::Path;
+        let mut s=ready();
+        let base=std::env::temp_dir();
+        let file=base.join("drawing with spaces.pdf");
+        let folder=base.join("project");
+        assert_eq!(s.attach(Kind::File,Path::new("relative.py")),Err(Error::Unsupported));
+        s.attach(Kind::File,&file).unwrap();s.attach(Kind::File,&file).unwrap();
+        s.attach(Kind::Folder,&folder).unwrap();
+        assert_eq!(s.attachments().len(),2);
+        s.remove_attachment(1).unwrap();
+        assert_eq!(s.prompt(&"x".repeat(MAX_PROMPT)),Err(Error::Limit));
+        assert_eq!(s.attachments().len(),1);
+        let request=s.prompt("").unwrap();
+        let text=request["params"]["prompt"][0]["text"].as_str().unwrap();
+        let refs:Value=serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        assert_eq!(refs,json!([{"kind":"file","path":file.to_str().unwrap()}]));
+        assert!(s.attachments().is_empty());
+        assert_eq!(s.attach(Kind::Folder,&folder),Err(Error::State));
+        s.receive(&wire::reply(request["id"].clone(),json!({"stopReason":"end_turn"}))).unwrap();
+        s.attach(Kind::Folder,&folder).unwrap();
+        s.disconnect();assert!(s.attachments().is_empty());
+        assert!(ready().attachments().is_empty());
+    }
+
+    #[test]
+    fn attachment_limit_and_malformed_path_are_refused(){
+        use attachments::Kind;
+        let mut s=ready();
+        let base=std::env::temp_dir();
+        for n in 0..32{s.attach(Kind::File,&base.join(format!("file-{n}"))).unwrap();}
+        assert_eq!(s.attach(Kind::File,&base.join("extra")),Err(Error::Limit));
+        assert_eq!(s.attach(Kind::File,&base.join("bad\nname")),Err(Error::Unsupported));
+        assert_eq!(s.remove_attachment(32),Err(Error::Unsupported));
     }
 
 }

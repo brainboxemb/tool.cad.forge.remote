@@ -229,3 +229,7 @@ One bounded ring owns both typed parent-request rows and legacy text; the final 
 ## Assistant picker (#91)
 
 Discovery keeps local executable paths for local profile prefill only. Control state contains IDs/presence and profile count, never paths, names of user profiles or arguments. In-memory profiles are inert; no process spawn or API key storage. Actual GUI acceptance before merge.
+
+## Assistant file references (#95)
+
+Explicit owner-selected local paths only. Bounded session draft, removable before send; attachment-only messages supported. Paths encoded as JSON data in ACP text, not file contents, grants or shell syntax. No file read/import; no cross-session retention. UI picker and endpoint content adapters are separate.
