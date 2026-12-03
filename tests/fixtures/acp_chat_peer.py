@@ -68,7 +68,7 @@ def qualify_mcp(server,path):
         return json.loads(call("tools/call",{"name":name,"arguments":arguments or {}},name)["content"][0]["text"])
 
     tools={t["name"] for t in call("tools/list")["tools"]}
-    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure","api_index","api_lookup"}:
+    if tools=={"model_list","model_create","model_read","model_update","model_validate","run_list","run_read","run_parameters","run_measure","api_index","api_lookup"}:
         index=tool("api_index",{"category":"index"})
         assert index["status"]=="matched" and index["forge"]["step"]=="step0077"
         assert index["operation_count"]==105 and len(index["categories"])==11
