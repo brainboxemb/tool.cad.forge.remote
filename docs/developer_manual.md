@@ -185,3 +185,7 @@ The optional incoming-mcp feature reuses the bounded ReadOwner queue and Proposa
 ## Step0061 development checkpoint
 
 Shared runtime fcfbad980014669c83bb50e21754c00ee3f439f1, SolidCraft target 0.54.1. Combined consumer profile qualifies the actual Linux desktop and native Windows binary without packaging. All 17 native cases include direct Plate/Vent feature pattern, staged eight-parameter Vent batch and independent body-pattern centers. Existing Step0056 packaged preview remains unchanged. Windows GUI still requires manual acceptance.
+
+## Step0062 development checkpoint
+
+Shared runtime 6d8f01ce9cd88b8aba9d85abb79ce0421e26a360. The 18 native consumer cases passed both Linux and Windows; Bolted Flange independently verified after each staged parameter edit and batch, including through rays and cylindrical wall geometry. Linux real desktop passed on the qualified head before the disjoint Comment/Uncomment integration. Integrated UI/consumer regression and Windows GUI acceptance remain separate before preview; no new package.

@@ -20,6 +20,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Qualified Forge DEV Step0062 with SolidCraft 0.54.1 and Bolted Flange composite TOP, independent geometry and eight sequential plus batch parameter changes (#51). Development checkpoint only.
 - Qualified Forge DEV Step0061 with SolidCraft 0.54.1, direct Plate/Vent feature patterns and independent native parameter-edit regressions on Linux and Windows (#47). Development checkpoint only; no new preview package.
 - Development SolidCraft host target 0.54.1 and version-isolated host extraction; Linux native worker qualified against unchanged Step0056 runtime (#45). Combined Windows/desktop preview qualification pending.
 - Upgrade embedded Forge DEV to Step0056, including Hole API, nullable embedded feature diagnostics and named-edge Bracket and Plate examples (#25).

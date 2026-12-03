@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from solidcraft_host import executable
+import flange_geometry
 
 
 def worker(remote, cli, source, workspace):
@@ -210,6 +211,7 @@ def main():
     cli = executable(Path(sys.argv[2]), "solidcraft-cli")
     fixtures = Path(__file__).parent / "fixtures" / "models"
     plate_area = 100 * 60 - (4 - math.pi) * 2**2 - 4 * math.pi * 4**2
+    flange_contract = flange_geometry.load_contract()
     cases = {
         "box": ("from forge import Box\nprint('hello from model')\nmodel = Box(20,10,5)\n", [1000]),
         "parametric_box": ((fixtures / "parameter_box.py").read_text(encoding="utf-8"), [30780]),
@@ -233,6 +235,8 @@ def main():
         "shape_pattern_circular": ((fixtures / "shape_pattern_circular.py").read_text(encoding="utf-8"), [240]*4),
         "direct_vent_pattern": ((fixtures / "direct_vent_pattern.py").read_text(encoding="utf-8"),
                                 [(120*80-(4-math.pi)*8**2-18*6*14)*4]),
+        "bolted_flange": ((fixtures / "bolted_flange.py").read_text(encoding="utf-8"),
+                          [flange_contract["bodies"][0]["volume_mm3"]]),
     }
     negative = {
         "invalid_dimension": ("from forge import Box\nmodel = Box(0,10,5)\n", "INVALID_DIMENSION"),
@@ -314,6 +318,10 @@ def main():
                         entry["pattern_centers"] = check_body_pattern(results[0],name)
                     if name=="direct_vent_pattern":
                         entry["staged_vent_edit"]=check_vent_edits(remote,cli,root,design)
+                    if name=="bolted_flange":
+                        entry["native_command_counts"]=flange_geometry.verify_trace(trace,flange_contract)
+                        entry["staged_flange_edits"]=flange_geometry.verify_staged_edits(
+                            native_commands,parameter_stage,remote,cli,root,design)
                     entry["result"] = "passed"
                 except Exception as exc:
                     entry["error"] = str(exc)
