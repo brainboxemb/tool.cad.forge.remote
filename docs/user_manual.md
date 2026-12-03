@@ -97,3 +97,7 @@ In een ontwikkelbuild met incoming-mcp kun je via Tools → MCP Server één exp
 ## Ontwikkelcheckpoint Step0061
 
 De ontwikkelcode is inmiddels gekwalificeerd met Forge DEV Step0061 en SolidCraft 0.54.1 op Linux en voor native CAD op Windows. Dit is nog geen nieuwe portable preview: de bestaande Step0056-download blijft ongewijzigd. Controleer altijd de concrete buildidentiteit via Help → About.
+
+## Regels tijdelijk uitschakelen
+
+Selecteer de gewenste regels in de Python-editor en klik **Comment** boven de editor. Zonder selectie wordt de huidige regel gebruikt. **Uncomment** verwijdert één commentaarlaag. Bestaande opmerkingen krijgen bij Comment bewust een extra laag, zodat dezelfde selectie met Uncomment exact kan worden hersteld. Lege regels blijven intact. Ctrl+Z en Ctrl+Shift+Z maken de bewerking ongedaan of opnieuw. De knoppen wijzigen alleen de broncode, voeren niets uit en slaan niets automatisch op. Een volledig uitgecommentarieerd Python-blok kan een ontbrekende suite opleveren; voeg zo nodig zelf `pass` toe. Named regions zijn nog niet beschikbaar in deze ontwikkelcheckpoint.
