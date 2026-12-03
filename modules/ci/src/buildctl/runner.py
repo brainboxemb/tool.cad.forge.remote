@@ -148,6 +148,19 @@ class Build:
         self._cargo("staging-host-adapter","test","--no-default-features","--lib",
                     "process_transport::solidcraft_stage::actual_host","--","--ignored","--nocapture",env=env)
 
+    def wasm_cad_lock(self):
+        self._command("wasm-cad-lock", sys.executable, "-m", "buildctl.wasm_cad", "lock")
+
+    def wasm_cad_test(self):
+        if platform.system() != "Linux":
+            raise ValueError("Experimental WASM CAD gate requires Linux")
+        root = ROOT / ".host" / self.config["toolchain"]["solidcraft"]
+        candidates = [p for p in root.rglob("solidcraft-cli") if p.is_file()]
+        if len(candidates) != 1:
+            raise ValueError("Expected one checksum-qualified SolidCraft CLI")
+        self._command("wasm-cad", sys.executable, "-m", "buildctl.wasm_cad", "test",
+                      str(candidates[0].resolve()))
+
     def native_test(self):
         self._native_test(self._executable("examples/native_worker"))
 

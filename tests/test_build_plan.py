@@ -68,6 +68,15 @@ class PlanTests(unittest.TestCase):
         for profile in ("fast","ui","runtime","native","preview","qualify","staging-host-observe"):
             self.assertNotIn("staging-host-adapter",self.actions(profile))
 
+    def test_wasm_cad_isolated(self):
+        self.assertEqual(self.actions("wasm-cad-lock"), ["validate", "prepare-runtime", "wasm-cad-lock"])
+        self.assertEqual(self.actions("wasm-cad")[-2:], ["prepare-forge", "wasm-cad-test"])
+        self.assertIn("staging-host-adapter", self.actions("wasm-cad"))
+        for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):
+            self.assertNotIn("wasm-cad-lock", self.actions(profile))
+            self.assertNotIn("wasm-cad-test", self.actions(profile))
+        self.assertNotIn("wasm-cad-lock", self.actions("wasm-cad"))
+
     def test_dag_errors(self):
         with self.assertRaises(ValueError):
             resolve({"a": {"needs": ["a"]}}, ["a"])
