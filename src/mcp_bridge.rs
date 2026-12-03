@@ -1,7 +1,7 @@
 //! Bounded transport-to-owner bridge for read-only MCP. No network or GUI access.
 use crate::{commands::Command, mcp_server::{ReadAccess, SourceBinding}};
 use serde_json::Value;
-use std::{marker::PhantomData, rc::Rc, sync::{Arc, Mutex, mpsc::{self, Receiver, SyncSender, TrySendError, TryRecvError}}, time::{Duration, Instant}};
+use std::{marker::PhantomData, rc::Rc, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, SyncSender, TrySendError, TryRecvError}}, time::{Duration, Instant}};
 
 const CAPACITY: usize = 8;
 const MAX_ARGUMENT_BYTES: usize = 4096;
@@ -9,7 +9,7 @@ const MAX_TOOL_BYTES: usize = 64;
 const MAX_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BridgeError { Disabled, Full, Expired, Closed, Invalid, Rejected }
+pub enum BridgeError { Disabled, Full, Expired, Closed, Invalid, Rejected, Cancelled }
 
 pub type ReadResult = Result<Value, BridgeError>;
 
@@ -21,6 +21,7 @@ struct Request {
     deadline: Instant,
     kind: Kind,
     reply: SyncSender<ReadResult>,
+    cancelled: Arc<AtomicBool>,
 }
 enum Kind { Catalogue, Call(String, Value) }
 
@@ -34,6 +35,9 @@ pub struct ReadClient {
 
 pub struct PendingRead {
     deadline: Instant,
+    generation: u64,
+    state: Arc<Mutex<State>>,
+    cancelled: Arc<AtomicBool>,
     receiver: Receiver<ReadResult>,
 }
 
@@ -42,11 +46,21 @@ impl PendingRead {
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() { return Err(BridgeError::Expired); }
         match self.receiver.recv_timeout(remaining) {
-            Ok(result) if Instant::now() < self.deadline => result,
+            Ok(result) if Instant::now() < self.deadline => {
+                // A buffered successful response may not survive revocation.
+                let state = self.state.lock().map_err(|_| BridgeError::Closed)?;
+                if state.closed { return Err(BridgeError::Closed); }
+                if !state.enabled || state.generation != self.generation { return Err(BridgeError::Disabled); }
+                result
+            },
             Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => Err(BridgeError::Expired),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(BridgeError::Closed),
         }
     }
+}
+
+impl Drop for PendingRead {
+    fn drop(&mut self) { self.cancelled.store(true, Ordering::Release); }
 }
 
 impl ReadClient {
@@ -68,9 +82,10 @@ impl ReadClient {
         let state = self.state.lock().map_err(|_| BridgeError::Closed)?;
         if state.closed { return Err(BridgeError::Closed); }
         if !state.enabled || state.generation != self.generation { return Err(BridgeError::Disabled); }
-        let request = Request { generation:self.generation, deadline, kind, reply };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let request = Request { generation:self.generation, deadline, kind, reply, cancelled:cancelled.clone() };
         match self.sender.try_send(request) {
-            Ok(()) => Ok(PendingRead {deadline, receiver}),
+            Ok(()) => Ok(PendingRead {deadline, receiver, generation:self.generation,state:self.state.clone(),cancelled}),
             Err(TrySendError::Full(_)) => Err(BridgeError::Full),
             Err(TrySendError::Disconnected(_)) => Err(BridgeError::Closed),
         }
@@ -138,6 +153,7 @@ impl ReadOwner {
 
     fn dispatch(&self, request: &Request, active: SourceBinding,
                 invoke: impl FnMut(Command, Value) -> Result<Value, String>) -> ReadResult {
+        if request.cancelled.load(Ordering::Acquire) { return Err(BridgeError::Cancelled); }
         if Instant::now() >= request.deadline { return Err(BridgeError::Expired); }
         {
             let state = self.state.lock().map_err(|_| BridgeError::Closed)?;
@@ -150,6 +166,7 @@ impl ReadOwner {
                 .and_then(|prepared| self.access.dispatch(prepared, active, invoke)),
         }.map_err(|_| BridgeError::Rejected)?;
         if Instant::now() >= request.deadline { return Err(BridgeError::Expired); }
+        if request.cancelled.load(Ordering::Acquire) { return Err(BridgeError::Cancelled); }
         Ok(result)
     }
 
@@ -226,9 +243,22 @@ mod tests {
         assert_eq!(pending.wait().unwrap()["source"],"shared");
         let client = owner.enable(Some(active)).unwrap();
         let pending = client.call("editor_read",json!({"tab_id":active.tab_id,"revision":active.revision}),WAIT).unwrap();
-        workspace.set_source("private",workspace.revision(),false).unwrap();
+        workspace.set_source("private",workspace.revision(),true).unwrap();
         assert!(owner.poll(SourceBinding::from_workspace(&workspace),|_,_|panic!("stale source")));
         assert_eq!(pending.wait(),Err(BridgeError::Rejected));
+    }
+
+    #[test]
+    fn cancelled_and_buffered_old_generation_are_not_disclosed() {
+        let mut owner = ReadOwner::default();
+        let client = owner.enable(Some(binding())).unwrap();
+        let pending = client.call("editor_read",json!({"tab_id":1,"revision":0}),WAIT).unwrap();
+        drop(pending);
+        assert!(owner.poll(binding(),|_,_|panic!("Cancelled request dispatched")));
+        let pending = client.call("editor_read",json!({"tab_id":1,"revision":0}),WAIT).unwrap();
+        assert!(owner.poll(binding(),|_,_|Ok(json!({"source":"previous grant","revision":0,"dirty":false}))));
+        owner.enable(None).unwrap();
+        assert_eq!(pending.wait(),Err(BridgeError::Disabled));
     }
 
     #[test]

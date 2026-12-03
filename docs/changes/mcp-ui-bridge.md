@@ -1,3 +1,5 @@
 # Incoming read-only MCP owner bridge (#35)
 
 The UI owner holds a non-Send ReadOwner, while transport gets an immutable generation-bound ReadClient. One bounded queue (8 requests), maximum 5s deadline, 64-byte tool name and 4096-byte serialized arguments. Parser limits remain transport responsibility. The owner polls synchronously with actual active binding; no direct Workspace access on worker. Revoke/re-enable and close invalidate old handles and drain queued replies. Read operations only; no network, SDK dependency, UI wiring or execution. Deadline is checked before and after synchronous dispatch; no preemption claim. Pending request cancellation and exact lifecycle races require tests.
+
+First fast gate 47066551939: 35 passed and one test failed because it attempted to replace unsaved source without explicit replacement permission. Test now models the trusted UI's explicit replacement, leaving the workspace guard unchanged. Pending handle drop marks cancellation, and even a buffered reply is rechecked against current grant before delivery. No claim of preempting an operation that already started.
