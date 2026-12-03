@@ -47,15 +47,30 @@ impl PendingRead {
         if remaining.is_zero() { return Err(BridgeError::Expired); }
         match self.receiver.recv_timeout(remaining) {
             Ok(result) if Instant::now() < self.deadline => {
-                // A buffered successful response may not survive revocation.
-                let state = self.state.lock().map_err(|_| BridgeError::Closed)?;
-                if state.closed { return Err(BridgeError::Closed); }
-                if !state.enabled || state.generation != self.generation { return Err(BridgeError::Disabled); }
-                result
+                self.deliver(result)
             },
             Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => Err(BridgeError::Expired),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(BridgeError::Closed),
         }
+    }
+
+    /// Nonblocking receive for an async transport. Dropping the handle cancels
+    /// undispatched work; never keep a blocking worker alive after disconnect.
+    pub fn try_wait(&self) -> Option<ReadResult> {
+        if Instant::now() >= self.deadline { return Some(Err(BridgeError::Expired)); }
+        match self.receiver.try_recv() {
+            Ok(result) => Some(self.deliver(result)),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(BridgeError::Closed)),
+        }
+    }
+
+    fn deliver(&self, result: ReadResult) -> ReadResult {
+        if Instant::now() >= self.deadline { return Err(BridgeError::Expired); }
+        let state = self.state.lock().map_err(|_| BridgeError::Closed)?;
+        if state.closed { return Err(BridgeError::Closed); }
+        if !state.enabled || state.generation != self.generation { return Err(BridgeError::Disabled); }
+        result
     }
 }
 
@@ -118,6 +133,10 @@ impl ReadOwner {
         if state.closed { return Err(BridgeError::Closed); }
         state.enabled = true;
         Ok(ReadClient {generation:state.generation,state:self.state.clone(),sender:self.sender.clone()})
+    }
+
+    pub fn catalogue(&self) -> ReadResult {
+        self.access.catalogue().map_err(|_| BridgeError::Disabled)
     }
 
     pub fn disable(&mut self) -> Result<(), BridgeError> {

@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from .configuration import read_config
 
-ACTIONS = frozenset("validate prepare-runtime dependencies unit stub prepare-forge runtime worker-build host native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-sdk-lock mcp-sdk-probe".split())
+ACTIONS = frozenset("validate prepare-runtime dependencies unit stub prepare-forge runtime worker-build host native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-sdk-lock mcp-sdk-probe mcp-dependency-refresh mcp-ui-build mcp-ui-test".split())
 PLATFORMS = ("linux", "windows", "macos")
 
 
@@ -44,7 +44,7 @@ def load_config(path):
         platforms = profile["platforms"]
         if not platforms or platforms[0] != "linux" or len(set(platforms)) != len(platforms) or not set(platforms) <= set(PLATFORMS):
             raise ValueError(f"Invalid platform list: {name}")
-        if bool(profile.get("gui")) != any(a in selected for a in ("ui-test", "desktop-e2e")):
+        if bool(profile.get("gui")) != any(a in selected for a in ("ui-test", "desktop-e2e", "mcp-ui-test")):
             raise ValueError(f"Incorrect GUI declaration: {name}")
         secondary = profile.get("secondary_profile")
         if len(platforms) > 1:

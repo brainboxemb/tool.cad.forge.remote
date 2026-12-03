@@ -1,0 +1,238 @@
+"""Actual local GUI grant and independent HTTP client; never record credentials."""
+import base64
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import queue
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import urlparse
+
+from incoming_mcp_http import qualify as qualify_http_parser
+from x11_close import request_close
+from x11_controls import click_control as click_stable_control
+
+META = {"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+        "io.modelcontextprotocol/clientInfo":{"name":"desktop-test","version":"1"},
+        "io.modelcontextprotocol/clientCapabilities":{}}
+
+
+def main():
+    token = secrets.token_hex(32)
+    process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token),
+                               stdout=subprocess.PIPE,text=True,bufsize=1)
+    lines = queue.Queue()
+    def read():
+        for line in process.stdout:
+            lines.put(line)
+        lines.put(None)
+    threading.Thread(target=read,daemon=True).start()
+    evidence = {"result":"failed","cases":[]}
+    try:
+        until=time.monotonic()+60
+        while True:
+            line=lines.get(timeout=max(.1,until-time.monotonic()))
+            if line is None:
+                raise RuntimeError("Editor exited before startup")
+            if line.startswith("FORGE_REMOTE_CONTROL_PORT="):
+                control=int(line.partition("=")[2])
+                break
+        def rpc(method,params=None):
+            with socket.create_connection(("127.0.0.1",control),timeout=10) as sock:
+                sock.sendall(json.dumps({"jsonrpc":"2.0","id":1,"method":method,
+                    "params":params or {},"token":token}).encode()+b"\n")
+                with sock.makefile("rb") as stream:
+                    response=json.loads(stream.readline(9*1024*1024))
+            assert "error" not in response,(method,response.get("error"))
+            return response["result"]
+        def wait(action,predicate,seconds=15):
+            deadline=time.monotonic()+seconds
+            while time.monotonic()<deadline:
+                value=action()
+                if predicate(value):
+                    return value
+                time.sleep(.1)
+            raise TimeoutError("Expected UI/endpoint state not reached")
+        def focus():
+            window=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(process.pid),
+                "--name","^Forge CAD Remote "],text=True).splitlines()[0]
+            subprocess.run(["xdotool","windowraise",window,"windowfocus",window],check=True)
+            return window
+        def click(name):
+            click_stable_control(rpc, focus(), name)
+        def status():
+            return rpc("ui.state")["incoming_mcp"]
+        def dialog():
+            if not status()["dialog_open"]:
+                click("ui.tools_menu")
+                click("ui.mcp_dialog")
+            wait(status,lambda v:v["dialog_open"])
+        def clipboard():
+            try:
+                raw=subprocess.check_output(["xclip","-selection","clipboard","-o"],text=True,
+                    timeout=3,stderr=subprocess.DEVNULL)
+                value=json.loads(raw)
+                if isinstance(value,dict) and "url" in value and "headers" in value:
+                    return value
+            except (subprocess.SubprocessError,ValueError):
+                pass
+            return {}
+        def enable(share=False):
+            dialog()
+            if share:
+                click("ui.mcp_share")
+            click("ui.mcp_enable")
+            wait(status,lambda v:v["enabled"] and v["sharing_source"]==share)
+            # Clear stale clipboard before deliberately copying the fresh credential.
+            subprocess.run(["xclip","-selection","clipboard","-i"],input="pending",
+                text=True,check=True)
+            click("ui.mcp_copy")
+            info=wait(clipboard,lambda v:bool(v))
+            url=urlparse(info["url"])
+            auth=info["headers"]["Authorization"]
+            assert url.scheme=="http" and url.hostname=="127.0.0.1" and url.path=="/mcp"
+            assert auth.startswith("Bearer ") and len(auth)==71
+            assert auth not in json.dumps(rpc("ui.state"))
+            return url.port,auth
+        def http(endpoint,body,*,extra=None,auth=True,expected=200,path="/mcp"):
+            port,credential=endpoint
+            headers={"Accept":"application/json, text/event-stream","Content-Type":"application/json"}
+            if auth is True:
+                headers["Authorization"]=credential
+            elif isinstance(auth,str):
+                headers["Authorization"]=auth
+            headers.update(extra or {})
+            connection=HTTPConnection("127.0.0.1",port,timeout=12)
+            try:
+                payload=body if isinstance(body,bytes) else json.dumps(body).encode()
+                connection.request("POST",path,body=payload,headers=headers)
+                response=connection.getresponse()
+                raw=response.read(2*1024*1024+1)
+                assert response.status in ([expected] if isinstance(expected,int) else expected),response.status
+                assert len(raw)<=2*1024*1024
+                return json.loads(raw) if raw and response.getheader("content-type","").startswith("application/json") else None
+            finally:
+                connection.close()
+        def message(method,params):
+            return {"jsonrpc":"2.0","id":1,"method":method,"params":params}
+        def modern(endpoint,method,params=None,tool=None,expected=200):
+            headers={"MCP-Protocol-Version":"2026-07-28","Mcp-Method":method}
+            if tool:
+                headers["Mcp-Name"]=tool
+            return http(endpoint,message(method,{"_meta":META,**(params or {})}),extra=headers,expected=expected)
+        def call(endpoint,name,args=None):
+            response=modern(endpoint,"tools/call",{"name":name,"arguments":args or {}},name)
+            return json.loads(response["result"]["content"][0]["text"])
+        def tools(endpoint):
+            return {x["name"] for x in modern(endpoint,"tools/list")["result"]["tools"]}
+        def closed(endpoint):
+            try:
+                with socket.create_connection(("127.0.0.1",endpoint[0]),timeout=.2):
+                    return False
+            except OSError:
+                return True
+        def case(name):
+            evidence["cases"].append(name)
+            print("Incoming MCP UI verified:",name,flush=True)
+        assert not status()["enabled"]
+        source="# shared café\nfrom forge import Box\nmodel = Box(20,10,5)\n"
+        rpc("editor.set_source",{"source":"# private tab","expected_revision":0,"replace_dirty":False})
+        private=rpc("editor.tabs")["active"]
+        rpc("editor.new")
+        current=rpc("editor.get_source")
+        rpc("editor.set_source",{"source":source,"expected_revision":current["revision"],"replace_dirty":False})
+        binding={"tab_id":rpc("editor.tabs")["active"],"revision":rpc("editor.get_source")["revision"]}
+        first=enable()
+        assert "result" in modern(first,"server/discover")
+        assert tools(first)=={"app_info","connection_status","editor_tabs"}
+        assert call(first,"editor_tabs")=={"active":None,"tabs":[]}
+        assert "instance" not in call(first,"app_info")
+        assert "port" not in call(first,"connection_status")
+        case("metadata-only")
+        init=message("initialize",{"protocolVersion":"2025-11-25","capabilities":{},
+            "clientInfo":{"name":"legacy","version":"1"}})
+        assert http(first,init)["result"]["protocolVersion"]=="2025-11-25"
+        legacy={"MCP-Protocol-Version":"2025-11-25"}
+        http(first,{"jsonrpc":"2.0","method":"notifications/initialized"},extra=legacy,expected=202)
+        assert len(http(first,message("tools/list",{}),extra=legacy)["result"]["tools"])==3
+        assert "result" in http(first,message("tools/call",{"name":"app_info","arguments":{}}),extra=legacy)
+        case("legacy-protocol")
+        for name,extra,auth,expected in [
+            ("missing-auth",{},False,401),("wrong-auth",{},"Bearer "+"00"*32,401),
+            ("origin",{"Origin":"http://127.0.0.1"},True,403),
+            ("host",{"Host":"example.test"},True,403),
+            ("forwarded",{"Forwarded":"for=127.0.0.1"},True,400)]:
+            http(first,init,extra=extra,auth=auth,expected=expected)
+            case(name)
+        http(first,b"x"*65537,expected=413);case("oversize")
+        http(first,b"{",expected=400);case("malformed")
+        denied=modern(first,"tools/call",{"name":"run_model","arguments":{}},"run_model")
+        assert "error" in denied or denied.get("result",{}).get("isError") is True
+        case("unknown-tool")
+        qualify_http_parser(first, case)
+        click("ui.mcp_close")
+        wait(status,lambda v:not v["dialog_open"])
+        assert "app_info" in tools(first)
+        dialog();click("ui.mcp_stop")
+        wait(status,lambda v:not v["enabled"]);wait(lambda:closed(first),bool)
+        case("stop-closes-endpoint")
+        second=enable(True)
+        assert first[1]!=second[1]
+        http(second,init,auth=first[1],expected=401)
+        assert tools(second)=={"app_info","connection_status","editor_tabs","editor_read"}
+        tabs=call(second,"editor_tabs")
+        assert len(tabs["tabs"])==1 and tabs["active"]==binding["tab_id"]
+        observed=call(second,"editor_read",binding)
+        assert observed["source"]==source and observed["revision"]==binding["revision"]
+        denied=modern(second,"tools/call",{"name":"editor_read",
+            "arguments":{"tab_id":private,"revision":binding["revision"]}},"editor_read")
+        assert "error" in denied or denied.get("result",{}).get("isError") is True
+        case("exact-source-grant")
+        # Actual rendered dialog, with endpoint but no displayed credential.
+        focus()
+        ticket=rpc("ui.screenshot")
+        image=wait(lambda:rpc("ui.screenshot_status",{"capture_id":ticket["capture_id"]}),
+                   lambda v:v["state"]!="running",25)
+        assert image["state"]=="success"
+        Path("native-incoming-mcp.png").write_bytes(base64.b64decode(image["image"]["base64"],validate=True))
+        rpc("editor.set_source",{"source":source+"# changed","expected_revision":binding["revision"],"replace_dirty":True})
+        wait(status,lambda v:not v["enabled"]);wait(lambda:closed(second),bool)
+        case("source-edit-revokes")
+        third=enable(True)
+        rpc("editor.select_tab",{"id":private})
+        wait(status,lambda v:not v["enabled"]);wait(lambda:closed(third),bool)
+        case("tab-change-revokes")
+        fourth=enable()
+        request_close(focus())
+        wait(lambda:rpc("ui.state"),lambda v:v["close_prompt"] and not v["incoming_mcp"]["dialog_open"]
+             and any(x["command"]=="ui.close_discard" for x in v["controls"]))
+        wait(lambda:closed(fourth),bool)
+        case("application-close-revokes-endpoint")
+        click("ui.close_cancel")
+        wait(lambda:rpc("ui.state"),lambda v:not v["close_prompt"])
+        assert not status()["enabled"] and closed(fourth)
+        assert rpc("editor.tabs")["active"]==private
+        case("cancel-close-keeps-access-revoked")
+        fifth=enable()
+        request_close(focus())
+        wait(lambda:rpc("ui.state"),lambda v:v["close_prompt"] and not v["incoming_mcp"]["dialog_open"])
+        wait(lambda:closed(fifth),bool)
+        click("ui.close_discard")
+        assert process.wait(timeout=15)==0
+        case("application-close-revokes")
+        evidence["result"]="passed"
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try: process.wait(timeout=5)
+            except subprocess.TimeoutExpired: process.kill();process.wait()
+        Path("build/incoming-mcp-ui.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
+
+
+if __name__=="__main__":
+    main()

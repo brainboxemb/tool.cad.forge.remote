@@ -68,6 +68,30 @@ class Build:
         self.report["build_identity"] = self.identity
         (self.output / "build-identity.json").write_text(json.dumps(self.identity, indent=2), encoding="utf-8")
 
+    def mcp_dependency_refresh(self):
+        # Explicit one-time resolution; normal builds never use this action.
+        import base64
+        lock = ROOT / "Cargo.lock"
+        self._command("mcp-resolve", "cargo", "metadata", "--format-version", "1")
+        self._command("mcp-resolve-locked", "cargo", "metadata", "--locked", "--format-version", "1")
+        runtime_dependency.check_lock(ROOT, self.runtime_path)
+        shutil.copyfile(lock, self.output / "mcp-Cargo.lock")
+        encoded = base64.b64encode(lock.read_bytes()).decode("ascii")
+        print("MCP_PRODUCT_LOCK_BASE64_BEGIN")
+        for start in range(0, len(encoded), 120):
+            print(encoded[start:start+120])
+        print("MCP_PRODUCT_LOCK_BASE64_END")
+
+    def mcp_ui_build(self):
+        self._cargo("mcp-ui-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
+        self._cargo("mcp-ui-build", "build", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
+
+    def mcp_ui_test(self):
+        self._gui("ui-regression", self._executable("forge-cad-remote"))
+        self._command("incoming-mcp-ui", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
+                      sys.executable, "tests/incoming_mcp_ui.py", self._executable("forge-cad-remote"),
+                      env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
+
     def dependencies(self):
         lock = ROOT / "Cargo.lock"
         if not lock.exists():
