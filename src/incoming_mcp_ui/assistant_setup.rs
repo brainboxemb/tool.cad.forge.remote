@@ -85,7 +85,7 @@ impl Setup {
         forge_cad_remote::assistant::connection::executable_supported(&path).then(||(path,row.args.iter().map(|a|(*a).to_owned()).collect()))
     }
 
-    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool,model_mode:bool) {
+    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool,model_mode:bool,tools_state:&str) {
         if let Some(rx)=&self.pending {
             match rx.try_recv(){
                 Ok(rows)=>{
@@ -126,7 +126,7 @@ impl Setup {
                 if waiting{ui.label("Waiting for MCP lifecycle…");}
                 #[cfg(windows)]
                 if !waiting&&self.selected.is_some()&&selected.is_none(){ui.label("Select an .exe or an explicit executable profile; .cmd/.bat adapters are not launched through a shell.");}
-                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant,model_mode);
+                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant,model_mode,tools_state);
             }
             #[cfg(not(any(target_os="linux",windows)))]
             {

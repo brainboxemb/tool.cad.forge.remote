@@ -15,6 +15,7 @@ pub(super) enum GrantChoice{None,ReadCurrent,Models}
 pub(super) struct Chat {
     connection:Option<Connection>,
     requested:Option<(Launch,GrantChoice)>,
+    session_choice:Option<GrantChoice>,
     directory:String,
     prompt:String,
     pending:Option<(u64,bool)>,
@@ -27,7 +28,11 @@ impl Chat {
     pub(super) fn access_active(&self)->bool{
         self.connection.as_ref().is_some_and(Connection::access_active)
     }
-    pub(super) fn take_request(&mut self)->Option<(Launch,GrantChoice)>{self.requested.take()}
+    pub(super) fn take_request(&mut self)->Option<(Launch,GrantChoice)>{
+        let requested=self.requested.take();
+        if let Some((_,choice))=&requested{self.session_choice=Some(*choice);}
+        requested
+    }
     pub(super) fn start(&mut self,launch:Launch,grant:Result<Option<McpGrant>,String>){
         match grant.and_then(|grant|Connection::start_with_grant(launch,grant)){
             Ok(connection)=>{self.connection=Some(connection);self.pending=None;self.message=None;}
@@ -56,9 +61,17 @@ impl Chat {
             "has_error":snap.error.is_some()||self.message.is_some()})
     }
     pub(super) fn show_connect(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>,
-        selected:Option<(PathBuf,Vec<String>)>,external_grant:bool,assistant_grant:bool,model_mode:bool){
+        selected:Option<(PathBuf,Vec<String>)>,external_grant:bool,assistant_grant:bool,model_mode:bool,tools_state:&str){
         if self.active(){
-            ui.label(if assistant_grant&&model_mode{"ForgeScript model access"}else if assistant_grant{"Read-only source access"}else{"Chat only • no model access"});
+            if assistant_grant{
+                let scope=if model_mode{"ForgeScript model access"}else{"Read-only source access"};
+                let state=match tools_state{"used"=>"tools used","discovered"=>"tools discovered",_=>"awaiting tool discovery"};
+                ui.label(format!("{scope} · {state}"));
+            }else if matches!(self.session_choice,Some(GrantChoice::Models|GrantChoice::ReadCurrent)){
+                ui.colored_label(ui.visuals().warn_fg_color,"Model access revoked · reconnect to restore");
+            }else{
+                ui.label("Chat only · no model access");
+            }
             return;
         }
         ui.label("Connect to create and edit in-memory ForgeScript models.");

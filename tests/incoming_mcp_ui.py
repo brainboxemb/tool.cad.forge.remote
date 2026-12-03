@@ -183,6 +183,18 @@ def main():
                     return False
             except OSError:
                 return True
+        def screenshot(name):
+            focus()
+            ticket=rpc("ui.screenshot")
+            result=wait(lambda:rpc("ui.screenshot_status",{"capture_id":ticket["capture_id"]}),lambda v:v["state"]!="running",25)
+            assert result["state"]=="success",result["state"]
+            image=result["image"]
+            data=base64.b64decode(image["base64"],validate=True)
+            assert data[:8]==b"\x89PNG\r\n\x1a\n" and image["width"]>100 and image["height"]>100
+            path=Path("build")/f"assistant-{name}.png"
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(data)
+            evidence.setdefault("assistant_screenshots",{})[name]={"file":str(path),"width":image["width"],"height":image["height"]}
         def case(name):
             evidence["cases"].append(name)
             print("Incoming MCP UI verified:",name,flush=True)
@@ -224,6 +236,7 @@ def main():
         assert not status()["enabled"] and not adapter.with_suffix(".launched").exists()
         assert not copilot.with_suffix(".launched").exists()
         assert fake.name not in json.dumps(status()["assistant"])
+        screenshot("disconnected")
         case("assistant-picker-profile-no-launch")
         # Actual local clicks only: default application directory, then explicit override.
         def type_control(name,text):
@@ -239,6 +252,8 @@ def main():
         click("ui.assistant_chat_only")
         ready=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
         assert ready["assistant"]["chat"]["config_count"]==1 and not ready["enabled"]
+        assert ready["assistant_tools"]=="off"
+        screenshot("connected-chat-only")
         assert adapter.with_suffix(".launched").exists() and not copilot.with_suffix(".launched").exists()
         pids=json.loads(adapter.with_suffix(".launched").read_text(encoding="utf-8"))
         click("ui.assistant_config.0")
@@ -251,9 +266,26 @@ def main():
         conversation=layout["ui.assistant_conversation"]
         prompt=layout["ui.assistant_prompt"]
         assert conversation["height"]>40 and conversation["y"]+conversation["height"]<=prompt["y"]+3,layout
+        screenshot("streaming")
         case("assistant-conversation-above-fixed-composer")
         assert streamed["assistant"]["chat"]["turn_count"]==1 and not streamed["enabled"]
         wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
+        screenshot("completed")
+        # Resize the actual host window; the dialog must keep its composer
+        # separate from its conversation even under reduced available space.
+        window=focus()
+        original=subprocess.check_output(["xdotool","getwindowgeometry","--shell",window],text=True)
+        size=dict(line.split("=",1) for line in original.splitlines() if "=" in line)
+        subprocess.run(["xdotool","windowsize",window,"800","600"],check=True)
+        def separated():
+            layout={c["command"]:c["rect"] for c in rpc("ui.state")["controls"]}
+            conversation=layout.get("ui.assistant_conversation",{})
+            prompt=layout.get("ui.assistant_prompt",{})
+            return conversation.get("height",0)>30 and conversation["y"]+conversation["height"]<=prompt.get("y",-1)+3
+        wait(separated,bool)
+        screenshot("reduced-host")
+        subprocess.run(["xdotool","windowsize",window,size["WIDTH"],size["HEIGHT"]],check=True)
+        case("assistant-reduced-host-keeps-composer")
         type_control("ui.assistant_prompt","second turn")
         click("ui.assistant_send")
         wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>=2)
@@ -514,6 +546,8 @@ def main():
         click("ui.assistant_connect")
         ready=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready",30)
         assert ready["enabled"] and ready["assistant_grant"] and ready["model_mode"]
+        assert ready["assistant_tools"]=="used"
+        screenshot("connected-model-access")
         assert not ready["sharing_source"] and not ready["proposal_mode"]
         proof=json.loads(adapter.with_suffix(".models").read_text(encoding="utf-8"))
         after_models=rpc("editor.tabs")
