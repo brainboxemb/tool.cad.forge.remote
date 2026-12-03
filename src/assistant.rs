@@ -19,6 +19,7 @@ pub enum Phase {
     Initializing,
     CreatingSession,
     Ready,
+    Configuring,
     Prompting,
     Cancelling,
     Failed,
@@ -37,7 +38,10 @@ pub enum Event {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error { State, Protocol, Limit, Remote }
+pub enum Error { State, Protocol, Limit, Remote, Unsupported }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConfigStatus { #[default] Idle, Pending, Confirmed, Rejected }
 
 #[derive(Default)]
 pub struct Session {
@@ -47,11 +51,29 @@ pub struct Session {
     session: Option<String>,
     events: Vec<Event>,
     text_bytes: usize,
+    config: Vec<wire::ConfigOption>,
+    pending_config: Option<(String, String)>,
+    config_status: ConfigStatus,
 }
 
 impl Session {
     pub fn phase(&self) -> Phase { self.phase }
     pub fn events(&self) -> &[Event] { &self.events }
+    pub fn config(&self) -> &[wire::ConfigOption] { &self.config }
+    pub fn config_status(&self) -> ConfigStatus { self.config_status }
+
+    /// Only agent-advertised choices. A change is not confirmed until the correlated reply.
+    pub fn set_config(&mut self, id: &str, value: &str) -> Result<Value, Error> {
+        if self.phase != Phase::Ready { return Err(Error::State); }
+        if !self.config.iter().any(|o| o.id == id && o.options.iter().any(|c| c.value == value)) {
+            return Err(Error::Unsupported);
+        }
+        let params=wire::set_config_option_params(self.session.as_deref().ok_or(Error::State)?,id,value);
+        let request=self.send(Phase::Configuring,"session/set_config_option",params)?;
+        self.pending_config=Some((id.into(),value.into()));
+        self.config_status=ConfigStatus::Pending;
+        Ok(request)
+    }
 
     /// The caller must allocate a fresh, isolated transport for every Session.
     pub fn initialize(&mut self, version: &str) -> Result<Value, Error> {
@@ -91,7 +113,10 @@ impl Session {
     pub fn receive(&mut self, message: &Value) -> Result<Option<Value>, Error> {
         if matches!(self.phase, Phase::Disconnected | Phase::Failed) { return Err(Error::State); }
         let result = self.receive_inner(message);
-        if result.is_err() { self.phase = Phase::Failed; self.pending = None; }
+        if result.is_err() {
+            self.phase = Phase::Failed; self.pending = None; self.pending_config=None;
+            if self.config_status==ConfigStatus::Pending { self.config_status=ConfigStatus::Rejected; }
+        }
         result
     }
 
@@ -102,6 +127,7 @@ impl Session {
         self.session = None;
         self.events.clear();
         self.text_bytes = 0;
+        self.config.clear(); self.pending_config=None; self.config_status=ConfigStatus::Idle;
     }
 
     fn send(&mut self, phase: Phase, method: &str, params: Value) -> Result<Value, Error> {
@@ -138,7 +164,11 @@ impl Session {
         let result = message.get("result");
         let error = message.get("error");
         match (result, error) {
-            (None, Some(e)) if e["code"].is_i64() && e["message"].is_string() => return Err(Error::Remote),
+            (None, Some(e)) if e["code"].is_i64() && e["message"].is_string() => {
+                if self.phase==Phase::Configuring && e["code"].as_i64()!=Some(wire::AUTH_REQUIRED) {
+                    self.pending_config=None; self.config_status=ConfigStatus::Rejected; self.phase=Phase::Ready;
+                } else { return Err(Error::Remote); }
+            }
             (Some(v), None) if v.is_object() => self.accept_result(v)?,
             _ => return Err(Error::Protocol),
         }
@@ -153,7 +183,21 @@ impl Session {
             }
             Phase::CreatingSession => {
                 self.session = Some(identifier(&result["sessionId"])?);
+                match wire::config_options(result) {
+                    wire::ConfigParse::Snapshot(options)=>self.config=options,
+                    wire::ConfigParse::Absent=>self.config.clear(),
+                    wire::ConfigParse::Invalid=>return Err(Error::Protocol),
+                }
                 self.phase = Phase::Ready;
+            }
+            Phase::Configuring => {
+                let (id,value)=self.pending_config.take().ok_or(Error::State)?;
+                let wire::ConfigParse::Snapshot(options)=wire::config_options(result) else{return Err(Error::Protocol)};
+                // The reply may change dependent options or report a different confirmed choice.
+                self.config_status=if options.iter().any(|o|o.id==id&&o.current_value==value){
+                    ConfigStatus::Confirmed
+                }else{ConfigStatus::Rejected};
+                self.config=options;self.phase=Phase::Ready;
             }
             Phase::Prompting | Phase::Cancelling if result["stopReason"].as_str().is_some_and(|s| !s.is_empty() && s.len() <= 128) => {
                 self.push(Event::Ended)?;
@@ -169,9 +213,19 @@ impl Session {
     }
 
     fn update(&mut self, params: &Value) -> Result<(), Error> {
-        // Late updates after cancel/end or for a different session are inert.
-        if self.phase != Phase::Prompting || !self.matches_session(params) { return Ok(()); }
+        if !self.matches_session(params) { return Ok(()); }
         let update = &params["update"];
+        if update["sessionUpdate"]=="config_option_update" {
+            // Notifications never acknowledge a pending request. Its correlated authoritative
+            // result must settle the change, including any dependent options.
+            if matches!(self.phase,Phase::Ready|Phase::Prompting) {
+                let wire::ConfigParse::Snapshot(options)=wire::config_options(update) else{return Err(Error::Protocol)};
+                self.config=options;
+            }
+            return Ok(());
+        }
+        // Late text/tool updates after cancel/end are inert.
+        if self.phase != Phase::Prompting { return Ok(()); }
         match update["sessionUpdate"].as_str().ok_or(Error::Protocol)? {
             "agent_message_chunk" => {
                 let content = &update["content"];
@@ -303,4 +357,60 @@ mod tests {
         assert_eq!(options[0].options.len(),2);
         assert_eq!(wire::config_options(&json!({"configOptions":false})),wire::ConfigParse::Invalid);
     }
+    fn config_snapshot(current:&str)->Value {
+        json!({"configOptions":[{"type":"select","id":"provider.model","name":"Model","category":"model",
+            "currentValue":current,"options":[{"value":"fast","name":"Fast"},{"value":"smart","name":"Smart"}]}]})
+    }
+
+    #[test]
+    fn config_is_agent_reported_confirmed_and_session_scoped() {
+        let mut s=ready();
+        let notice=|session:&str,current:&str| {
+            let mut u=config_snapshot(current);
+            u["sessionUpdate"]=json!("config_option_update");
+            wire::notification("session/update",json!({"sessionId":session,"update":u}))
+        };
+        s.receive(&notice("other","smart")).unwrap();
+        assert!(s.config().is_empty());
+        s.receive(&notice("s","fast")).unwrap();
+        assert_eq!(s.config()[0].current_value,"fast");
+        assert_eq!(s.set_config("provider.model","not offered"),Err(Error::Unsupported));
+        let p=s.set_config("provider.model","smart").unwrap();
+        assert_eq!(p["method"],"session/set_config_option");
+        assert_eq!(p["params"],json!({"sessionId":"s","configId":"provider.model","value":"smart"}));
+        assert_eq!(s.config_status(),ConfigStatus::Pending);
+        assert_eq!(s.prompt("not yet"),Err(Error::State));
+        s.receive(&notice("s","smart")).unwrap();
+        assert_eq!(s.config()[0].current_value,"fast");
+        s.receive(&wire::reply_error(p["id"].clone(),-32001,"rejected")).unwrap();
+        assert_eq!(s.config_status(),ConfigStatus::Rejected);
+        assert_eq!(s.config()[0].current_value,"fast");
+        assert_eq!(s.phase(),Phase::Ready);
+        let p=s.set_config("provider.model","smart").unwrap();
+        let mut result=config_snapshot("smart");
+        result["configOptions"].as_array_mut().unwrap().push(json!({"type":"select","id":"effort","name":"Reasoning",
+            "category":"thought_level","currentValue":"high","options":[{"value":"high","name":"High"}]}));
+        s.receive(&wire::reply(p["id"].clone(),result)).unwrap();
+        assert_eq!(s.config_status(),ConfigStatus::Confirmed);
+        assert_eq!(s.config().len(),2);
+        s.disconnect();
+        assert!(s.config().is_empty());
+        assert_eq!(s.config_status(),ConfigStatus::Idle);
+    }
+
+    #[test]
+    fn malformed_or_stale_config_replies_fail_closed() {
+        for stale in [false,true] {
+            let mut s=ready();
+            let mut u=config_snapshot("fast");u["sessionUpdate"]=json!("config_option_update");
+            s.receive(&wire::notification("session/update",json!({"sessionId":"s","update":u}))).unwrap();
+            let p=s.set_config("provider.model","smart").unwrap();
+            let id=if stale{json!(1)}else{p["id"].clone()};
+            assert_eq!(s.receive(&wire::reply(id,json!({"configOptions":false}))),Err(Error::Protocol));
+            assert_eq!(s.phase(),Phase::Failed);
+            assert_eq!(s.config()[0].current_value,"fast");
+            assert_eq!(s.config_status(),ConfigStatus::Rejected);
+        }
+    }
+
 }

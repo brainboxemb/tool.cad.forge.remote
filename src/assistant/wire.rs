@@ -145,3 +145,8 @@ pub fn initialize_params(version: &str) -> Value {
     })
 }
 
+
+/// ACP session configuration request, same wire contract as upstream v0.54.1.
+pub fn set_config_option_params(session:&str,id:&str,value:&str)->Value {
+    json!({"sessionId":session,"configId":id,"value":value})
+}

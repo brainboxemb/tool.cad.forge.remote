@@ -214,6 +214,18 @@ Per-operation worker retains the existing bounded redacted trace. A nonblocking 
 
 Existing authenticated loopback listener only. Codex TOML and Claude Code JSON templates refer to FORGE_REMOTE_MCP_TOKEN, copied separately on explicit local click. The generic connection-details copy remains. No client configuration writes, process launch, new grants or secret in templates/control state. Existing real HTTP/GUI suite verifies copy operations and authorization. ACP Assistant is optional and uses no second CAD or MCP stack.
 
+## Parameter metadata (#85)
+
+The full native display snapshot is read within the verified post-publication token bracket. The existing user-only Draft and worker verification remain independent. Metadata parsing is bounded and fail-closed; absence falls back to the old numeric draft. No new mutation authority.
+
+## Assistant dynamic configuration (#93)
+
+Modern ACP configOptions are session-owned authoritative data. Pending selection is not optimistic; exact correlated response settles it, including dependent choices. Unsupported choices refused, prompt blocked during update, ordinary remote rejection retains confirmed data; auth/protocol failure disconnects. Fixed fixture only, no real provider or GUI yet.
+
+## Structured communication (#89)
+
+One bounded ring owns both typed parent-request rows and legacy text; the final ring is authoritative. Session IDs are operation-local. Worker staging summary is buffered and imported as notes, not asserted as parent wire events. No raw payloads or credentials; explicit loss counter. UI gate observes delayed actual peer TX then correlated result.
+
 ## Assistant picker (#91)
 
 Discovery keeps local executable paths for local profile prefill only. Control state contains IDs/presence and profile count, never paths, names of user profiles or arguments. In-memory profiles are inert; no process spawn or API key storage. Actual GUI acceptance before merge.

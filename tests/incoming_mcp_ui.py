@@ -29,6 +29,8 @@ def main():
     adapter = Path(fake.name) / "codex-acp"
     adapter.write_text("#!/bin/sh\nprintf launched > \"$0.launched\"\nexit 99\n", encoding="utf-8")
     adapter.chmod(0o700)
+    copilot=Path(fake.name)/"copilot"
+    copilot.write_bytes(adapter.read_bytes());copilot.chmod(0o700)
     process = subprocess.Popen([sys.argv[1]], env=dict(os.environ,FORGE_REMOTE_CONTROL_TOKEN=token,
                                PATH=fake.name+os.pathsep+os.environ.get("PATH","")),
                                stdout=subprocess.PIPE,text=True,bufsize=1)
@@ -184,6 +186,9 @@ def main():
         assert all(set(r)=={"id","name","found"} for r in rows)
         assert fake.name not in json.dumps(discovered) and not status()["enabled"]
         assert not adapter.with_suffix(".launched").exists()
+        assert next(r for r in rows if r["id"]=="copilot")["found"]
+        click("ui.assistant_agent.copilot")
+        wait(status,lambda v:v["assistant"]["selected"]=="copilot")
         click("ui.assistant_agent.codex")
         wait(status,lambda v:v["assistant"]["selected"]=="codex")
         click("ui.assistant_add")
@@ -200,6 +205,7 @@ def main():
         click("ui.assistant_remove.1")
         wait(status,lambda v:v["assistant"]["profile_count"]==0)
         assert not status()["enabled"] and not adapter.with_suffix(".launched").exists()
+        assert not copilot.with_suffix(".launched").exists()
         assert fake.name not in json.dumps(status()["assistant"])
         case("assistant-picker-profile-no-launch")
         click("ui.assistant_close")
