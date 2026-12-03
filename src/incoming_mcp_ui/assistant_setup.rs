@@ -108,10 +108,18 @@ impl Setup {
         let mut add=false;
         let mut remove=None;
         egui::Window::new("Assistant").open(&mut open).resizable(true)
-            .default_width(560.0).default_height(530.0).vscroll(true).show(ctx,|ui|{
-            let button=ui.button("Close");
-            super::record(controls,"ui.assistant_close",&button);
-            close=button.clicked();
+            .default_width(560.0).default_height(580.0).min_width(360.0).min_height(400.0).vscroll(!active).show(ctx,|ui|{
+            ui.horizontal(|ui|{
+                let selected_name=self.rows.as_ref().and_then(|rows|rows.iter().find(|r|Some(r.id)==self.selected.as_deref())).map(|r|r.name)
+                    .or_else(||self.profiles.iter().find(|p|self.selected.as_deref()==Some(format!("profile:{}",p.id).as_str())).map(|p|p.name.as_str()))
+                    .unwrap_or("Choose agent");
+                ui.strong(selected_name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                    let button=ui.button("Close");
+                    super::record(controls,"ui.assistant_close",&button);
+                    close=button.clicked();
+                });
+            });
             #[cfg(any(target_os="linux",windows))]
             {
                 let selected=if self.form.is_none()&&!waiting{self.selected_launch()}else{None};

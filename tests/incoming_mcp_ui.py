@@ -247,6 +247,11 @@ def main():
         type_control("ui.assistant_prompt","first turn")
         click("ui.assistant_send")
         streamed=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Prompting" and v["assistant"]["chat"]["event_count"]>0)
+        layout={c["command"]:c["rect"] for c in rpc("ui.state")["controls"]}
+        conversation=layout["ui.assistant_conversation"]
+        prompt=layout["ui.assistant_prompt"]
+        assert conversation["height"]>40 and conversation["y"]+conversation["height"]<=prompt["y"]+3,layout
+        case("assistant-conversation-above-fixed-composer")
         assert streamed["assistant"]["chat"]["turn_count"]==1 and not streamed["enabled"]
         wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready")
         type_control("ui.assistant_prompt","second turn")

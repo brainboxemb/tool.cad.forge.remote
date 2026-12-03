@@ -244,3 +244,5 @@ All ForgeModel source runs, whether authored locally or via Assistant, will use 
 
 ## Assistant default CAD connection (#127)
 Connect requests the existing session-scoped model grant, automatically; advanced read-only/chat-only are distinct actions. Host scope and revocation remain unchanged. The system prompt is sent only if advertised in ACP sessionCapabilities; otherwise the first real user prompt has a separate context text block. It contains no token or model source. No extra inference turn. HTTP MCP transport retained for this slice; actual Codex discovery is a separate acceptance requirement, not established by handshake alone.
+
+Assistant presentation (#128 first slice): transcript renderer is separate from the ACP worker and accepts immutable snapshots only. Turn timestamps are monotonic, conversation scrolls above a bottom panel, and layout tests expose only rectangles. Fenced code formatting is display-only, no HTML or interactive links. Docking and persistence follow independently.

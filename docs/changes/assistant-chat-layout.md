@@ -1,0 +1,3 @@
+# Assistant conversation-first dialog (#128)
+
+Follow the maintainer's SolidCraft screenshots: right-aligned user bubble, left-aligned assistant text, copy per message, subtle elapsed and relative times, expandable tool activity, compact agent settings, bottom composer and independently scrolling conversation. Keep Remote palette, DPI and model/permission state unchanged. First slice existing floating dialog only; fenced code, no complete Markdown renderer, no queued prompts, no docking dependency. Preserve deterministic controls; verify Linux GUI composer geometry and cancellation before Windows manual acceptance. Stacked on #129, must reconcile #126 and qualify integrated tree before merge.
