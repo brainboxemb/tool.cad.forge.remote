@@ -20,3 +20,5 @@ move through actual ACP fixture; no execution permission or full skill
 claim. Real Codex repeat acceptance after combined Windows preview. The
 full Forge-owned skill proposal #339/#340 and S77 runtime update #54/#56
 remain independent; update this artifact with the accepted runtime pin.
+
+2026-12-03: combined run 47199552586 Linux passed; Windows failed at the exact artifact hash/identity gate before compilation. Windows Git text checkout conversion is the leading explanation (no attributes existed). Mark the exact generated modeling.json as -text so checkout cannot rewrite line endings; preserve strict byte hash, do not normalize input in the verifier. Add a regression exercising Git autocrlf=true and rejection of altered bytes; retry combined qualification.
