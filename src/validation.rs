@@ -92,6 +92,7 @@ struct Entry {
     empty: bool,
     pending: Option<Pending>,
     outcome: Option<Outcome>,
+    completed_mode: Option<Mode>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +160,7 @@ impl ValidationService {
                     due: now + DEBOUNCE,
                 }),
                 outcome: None,
+                completed_mode: None,
             });
         }
     }
@@ -177,6 +179,9 @@ impl ValidationService {
         if self.in_flight == Some(Key { model, revision, mode: Mode::Model }) {
             return Ok(());
         }
+        // Repeated calls are polling the same revision, not launching another job.
+        if entry.completed_mode == Some(Mode::Model) ||
+            entry.pending.is_some_and(|p| p.mode == Mode::Model) { return Ok(()); }
         entry.pending = Some(Pending { mode: Mode::Model, due: now });
         Ok(())
     }
@@ -213,6 +218,12 @@ impl ValidationService {
         }
     }
 
+    /// Explicit validation result for the current model revision. This JSON
+    /// is shared by the Editor and the authorized Assistant model interface.
+    pub fn observation(&self, model: ModelId, revision: u64) -> serde_json::Value {
+        observation(model, revision, self.state(model, revision))
+    }
+
     /// Query only a particular revision; never return stale diagnostics.
     pub fn state(&self, model: ModelId, revision: u64) -> Option<State<'_>> {
         let entry = self.entries.get(&model).filter(|e| e.revision == revision)?;
@@ -229,11 +240,17 @@ impl ValidationService {
         })
     }
 
+    /// Keep the owner awake only while work is pending or in flight.
+    pub fn busy(&self) -> bool {
+        self.in_flight.is_some() || self.entries.values().any(|e| e.pending.is_some())
+    }
+
     fn complete(&mut self, reply: Completion) {
         if self.in_flight != Some(reply.key) { return; }
         self.in_flight = None;
         if let Some(entry) = self.entries.get_mut(&reply.key.model)
             .filter(|e| e.revision == reply.key.revision) {
+            entry.completed_mode = Some(reply.key.mode);
             entry.outcome = Some(reply.outcome);
         }
     }
@@ -245,6 +262,29 @@ impl ValidationService {
             entry.pending = None;
         }
     }
+}
+
+/// Never return source, raw IR, CAD output or a path through validation.
+pub fn observation(model: ModelId, revision: u64, state: Option<State<'_>>) -> serde_json::Value {
+    use serde_json::json;
+    let (status, stage, rows, message) = match state {
+        Some(State::Empty) => ("empty", None, None, None),
+        Some(State::Pending(mode)) => ("pending", Some(mode), None, None),
+        Some(State::Checking(mode)) => ("checking", Some(mode), None, None),
+        Some(State::Finished(Outcome::SyntaxValid)) => ("valid", Some(Mode::Syntax), None, None),
+        Some(State::Finished(Outcome::ModelValid)) => ("valid", Some(Mode::Model), None, None),
+        Some(State::Finished(Outcome::SyntaxInvalid(rows))) => ("invalid", Some(Mode::Syntax), Some(rows), None),
+        Some(State::Finished(Outcome::ModelInvalid(rows))) => ("invalid", Some(Mode::Model), Some(rows), None),
+        Some(State::Finished(Outcome::ModelUnavailable(message))) => ("unavailable", Some(Mode::Model), None, Some(message.as_str())),
+        Some(State::Finished(Outcome::Unavailable(message))) => ("unavailable", None, None, Some(message.as_str())),
+        Some(State::Unavailable) | None => ("unavailable", None, None, None),
+    };
+    json!({"model_id":model.to_string(),"revision":revision,"status":status,
+        "stage":stage.map(|m|if m==Mode::Syntax{"syntax"}else{"model"}),
+        "diagnostics":rows.into_iter().flatten().map(|d|json!({
+            "code":d.code,"message":d.message,"line":d.line,"column":d.column
+        })).collect::<Vec<_>>(),
+        "message":message,"cad_executed":false})
 }
 
 #[cfg(test)]
@@ -316,6 +356,12 @@ mod tests {
         results.send(Completion { key: job.key, outcome: Outcome::ModelValid }).unwrap();
         service.poll(&workspace, now);
         assert_eq!(service.state(model, revision), Some(State::Finished(&Outcome::ModelValid)));
+        assert_eq!(service.observation(model, revision)["stage"], "model");
+        assert_eq!(service.observation(model, revision)["cad_executed"], false);
+        service.request_model(&workspace, model, revision, now).unwrap();
+        service.poll(&workspace, now);
+        assert!(jobs.try_recv().is_err());
+        assert!(!service.busy());
         assert_eq!(workspace.active_model().summary.id, active);
         assert!(!workspace.model(model).unwrap().can_run());
         assert!(jobs.try_recv().is_err());
