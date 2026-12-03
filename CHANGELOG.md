@@ -19,6 +19,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Development SolidCraft host target 0.54.1 and version-isolated host extraction; Linux native worker qualified against unchanged Step0056 runtime (#45). Combined Windows/desktop preview qualification pending.
 - Upgrade embedded Forge DEV to Step0056, including Hole API, nullable embedded feature diagnostics and named-edge Bracket and Plate examples (#25).
 - Upgrade embedded Forge DEV from Step0040 to Step0050; include straight and curved slot examples and native acceptance (#19).
 - Align light and dark Remote colors with the SolidCraft 0.53 palette, including editor, menus, controls, diagnostics and readable Run/status colors (#14).
