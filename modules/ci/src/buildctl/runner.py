@@ -124,6 +124,9 @@ class Build:
     def host(self):
         self._command("host-download", sys.executable, "tests/solidcraft_host.py")
 
+    def staging_host_observe(self):
+        self._command("staging-host-observe", sys.executable, "tests/staging_host_probe.py")
+
     def native_test(self):
         self._native_test(self._executable("examples/native_worker"))
 
