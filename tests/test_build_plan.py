@@ -77,6 +77,7 @@ class PlanTests(unittest.TestCase):
             self.assertNotIn("wasm-cad-test", self.actions(profile))
         self.assertNotIn("wasm-cad-lock", self.actions("wasm-cad"))
 
+
     def test_dag_errors(self):
         with self.assertRaises(ValueError):
             resolve({"a": {"needs": ["a"]}}, ["a"])

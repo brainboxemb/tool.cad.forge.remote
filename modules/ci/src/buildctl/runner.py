@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from . import identity, preview, runtime_dependency
+from . import identity, preview, runtime_dependency, forge_reference
 from .console import echo
 
 
@@ -65,6 +65,7 @@ class Build:
         self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
         self.report["shared_runtime_revision"] = self.config["shared_runtime"]["revision"]
         self.identity = identity.create(ROOT, self.runtime_path, self.config)
+        self.report["forge_reference"] = forge_reference.verify(ROOT, self.runtime_path, self.identity["forge"])
         self.report["build_identity"] = self.identity
         (self.output / "build-identity.json").write_text(json.dumps(self.identity, indent=2), encoding="utf-8")
 
@@ -160,14 +161,16 @@ class Build:
             raise ValueError("Expected one checksum-qualified SolidCraft CLI")
         # Separate timed/logged actions: the shared guest build may be expensive
         # on a cold runner, and must not consume the consumer's build deadline.
+        env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
         self._command("wasm-cad-shared-guest", sys.executable,
                       self.runtime_path / "modules/ci/run.py",
-                      "--profile", "wasmtime-staged-python", "--action", "wasmtime-staged-python-build")
+                      "--profile", "wasmtime-staged-python", "--action", "wasmtime-staged-python-build", env=env)
         self._command("wasm-cad-shared-source", sys.executable,
                       self.runtime_path / "modules/ci/run.py",
-                      "--profile", "wasmtime-staged-source", "--action", "wasmtime-staged-source-build")
+                      "--profile", "wasmtime-staged-source", "--action", "wasmtime-staged-source-build", env=env)
         self._command("wasm-cad", sys.executable, "-m", "buildctl.wasm_cad", "test",
                       str(candidates[0].resolve()))
+
 
     def native_test(self):
         self._native_test(self._executable("examples/native_worker"))
@@ -237,7 +240,8 @@ class Build:
         self.report["preview"] = manifest
 
     def _native_test(self, exe):
-        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host")
+        jobs = self.config["runner"]["native_workers"][SYSTEM[platform.system()]]
+        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host", "--jobs", str(jobs))
 
     def _gui(self, name, exe, *args):
         if platform.system() != "Linux":
@@ -249,6 +253,7 @@ class Build:
 
     def _cargo(self, name, action, *args, env=None):
         env = dict(os.environ if env is None else env)
+        env.setdefault("FORGE_TEST_PYTHON", sys.executable)
         env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
         env["FORGE_REMOTE_BUILD_IDENTITY"] = json.dumps(self.identity, separators=(",", ":"), ensure_ascii=True)
         self._command(name, "cargo", action, "--locked", *args, env=env)

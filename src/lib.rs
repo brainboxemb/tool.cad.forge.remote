@@ -13,6 +13,7 @@ pub mod mcp;
 pub mod mcp_server;
 pub mod mcp_bridge;
 mod model_access;
+mod forge_reference;
 pub mod mcp_proposal;
 pub mod mcp_http_policy;
 pub mod parameters;
@@ -52,4 +53,7 @@ pub mod native {
     }
 }
 
+pub mod validation;
+#[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
+pub mod validation_worker;
 pub mod workspace;

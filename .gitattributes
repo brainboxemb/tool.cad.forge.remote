@@ -1,0 +1,2 @@
+# The generated contract must match its upstream Git blob on every checkout.
+/src/forge_reference/modeling.json -text

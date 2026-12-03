@@ -314,6 +314,11 @@ impl ReadOwner {
     /// Nonblocking owner dispatch. Mutations may have committed if delivery fails;
     /// creation request IDs and revision checks allow explicit reconciliation.
     pub fn poll_models(&mut self,workspace:&mut Workspace,execution:&Execution,blocked:bool)->bool{
+        self.poll_models_with_validation(workspace,execution,blocked,None)
+    }
+
+    pub fn poll_models_with_validation(&mut self,workspace:&mut Workspace,execution:&Execution,blocked:bool,
+        validation:Option<&mut crate::validation::ValidationService>)->bool{
         if self.model_grant.is_none(){return false;}
         let request=match self.receiver.try_recv(){Ok(r)=>r,Err(_)=>return false};
         let result=(||{
@@ -323,7 +328,7 @@ impl ReadOwner {
             match &request.kind{
                 Kind::Catalogue=>self.catalogue(),
                 Kind::Call(name,args)=>self.model_grant.as_mut().ok_or(BridgeError::Disabled)?
-                    .call(name,args,workspace,execution,blocked).map_err(|_|BridgeError::Rejected),
+                    .call_with_validation(name,args,workspace,execution,blocked,validation).map_err(|_|BridgeError::Rejected),
             }
         })();
         let state=outcome(&result);
@@ -421,7 +426,7 @@ mod tests {
         let legacy=owner.enable(None).unwrap();
         assert!(matches!(legacy.call("model_list",json!({}),WAIT),Err(BridgeError::Rejected)));
         let client=owner.enable_models(workspace.active_model().summary.id).unwrap();
-        assert_eq!(owner.catalogue().unwrap()["tools"].as_array().unwrap().len(),8);
+        assert_eq!(owner.catalogue().unwrap()["tools"].as_array().unwrap().len(),11);
         let pending=client.call("model_create",json!({"name":"Created","source":"Box(1,2,3)","request_id":"request-1"}),WAIT).unwrap();
         owner.poll_models(&mut workspace,&execution,false);
         let created=pending.wait().unwrap();

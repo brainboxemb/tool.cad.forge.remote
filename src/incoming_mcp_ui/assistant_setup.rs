@@ -28,6 +28,7 @@ struct Profile {
 #[derive(Default)]
 pub(super) struct Setup {
     pub(super) open:bool,
+    docked:bool,
     rows:Option<Vec<Candidate>>,
     pending:Option<Receiver<Vec<Candidate>>>,
     failed:bool,
@@ -41,7 +42,7 @@ pub(super) struct Setup {
 
 impl Setup {
     pub(super) fn status(&self)->Value {
-        let mut result=json!({"open":self.open,"scanning":self.pending.is_some(),
+        let mut result=json!({"open":self.open,"docked":self.docked,"scanning":self.pending.is_some(),
             "scanned":self.rows.is_some(),"failed":self.failed,
             "candidates":self.rows.as_deref().unwrap_or(&[]).iter().map(|r|
                 json!({"id":r.id,"name":r.name,"found":r.found})).collect::<Vec<_>>(),
@@ -85,7 +86,7 @@ impl Setup {
         forge_cad_remote::assistant::connection::executable_supported(&path).then(||(path,row.args.iter().map(|a|(*a).to_owned()).collect()))
     }
 
-    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool,model_mode:bool) {
+    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool,model_mode:bool,tools_state:&str) {
         if let Some(rx)=&self.pending {
             match rx.try_recv(){
                 Ok(rows)=>{
@@ -107,18 +108,31 @@ impl Setup {
         let mut close=false;
         let mut add=false;
         let mut remove=None;
-        egui::Window::new("Assistant").open(&mut open).resizable(true)
-            .default_width(560.0).default_height(530.0).vscroll(true).show(ctx,|ui|{
-            let button=ui.button("Close");
-            super::record(controls,"ui.assistant_close",&button);
-            close=button.clicked();
+        let was_docked=self.docked;
+        let mut next_docked=was_docked;
+        // The same Setup and Chat state render in exactly one container.
+        let mut body=|ui:&mut egui::Ui|{
+            ui.horizontal(|ui|{
+                let selected_name=self.rows.as_ref().and_then(|rows|rows.iter().find(|r|Some(r.id)==self.selected.as_deref())).map(|r|r.name)
+                    .or_else(||self.profiles.iter().find(|p|self.selected.as_deref()==Some(format!("profile:{}",p.id).as_str())).map(|p|p.name.as_str()))
+                    .unwrap_or("Choose agent");
+                ui.strong(selected_name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                    let button=ui.button("Close");
+                    super::record(controls,"ui.assistant_close",&button);
+                    close=button.clicked();
+                    let dock=ui.button(if was_docked{"Undock"}else{"Dock"});
+                    super::record(controls,"ui.assistant_dock_toggle",&dock);
+                    if dock.clicked(){next_docked=!was_docked;}
+                });
+            });
             #[cfg(any(target_os="linux",windows))]
             {
                 let selected=if self.form.is_none()&&!waiting{self.selected_launch()}else{None};
                 if waiting{ui.label("Waiting for MCP lifecycle…");}
                 #[cfg(windows)]
                 if !waiting&&self.selected.is_some()&&selected.is_none(){ui.label("Select an .exe or an explicit executable profile; .cmd/.bat adapters are not launched through a shell.");}
-                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant,model_mode);
+                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant,model_mode,tools_state);
             }
             #[cfg(not(any(target_os="linux",windows)))]
             {
@@ -168,7 +182,21 @@ impl Setup {
             #[cfg(any(target_os="linux",windows))]
             self.chat.show(ui,controls);
 
-        });
+        };
+        if was_docked{
+            let max=(root.available_width()-200.0).max(300.0);
+            egui::Panel::right("assistant_dock").resizable(true).default_size(420.0)
+                .size_range(300.0..=max).show(root,|ui|{
+                    if active{body(ui);}else{
+                        egui::ScrollArea::vertical().id_salt("assistant_docked_setup").show(ui,|ui|body(ui));
+                    }
+                });
+        }else{
+            egui::Window::new("Assistant").open(&mut open).resizable(true)
+                .default_width(560.0).default_height(580.0).min_width(360.0).min_height(400.0)
+                .vscroll(!active).show(ctx,body);
+        }
+        self.docked=next_docked;
         self.open=open&&!close;
         if !self.open{self.close_requested();return;}
         if let Some(id)=remove{

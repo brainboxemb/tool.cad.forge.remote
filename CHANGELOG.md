@@ -3,8 +3,11 @@
 All notable changes to Forge CAD Remote are recorded here. Entries under Unreleased are candidates until their linked PR is accepted. No versioned release has been published.
 
 ## [Unreleased]
+- Upgrade the shared runtime and its exact generated modeling contract together to Forge DEV Step0077; all 105 public modeling operations discoverable (#134).
+- Assistant authoring: version-bound Forge DEV API index and lookup from the existing qualified modeling contract (#132).
 
 ### Added
+- Explicit Dock/Undock for the Assistant and ForgeScript Editor, preserving model and conversation state (#128).
 
 - Experimental explicit Assistant model-authoring grant using the shared in-memory ForgeScript model and retained source-run results; no agent execution or disk persistence (#119).
 - Retain verified parameters and body measurements for the exact source run, accessible through scoped MCP tools (#119).
@@ -35,6 +38,8 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Conversation-first Assistant dialog with readable user bubbles, selectable replies, elapsed time, activity groups, compact settings and bottom composer (#128).
+- Assistant Connect automatically establishes scoped ForgeScript model access and supplies grant-aware CAD context; read-only and chat-only are advanced alternatives (#127).
 - Qualify frozen Forge DEV Step0063 standard Enum inputs and three native geometry variants (#62).
 - Refresh parent operation communication during execution, rather than only on completion (#66 first slice).
 - Qualified Forge DEV Step0062 with SolidCraft 0.54.1 and Bolted Flange composite TOP, independent geometry and eight sequential plus batch parameter changes (#51). Development checkpoint only.
@@ -48,6 +53,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Display connection state and Reconnect; retain a verified native connection across successful runs and opening another Python model.
 
 ### Fixed
+- Coalesce streaming ACP tool updates by tool ID, preserving title and status across sparse updates instead of exhausting the transcript event budget (#125).
 - Native window close and File > Exit now offer explicit save/discard/cancel for modified tabs; active CAD operations are not abandoned (#21).
 - Launch the Windows desktop without a command prompt; suppress console windows for CLI/worker children (#7).
 - Default SolidCraft control port is 27878.

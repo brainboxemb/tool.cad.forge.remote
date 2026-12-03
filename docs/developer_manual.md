@@ -241,3 +241,18 @@ Workspace is the sole source owner. Model IDs and document-local revisions, not 
 ## Agreed runtime target
 
 All ForgeModel source runs, whether authored locally or via Assistant, will use the same shared RustPython/Forge WASM guest and Wasmtime host in Remote. The SolidCraft plugin uses a WIT adapter to the same runtime contract. Keep the existing CAD worker and model/run controller; the host adapter owns the backend, scoped transactions and publication. Native Python is temporary and trusted-only until that migration is qualified. No second agent runtime, no native fallback for AI source, and no claim that the current preview implements WASM.
+
+## Assistant default CAD connection (#127)
+Connect requests the existing session-scoped model grant, automatically; advanced read-only/chat-only are distinct actions. Host scope and revocation remain unchanged. The system prompt is sent only if advertised in ACP sessionCapabilities; otherwise the first real user prompt has a separate context text block. It contains no token or model source. No extra inference turn. HTTP MCP transport retained for this slice; actual Codex discovery is a separate acceptance requirement, not established by handshake alone.
+
+ACP tool_call/tool_call_update are merged by toolCallId within the current turn, preserving omitted fields. The 256 retained-entry bound counts distinct activities/text entries, not repeated deltas; the existing transport quotas count every frame. Regression fixture sends 300 sparse deltas and verifies completion and a second prompt on Linux and Windows.
+
+ACP reader uses bounded backpressure on its 128-frame queue, with existing total frame/byte quotas, a per-enqueue deadline and forced-shutdown cancellation. Fixed staging exchanges retain fail-fast queue behavior. Tool notifications are not dropped during a successful session.
+
+Assistant presentation (#128 first slice): transcript renderer is separate from the ACP worker and accepts immutable snapshots only. Turn timestamps are monotonic, conversation scrolls above a bottom panel, and layout tests expose only rectangles. Fenced code formatting is display-only, no HTML or interactive links. Docking and persistence follow independently.
+
+Session tool discovery/use indicators are monotonic within the active Assistant grant and reset on revoke. They observe completed owner catalogue/tool operations, not agent text. Existing external grants and historical activity cannot set them. UI screenshots contain only synthetic fixture data and no credentials.
+
+The reference adapter (#132) embeds the exact qualified upstream modeling.json and a small provenance record, validates the Git blob and frozen Forge runtime identity at build preparation, and exposes bounded category and exact operation lookup through the existing model grant. No duplicate API registry, runtime network or arbitrary path. Expected IR and execution evidence stay outside the lookup response. A bare ambiguous method name returns candidate operation IDs. A local build without tracked identity identifies the snapshot as snapshot_only; a mismatch withholds data. Refresh the upstream artifact and identity atomically with the runtime pin. Forge-owned skill generation and static/runtime validation remain separate.
+
+Docking first slice (#128): one Setup/Chat and one Workspace, rendered by shared panel bodies. No copied state or connection recreation on Dock/Undock. Source TextEdit ID is stable per tab independent of container. Actual UI regression moves both panels with a live ACP connection and verifies unchanged model state and turn count. No new dependency; arbitrary tab trees, layout persistence and additional panels are separate.

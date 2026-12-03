@@ -31,6 +31,8 @@ pub enum Command {
 pub struct Turn {
     pub user:String,
     pub events:Vec<Event>,
+    pub started:Instant,
+    pub finished:Option<Instant>,
 }
 #[derive(Clone,Default)]
 pub struct Snapshot {
@@ -132,7 +134,10 @@ fn sync(state:&mut Snapshot,session:&Session){
     state.config=session.config().to_vec();
     state.config_status=session.config_status();
     state.attachments=session.attachments().to_vec();
-    if let Some(last)=state.turns.last_mut(){last.events=session.events().to_vec();}
+    if let Some(last)=state.turns.last_mut(){
+        last.events=session.events().to_vec();
+        if last.finished.is_none()&&last.events.contains(&Event::Ended){last.finished=Some(Instant::now());}
+    }
 }
 fn working_directory(override_path:&std::path::Path)->Result<PathBuf,String>{
     // ACP requires a real cwd even when the user has no filesystem project.
@@ -163,7 +168,7 @@ fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,sto
         .env_remove("FORGE_REMOTE_MCP_TOKEN");
     let limits=Limits{request:32*1024,reply:64*1024,total_in:2*1024*1024,total_out:16*1024*1024,
         stderr:1024*1024,requests:512,frames:8192,call:WRITE,run:LIFETIME,cleanup:Duration::from_secs(3)};
-    let mut peer=Peer::launch_group(command,limits).map_err(|e|format!("Agent launch failed: {e:?}"))?;
+    let mut peer=Peer::launch_streaming(command,limits).map_err(|e|format!("Agent launch failed: {e:?}"))?;
     let result=conversation(&mut peer,cwd_text,grant.as_ref(),rx,stop,shared,state);
     stop.store(true,Ordering::Release);
     peer.close_group().map_err(|_|"Agent process or pipe cleanup could not be verified; restart Remote before reconnecting".to_owned())?;
@@ -194,7 +199,7 @@ fn conversation(peer:&mut Peer,cwd:&str,grant:Option<&McpGrant>,rx:mpsc::Receive
                             Ok(message)=>{
                                 send(peer,message)?;
                                 if state.turns.len()>=MAX_TURNS{state.turns.remove(0);}
-                                state.turns.push(Turn{user:text,events:Vec::new()});
+                                state.turns.push(Turn{user:text,events:Vec::new(),started:Instant::now(),finished:None});
                                 deadline=Some(Instant::now()+TURN);
                             }
                             Err(_)=>{accepted=false;}
@@ -294,7 +299,9 @@ mod windows_tests{
         wait(&c,|s|s.config_status==ConfigStatus::Confirmed);
         c.submit(Command::Prompt("first turn".into())).unwrap();
         wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|!t.events.is_empty()));
-        wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        let first=wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        assert_eq!(first.turns[0].events,vec![Event::Text("First response".into()),
+            Event::Tool{id:"streamed-tool".into(),title:"Inspect model".into(),status:super::super::ToolStatus::Completed},Event::Ended]);
         c.submit(Command::Prompt("second turn".into())).unwrap();
         wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|t.events.contains(&Event::PermissionDenied)));
         c.submit(Command::Cancel).unwrap();

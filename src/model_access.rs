@@ -6,7 +6,7 @@ use std::collections::{HashSet,HashMap};
 
 pub(crate) const MAX_MODEL_JSON:usize=60*1024;
 const MAX_CREATED:usize=32;
-pub(crate) const NAMES:[&str;8]=["model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure"];
+pub(crate) const NAMES:[&str;11]=["model_list","model_create","model_read","model_update","model_validate","run_list","run_read","run_parameters","run_measure","api_index","api_lookup"];
 
 pub(crate) struct ModelGrant{
     allowed:HashSet<ModelId>,
@@ -26,11 +26,14 @@ impl ModelGrant{
             json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,
                 "required":required,"additionalProperties":false}});
         json!({"tools":[
+            spec("api_index","Discover the exact installed Forge DEV public modeling API. Start with category=index, then request one listed category.",json!({"category":{"type":"string","maxLength":64}}),json!(["category"])),
+            spec("api_lookup","Read exact syntax, argument types/defaults, operators and qualified example source. Use a stable operation ID from api_index, exact name or owner-qualified symbol. Ambiguous names return candidates; no execution.",json!({"name":{"type":"string","maxLength":128}}),json!(["name"])),
             spec("model_list","List only models authorized in this session. No file or GUI state.",json!({}),json!([])),
             spec("model_create","Create an unsaved in-memory ForgeScript model. A request_id identifies this creation; repeating it never creates another model. No execution.",
                 json!({"name":{"type":"string","maxLength":128},"source":source,"request_id":{"type":"string","maxLength":64}}),json!(["name","source","request_id"])),
             spec("model_read","Read the current source and revision of an authorized model.",json!({"model_id":id}),json!(["model_id"])),
             spec("model_update","Replace source at the expected revision. No save or execution.",json!({"model_id":id,"revision":revision,"source":source}),json!(["model_id","revision","source"])),
+            spec("model_validate","Validate the exact current revision in isolated Forge. Call again with the same model_id and revision until status is valid, invalid or unavailable. Model validation never runs CAD; syntax diagnostics have stage=syntax.",json!({"model_id":id,"revision":revision}),json!(["model_id","revision"])),
             spec("run_list","List retained source runs of an authorized model. Each run is bound to the source revision at submission.",json!({"model_id":id}),json!(["model_id"])),
             spec("run_read","Read one retained run's status, timing, bounded output and diagnostic code. This does not inspect the live CAD document.",json!({"model_id":id,"run_id":{"type":"string","maxLength":32}}),json!(["model_id","run_id"])),
             spec("run_parameters","Read the retained parameter values of one exact source run. Pending or unavailable is explicit; never queries the current CAD document.",json!({"model_id":id,"run_id":{"type":"string","maxLength":32}}),json!(["model_id","run_id"])),
@@ -39,8 +42,15 @@ impl ModelGrant{
     }
 
     pub fn call(&mut self,name:&str,args:&Value,workspace:&mut Workspace,execution:&Execution,blocked:bool)->Result<Value,String>{
+        self.call_with_validation(name,args,workspace,execution,blocked,None)
+    }
+
+    pub fn call_with_validation(&mut self,name:&str,args:&Value,workspace:&mut Workspace,execution:&Execution,blocked:bool,
+        validation:Option<&mut crate::validation::ValidationService>)->Result<Value,String>{
         if args.to_string().len()>MAX_MODEL_JSON{return Err("Model arguments exceed limit".into());}
         match name{
+            "api_index"=>{keys(args,&["category"])?;crate::forge_reference::index(text(args,"category")?)}
+            "api_lookup"=>{keys(args,&["name"])?;crate::forge_reference::lookup(text(args,"name")?)}
             "model_list"=>{
                 keys(args,&[])?;
                 Ok(json!({"models":workspace.models().iter().filter(|m|self.allowed.contains(&m.id))
@@ -78,6 +88,25 @@ impl ModelGrant{
                 let revision=args["revision"].as_u64().ok_or("Invalid revision")?;
                 let source=text(args,"source")?;
                 Ok(workspace.update_model(id,revision,source,Origin::Assistant)?.summary.as_json())
+            }
+            "model_validate"=>{
+                keys(args,&["model_id","revision"])?;
+                let id=self.authorized(args,workspace)?;
+                let revision=args["revision"].as_u64().ok_or("Invalid revision")?;
+                let model=workspace.model(id).ok_or("Unknown model")?;
+                if model.summary.revision!=revision{return Err("Stale model revision".into());}
+                if blocked{return Err("Model validation temporarily unavailable".into());}
+                let Some(service)=validation else{
+                    return Ok(crate::validation::observation(id,revision,None));
+                };
+                service.synchronize(workspace,std::time::Instant::now());
+                if !model.source.is_empty(){
+                    // A missing/disconnected worker is unavailable, never a successful validation.
+                    if service.request_model(workspace,id,revision,std::time::Instant::now()).is_err(){
+                        return Ok(crate::validation::observation(id,revision,None));
+                    }
+                }
+                Ok(service.observation(id,revision))
             }
             "run_list"=>{
                 keys(args,&["model_id"])?;
@@ -118,6 +147,41 @@ fn text<'a>(args:&'a Value,key:&str)->Result<&'a str,String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn model_validation_respects_grant_revision_and_execution_boundary(){
+        use crate::validation::{ValidationService,Mode,Outcome};
+        use std::time::{Duration,Instant};
+        let mut workspace=Workspace::default();
+        let execution=Execution::default();
+        let current=workspace.active_model().summary.id;
+        let private=workspace.create_model("Private","from forge import Box",Origin::Local).unwrap();
+        let mut grant=ModelGrant::new(current);
+        let created=grant.call("model_create",&json!({"name":"Assistant","source":"model = Box(1,2,3)","request_id":"validate-1"}),&mut workspace,&execution,false).unwrap();
+        let id=ModelId::parse(created["model_id"].as_str().unwrap()).unwrap();
+        let revision=created["revision"].as_u64().unwrap();
+        let args=json!({"model_id":id.to_string(),"revision":revision});
+        let mut service=ValidationService::spawn(|mode,_|if mode==Mode::Model{Outcome::ModelValid}else{Outcome::SyntaxValid}).unwrap();
+        assert_eq!(grant.call("model_validate",&args,&mut workspace,&execution,false).unwrap()["status"],"unavailable");
+        assert!(grant.call_with_validation("model_validate",&json!({"model_id":private.to_string(),"revision":workspace.model(private).unwrap().summary.revision}),&mut workspace,&execution,false,Some(&mut service)).is_err());
+        assert!(grant.call_with_validation("model_validate",&json!({"model_id":id.to_string(),"revision":revision+1}),&mut workspace,&execution,false,Some(&mut service)).is_err());
+        assert!(grant.call_with_validation("model_validate",&args,&mut workspace,&execution,true,Some(&mut service)).is_err());
+        let reply=grant.call_with_validation("model_validate",&args,&mut workspace,&execution,false,Some(&mut service)).unwrap();
+        assert_eq!(reply["status"],"pending");
+        let deadline=Instant::now()+Duration::from_secs(2);
+        loop {
+            service.poll(&workspace,Instant::now());
+            let reply=grant.call_with_validation("model_validate",&args,&mut workspace,&execution,false,Some(&mut service)).unwrap();
+            if reply["status"]=="valid"{assert_eq!(reply["stage"],"model");assert_eq!(reply["cad_executed"],false);break;}
+            assert!(Instant::now()<deadline,"validation did not finish: {reply}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!workspace.model(id).unwrap().can_run());
+        assert_eq!(execution.model_runs(id).count(),0);
+        assert_eq!(workspace.active_model().summary.id,current);
+        workspace.update_model(id,revision,"changed",Origin::Assistant).unwrap();
+        assert!(grant.call_with_validation("model_validate",&args,&mut workspace,&execution,false,Some(&mut service)).is_err());
+    }
+
     #[test]
     fn run_observations_require_both_model_and_run_identity(){
         use crate::{execution::Reply,mcp::Token};

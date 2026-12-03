@@ -66,26 +66,39 @@ pub(crate) struct Peer {
     replies:Receiver<Vec<u8>>,
     workers:Vec<JoinHandle<()>>,
     failure:Latch,limits:Limits,
+    reader_stop:Arc<AtomicBool>,
     started:Instant,requests:usize,total_in:usize,
     reaped:bool,joined:bool,closed:bool,
 }
 impl Peer{
     #[cfg(test)]
     fn launch(command:Command,limits:Limits)->Result<Self,Failure>{
-        Self::launch_inner(command,limits,false)
+        Self::launch_inner(command,limits,false,false)
     }
 
     #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(any(target_os="linux",windows),feature="incoming-mcp")))]
-    pub(crate) fn launch_group(mut command:Command,limits:Limits)->Result<Self,Failure>{
+    pub(crate) fn launch_group(command:Command,limits:Limits)->Result<Self,Failure>{
+        Self::launch_group_inner(command,limits,false)
+    }
+
+    /// ACP streaming notifications may arrive in bursts. Preserve the same
+    /// queue and frame quotas, but apply bounded, cancellation-aware backpressure.
+    #[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
+    pub(crate) fn launch_streaming(command:Command,limits:Limits)->Result<Self,Failure>{
+        Self::launch_group_inner(command,limits,true)
+    }
+
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(any(target_os="linux",windows),feature="incoming-mcp")))]
+    fn launch_group_inner(mut command:Command,limits:Limits,streaming:bool)->Result<Self,Failure>{
         #[cfg(target_os="linux")]
         {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
-        Self::launch_inner(command,limits,true)
+        Self::launch_inner(command,limits,true,streaming)
     }
 
-    fn launch_inner(mut command:Command,limits:Limits,group:bool)->Result<Self,Failure>{
+    fn launch_inner(mut command:Command,limits:Limits,group:bool,streaming:bool)->Result<Self,Failure>{
         if QUARANTINED.load(Ordering::Acquire){return Err(Failure::Quarantined);}
         let started=Instant::now();
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -115,13 +128,20 @@ impl Peer{
             }
         });
         let r_latch=failure.clone();
+        let reader_stop=Arc::new(AtomicBool::new(false));
+        let stop=reader_stop.clone();
         let read=thread::spawn(move||{
             let mut decoder=Decoder::new(limits);
             let mut buf=[0u8;4096];
             loop{
+                if streaming&&stop.load(Ordering::Acquire){break;}
                 let result=match output.read(&mut buf){
                     Ok(0)=>{if let Err(reason)=decoder.eof(){latch(&r_latch,reason);}break;}
-                    Ok(n)=>decoder.feed(&buf[..n],|frame|frames.try_send(frame).map_err(|_|Failure::Queue)),
+                    Ok(n)=>decoder.feed(&buf[..n],|frame|{
+                        if streaming{
+                            enqueue_stream(&frames,frame,&r_latch,&stop,(Instant::now()+limits.call).min(started+limits.run))
+                        }else{frames.try_send(frame).map_err(|_|Failure::Queue)}
+                    }),
                     Err(e) if e.kind()==std::io::ErrorKind::Interrupted=>continue,
                     Err(_)=>Err(Failure::Read),
                 };
@@ -145,10 +165,10 @@ impl Peer{
             #[cfg(all(windows,feature="incoming-mcp"))]
             job,
             writer:Some(writer),replies,workers:vec![write,read,stderr],
-            failure,limits,started,requests:0,total_in:0,reaped:false,joined:false,closed:false})
+            failure,limits,reader_stop,started,requests:0,total_in:0,reaped:false,joined:false,closed:false})
     }
 
-    fn exchange(&mut self,request:&[u8])->Result<Vec<u8>,Failure>{
+    pub(crate) fn exchange(&mut self,request:&[u8])->Result<Vec<u8>,Failure>{
         if let Some(reason)=current(&self.failure){self.shutdown(true);return Err(reason);}
         if self.closed{return Err(Failure::Cleanup);}
         let result=self.exchange_inner(request);
@@ -213,7 +233,7 @@ impl Peer{
         }
     }
 
-    fn read_frame(&mut self,deadline:Instant)->Result<Vec<u8>,Failure>{
+    pub(crate) fn read_frame(&mut self,deadline:Instant)->Result<Vec<u8>,Failure>{
         if self.closed{return Err(Failure::Cleanup);}
         let reply=recv_until(&self.replies,&self.failure,deadline,Failure::ReadTimeout,Failure::Eof)?;
         if let Some(reason)=current(&self.failure){return Err(reason);}
@@ -237,6 +257,7 @@ impl Peer{
     fn shutdown(&mut self,force:bool){
         if self.closed{return;}
         self.closed=true;
+        if force{self.reader_stop.store(true,Ordering::Release);}
         self.writer.take(); // close input after the current write exits
         let now=Instant::now();
         let deadline=now+self.limits.cleanup;
@@ -305,6 +326,24 @@ impl Peer{
     }
 }
 impl Drop for Peer{fn drop(&mut self){self.shutdown(true);}}
+
+fn enqueue_stream(sender:&SyncSender<Vec<u8>>,mut frame:Vec<u8>,failure:&Latch,stop:&AtomicBool,deadline:Instant)->Result<(),Failure>{
+    loop{
+        // During forced shutdown, abandon the pending display frame so the
+        // reader can join even if the owner no longer drains the queue.
+        if stop.load(Ordering::Acquire){return Ok(());}
+        if let Some(reason)=current(failure){return Err(reason);}
+        if Instant::now()>=deadline{return Err(Failure::Queue);}
+        match sender.try_send(frame){
+            Ok(())=>return Ok(()),
+            Err(mpsc::TrySendError::Full(value))=>{
+                frame=value;
+                thread::sleep(Duration::from_millis(1));
+            }
+            Err(mpsc::TrySendError::Disconnected(_))=>return Err(Failure::Queue),
+        }
+    }
+}
 
 fn latch(value:&Latch,reason:Failure){
     let mut slot=value.lock().expect("prototype latch");
@@ -479,3 +518,28 @@ mod windows_tests{
 
 #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
 pub(crate) mod solidcraft_stage;
+
+#[cfg(test)]
+mod stream_queue_tests{
+    use super::*;
+    #[test]
+    fn bounded_stream_queue_drains_in_order_and_cancels(){
+        let (tx,rx)=mpsc::sync_channel(1);
+        let failure=Arc::new(Mutex::new(None));
+        let stop=Arc::new(AtomicBool::new(false));
+        tx.send(vec![1]).unwrap();
+        let worker=thread::spawn({
+            let failure=failure.clone();let stop=stop.clone();let tx=tx.clone();
+            move||enqueue_stream(&tx,vec![2],&failure,&stop,Instant::now()+Duration::from_secs(2))
+        });
+        assert_eq!(rx.recv().unwrap(),vec![1]);
+        assert_eq!(worker.join().unwrap(),Ok(()));
+        assert_eq!(rx.recv().unwrap(),vec![2]);
+        tx.send(vec![3]).unwrap();
+        assert_eq!(enqueue_stream(&tx,vec![4],&failure,&stop,Instant::now()+Duration::from_millis(10)),Err(Failure::Queue));
+        stop.store(true,Ordering::Release);
+        assert_eq!(enqueue_stream(&tx,vec![4],&failure,&stop,Instant::now()+Duration::from_secs(1)),Ok(()));
+        assert_eq!(rx.recv().unwrap(),vec![3]);
+        assert!(rx.try_recv().is_err());
+    }
+}

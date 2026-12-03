@@ -22,6 +22,8 @@ pub struct Incoming{
     offer_proposal:bool,
     proposal_mode:bool,
     assistant_grant:bool,
+    assistant_catalogue_seen:bool,
+    assistant_tool_used:bool,
     model_mode:bool,
     message:Option<String>,
 }
@@ -30,10 +32,18 @@ impl Incoming{
     pub fn status(&self)->Value{
         json!({"assistant":self.assistant.status(),"enabled":self.server.as_ref().is_some_and(Server::ready),"lifecycle":self.lifecycle(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
             "assistant_grant":self.assistant_grant,"model_mode":self.model_mode,
+            "assistant_tools":self.assistant_tools_state(),
             "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending(),
             "granted_binding":self.shared.map(|b|json!({"tab_id":b.tab_id,"revision":b.revision})),
             "activity_count":self.owner.activity().len(),
             "activity":self.owner.activity().iter().map(|a|json!({"sequence":a.sequence,"operation":a.operation,"outcome":a.outcome})).collect::<Vec<_>>()})
+    }
+
+    fn assistant_tools_state(&self)->&'static str{
+        if !self.assistant_grant{"off"}
+        else if self.assistant_tool_used{"used"}
+        else if self.assistant_catalogue_seen{"discovered"}
+        else{"unverified"}
     }
 
     fn lifecycle(&self)->&'static str{
@@ -50,7 +60,7 @@ impl Incoming{
     }
 
     /// Returns an approval ID only from a deliberate local pointer action.
-    pub fn show(&mut self,ctx:&egui::Context,workspace:&Workspace,blocked:bool,
+    pub fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,workspace:&Workspace,blocked:bool,
         controls:&mut Vec<Value>)->Option<u64>{
         self.reconcile(workspace,blocked);
         if let Some(review)=self.owner.proposal_review(workspace,blocked){
@@ -68,7 +78,8 @@ impl Incoming{
             return None;
         }
         let waiting=self.lifecycle()=="starting"||self.lifecycle()=="stopping";
-        self.assistant.show(ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting,self.model_mode);
+        let tools_state=self.assistant_tools_state();
+        self.assistant.show(root,ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting,self.model_mode,tools_state);
         #[cfg(any(target_os="linux",windows))]
         if let Some((launch,grant))=self.assistant.take_connect(){
             use assistant_chat::GrantChoice;
@@ -198,6 +209,8 @@ impl Incoming{
         self.offer_proposal=false;
         self.proposal_mode=false;
         self.assistant_grant=false;
+        self.assistant_catalogue_seen=false;
+        self.assistant_tool_used=false;
         self.model_mode=false;
     }
 
@@ -234,14 +247,19 @@ impl Incoming{
         }
         let result=self.server.as_mut().expect("server").poll();
         if result.is_err()||!self.server.as_ref().is_some_and(Server::running){
+            #[cfg(any(target_os="linux",windows))]
+            let launch=self.pending_launch.take();
+            let error=result.err().unwrap_or_else(||"MCP listener stopped; access revoked.".into());
             self.stop();
-            self.message=Some(result.err().unwrap_or_else(||"MCP listener stopped; access revoked.".into()));
+            #[cfg(any(target_os="linux",windows))]
+            if let Some(launch)=launch{self.assistant.start_connect(launch,Err(error.clone()));}
+            self.message=Some(error);
             return;
         }
         #[cfg(any(target_os="linux",windows))]
         if self.server.as_ref().is_some_and(Server::ready){
             if let Some(launch)=self.pending_launch.take(){
-                let grant=self.server.as_ref().and_then(Server::assistant_grant);
+                let grant=self.server.as_ref().and_then(|server|server.assistant_grant(self.model_mode));
                 if let Some(grant)=grant{
                     self.assistant_grant=true;
                     self.assistant.start_connect(launch,Ok(Some(grant)));
@@ -250,15 +268,21 @@ impl Incoming{
         }
     }
 
-    pub fn poll(&mut self,workspace:&mut Workspace,execution:&Execution,blocked:bool,mut read:impl FnMut(&Workspace,Command,Value)->Result<Value,String>){
+    pub fn poll(&mut self,workspace:&mut Workspace,execution:&Execution,blocked:bool,mut validation:Option<&mut forge_cad_remote::validation::ValidationService>,mut read:impl FnMut(&Workspace,Command,Value)->Result<Value,String>){
         self.reconcile(workspace,blocked);
         if !self.server.as_ref().is_some_and(Server::ready){return;}
         let current=SourceContext::from_workspace(workspace,blocked);
         for _ in 0..8{
-            let polled=if self.model_mode{self.owner.poll_models(workspace,execution,blocked)}
+            let polled=if self.model_mode{self.owner.poll_models_with_validation(workspace,execution,blocked,validation.as_deref_mut())}
                 else if self.proposal_mode{self.owner.poll_with_proposals(current,|c,v|read(workspace,c,v))}
                 else{self.owner.poll(current.binding(),|c,v|read(workspace,c,v))};
             if !polled{break;}
+            if self.assistant_grant{
+                if let Some(row)=self.owner.activity().back().filter(|row|row.outcome=="Completed on owner"){
+                    if row.operation=="tools/list"{self.assistant_catalogue_seen=true;}
+                    else{self.assistant_tool_used=true;}
+                }
+            }
         }
         self.reconcile(workspace,blocked);
         if self.owner.proposal_pending(){self.open=true;}
