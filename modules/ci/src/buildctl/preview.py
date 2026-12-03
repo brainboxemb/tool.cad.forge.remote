@@ -37,6 +37,9 @@ def package(root: Path, binary: Path, config: dict) -> dict:
     shutil.copy2(binary, output / binary.name)
     shutil.copy2(root / "docs/preview/README.md", output / "README.md")
     shutil.copy2(root / "CHANGELOG.md", output / "CHANGELOG.md")
+    for notice in ("LICENSE", "NOTICE.md"):
+        shutil.copy2(root / notice, output / notice)
+    shutil.copytree(root / "LICENSES", output / "LICENSES")
     for manual in ("user_manual.md", "developer_manual.md"):
         shutil.copy2(root / "docs" / manual, output / manual)
     examples = output / "examples"

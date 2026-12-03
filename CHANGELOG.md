@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Declare the MIT project license and retain upstream source notices in future portable packages (#80).
 - Optional Assistant setup preview with local ACP adapter discovery (no agent launch or chat yet) (#76).
 - Optional MCP Agent window with exact source grant identity and bounded local owner activity (#68).
 - Named top-level Python region checkboxes with source-visible persistent disable state, exact reversible restoration and undo/redo (#55).
