@@ -1,6 +1,6 @@
 //! Bounded transport-to-owner bridge for reads and optional source proposals. No network or GUI access.
 use crate::{commands::Command, mcp_server::{ReadAccess, SourceBinding},
-    mcp_proposal::{ProposalOwner, ProposalGrant, SourceContext, Review, MAX_PROPOSAL_JSON},workspace::Workspace};
+    mcp_proposal::{ProposalOwner, ProposalGrant, SourceContext, Review, MAX_PROPOSAL_JSON},workspace::Workspace,execution::Execution,forge_model::ModelId,model_access::{ModelGrant,MAX_MODEL_JSON,NAMES}};
 use serde_json::{Value,json};
 use std::{collections::VecDeque, marker::PhantomData, rc::Rc, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}, mpsc::{self, Receiver, SyncSender, TrySendError, TryRecvError}}, time::{Duration, Instant}};
 
@@ -25,7 +25,7 @@ fn operation(kind:&Kind)->&'static str{
         Kind::Call(name,_)=>match name.as_str(){
             "app_info"=>"app_info","editor_tabs"=>"editor_tabs","editor_read"=>"editor_read",
             "connection_status"=>"connection_status",PROPOSE=>"editor_propose",
-            _=>"unknown tool",
+            name=>NAMES.into_iter().find(|known|*known==name).unwrap_or("unknown tool"),
         },
     }
 }
@@ -98,6 +98,7 @@ enum Kind { Catalogue, Call(String, Value) }
 pub struct ReadClient {
     generation: u64,
     proposals:bool,
+    models:bool,
     state: Arc<State>,
     sender: SyncSender<Request>,
 }
@@ -154,7 +155,8 @@ impl ReadClient {
 
     pub fn call(&self, name: &str, arguments: Value, timeout: Duration) -> Result<PendingRead, BridgeError> {
         if name==PROPOSE && !self.proposals {return Err(BridgeError::Rejected);}
-        let limit=if name==PROPOSE {MAX_PROPOSAL_JSON} else {MAX_ARGUMENT_BYTES};
+        if NAMES.contains(&name)&&!self.models{return Err(BridgeError::Rejected);}
+        let limit=if name==PROPOSE {MAX_PROPOSAL_JSON} else if self.models&&NAMES.contains(&name){MAX_MODEL_JSON}else{MAX_ARGUMENT_BYTES};
         if name.len() > MAX_TOOL_BYTES || arguments.to_string().len() > limit {
             return Err(BridgeError::Invalid);
         }
@@ -184,6 +186,7 @@ pub struct ReadOwner {
     access: ReadAccess,
     proposals:ProposalOwner,
     proposal_grant:Option<ProposalGrant>,
+    model_grant:Option<ModelGrant>,
     activity:VecDeque<Activity>,
     sequence:u64,
     _owner: PhantomData<Rc<()>>,
@@ -193,7 +196,7 @@ impl Default for ReadOwner {
     fn default() -> Self {
         let (sender, receiver) = mpsc::sync_channel(CAPACITY);
         Self { state:Arc::new(State::default()), sender, receiver,
-            access:ReadAccess::default(), proposals:ProposalOwner::default(),proposal_grant:None,activity:VecDeque::with_capacity(ACTIVITY_CAPACITY),sequence:0,_owner:PhantomData }
+            access:ReadAccess::default(), proposals:ProposalOwner::default(),proposal_grant:None,model_grant:None,activity:VecDeque::with_capacity(ACTIVITY_CAPACITY),sequence:0,_owner:PhantomData }
     }
 }
 
@@ -203,7 +206,7 @@ impl ReadOwner {
         self.disable()?;
         self.access.enable(source).map_err(|_| BridgeError::Closed)?;
         let generation=self.state.enable()?;
-        Ok(ReadClient {generation,proposals:false,state:self.state.clone(),sender:self.sender.clone()})
+        Ok(ReadClient {generation,proposals:false,models:false,state:self.state.clone(),sender:self.sender.clone()})
     }
 
     /// Local UI explicitly grants one proposal alongside access to the exact source.
@@ -213,6 +216,14 @@ impl ReadOwner {
             Ok(grant)=>{self.proposal_grant=Some(grant);client.proposals=true;Ok(client)}
             Err(_)=>{let _=self.disable();Err(BridgeError::Rejected)}
         }
+    }
+
+    /// Separate explicit session grant, independent of the active editor after Connect.
+    pub fn enable_models(&mut self,current:ModelId)->Result<ReadClient,BridgeError>{
+        let mut client=self.enable(None)?;
+        self.model_grant=Some(ModelGrant::new(current));
+        client.models=true;
+        Ok(client)
     }
 
     pub fn enabled(&self)->bool{
@@ -225,6 +236,8 @@ impl ReadOwner {
     pub fn clear_activity(&mut self){self.activity.clear();}
 
     pub fn catalogue(&self) -> ReadResult {
+        if !self.enabled(){return Err(BridgeError::Disabled);}
+        if let Some(grant)=&self.model_grant{return Ok(grant.catalogue());}
         let mut catalogue=self.access.catalogue().map_err(|_|BridgeError::Disabled)?;
         if self.proposal_grant.is_some(){
             catalogue["tools"].as_array_mut().ok_or(BridgeError::Rejected)?.push(proposal_tool());
@@ -267,6 +280,7 @@ impl ReadOwner {
     pub fn disable(&mut self) -> Result<(), BridgeError> {
         self.proposals.revoke();
         self.proposal_grant=None;
+        self.model_grant=None;
         let revoked=self.state.revoke();
         self.access.disable().map_err(|_| BridgeError::Closed)?;
         self.reject_queued(BridgeError::Disabled);
@@ -276,6 +290,7 @@ impl ReadOwner {
     pub fn close(&mut self) {
         self.proposals.revoke();
         self.proposal_grant=None;
+        self.model_grant=None;
         self.state.close();
         let _ = self.access.disable();
         self.reject_queued(BridgeError::Closed);
@@ -285,14 +300,36 @@ impl ReadOwner {
     /// on the owner thread, with the actual current active source binding.
     pub fn poll(&mut self, active: SourceBinding,
                 invoke: impl FnMut(Command, Value) -> Result<Value, String>) -> bool {
-        if self.proposal_grant.is_some(){let _=self.disable();return false;}
+        if self.proposal_grant.is_some()||self.model_grant.is_some(){let _=self.disable();return false;}
         self.poll_inner(active,None,invoke)
     }
 
     pub fn poll_with_proposals(&mut self,current:SourceContext,
                 invoke:impl FnMut(Command,Value)->Result<Value,String>)->bool{
+        if self.model_grant.is_some(){let _=self.disable();return false;}
         if !self.reconcile_proposals(current){return false;}
         self.poll_inner(current.binding(),Some(current),invoke)
+    }
+
+    /// Nonblocking owner dispatch. Mutations may have committed if delivery fails;
+    /// creation request IDs and revision checks allow explicit reconciliation.
+    pub fn poll_models(&mut self,workspace:&mut Workspace,execution:&Execution,blocked:bool)->bool{
+        if self.model_grant.is_none(){return false;}
+        let request=match self.receiver.try_recv(){Ok(r)=>r,Err(_)=>return false};
+        let result=(||{
+            if request.cancelled.load(Ordering::Acquire){return Err(BridgeError::Cancelled);}
+            if Instant::now()>=request.deadline{return Err(BridgeError::Expired);}
+            self.state.check(request.generation)?;
+            match &request.kind{
+                Kind::Catalogue=>self.catalogue(),
+                Kind::Call(name,args)=>self.model_grant.as_mut().ok_or(BridgeError::Disabled)?
+                    .call(name,args,workspace,execution,blocked).map_err(|_|BridgeError::Rejected),
+            }
+        })();
+        let state=outcome(&result);
+        let sent=request.reply.try_send(result).is_ok();
+        self.record_activity(operation(&request.kind),if sent{state}else{"Reply receiver closed; verify model state"});
+        true
     }
 
     fn poll_inner(&mut self,active:SourceBinding,current:Option<SourceContext>,
@@ -375,6 +412,27 @@ mod tests {
     use serde_json::json;
     const WAIT: Duration = Duration::from_secs(2);
     fn binding() -> SourceBinding { SourceBinding {tab_id:1,revision:0} }
+
+    #[test]
+    fn model_grant_is_separate_and_revocation_rejects_queued_mutation(){
+        let mut workspace=Workspace::default();
+        let execution=Execution::default();
+        let mut owner=ReadOwner::default();
+        let legacy=owner.enable(None).unwrap();
+        assert!(matches!(legacy.call("model_list",json!({}),WAIT),Err(BridgeError::Rejected)));
+        let client=owner.enable_models(workspace.active_model().summary.id).unwrap();
+        assert_eq!(owner.catalogue().unwrap()["tools"].as_array().unwrap().len(),7);
+        let pending=client.call("model_create",json!({"name":"Created","source":"Box(1,2,3)","request_id":"request-1"}),WAIT).unwrap();
+        owner.poll_models(&mut workspace,&execution,false);
+        let created=pending.wait().unwrap();
+        assert_eq!(created["name"],"Created");
+        let pending=client.call("model_update",json!({"model_id":created["model_id"],"revision":created["revision"],"source":"stale queued"}),WAIT).unwrap();
+        owner.disable().unwrap();
+        assert_eq!(pending.wait(),Err(BridgeError::Disabled));
+        assert_eq!(workspace.model(ModelId::parse(created["model_id"].as_str().unwrap()).unwrap()).unwrap().source,"Box(1,2,3)");
+        let _new=owner.enable_models(workspace.active_model().summary.id).unwrap();
+        assert!(matches!(client.call("model_list",json!({}),WAIT),Err(BridgeError::Disabled)));
+    }
 
     #[test]
     fn activity_bounded_and_never_contains_untrusted_strings(){

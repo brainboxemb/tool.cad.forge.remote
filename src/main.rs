@@ -195,7 +195,7 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
-                let work = self.execution.begin_build(self.document.source())?;
+                let (_run_id,work) = self.execution.begin_model_run(&self.document.active_model())?;
                 self.output = "Running…".into();
                 self.trace.clear(); self.trace_rows=Default::default();
                 self.clear_parameters();
@@ -398,9 +398,10 @@ impl Editor {
     #[cfg(feature="incoming-mcp")]
     fn poll_incoming(&mut self,ctx:&egui::Context){
         let blocked=!self.enabled(Command::SetSource);
-        let document=&self.document;
+        let before=self.document.revision();
         let execution=&self.execution;
-        self.incoming.poll(document,blocked,|command,_|Self::read_command(document,execution,command));
+        self.incoming.poll(&mut self.document,execution,blocked,|document,command,_|Self::read_command(document,execution,command));
+        if self.document.revision()!=before{self.clear_parameters();self.source_selection=None;}
         if self.incoming.proposal_mode()||self.incoming.lifecycle_busy(){ctx.request_repaint_after(std::time::Duration::from_millis(250));}
     }
 

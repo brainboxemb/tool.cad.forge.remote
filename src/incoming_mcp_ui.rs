@@ -2,7 +2,7 @@
 use crate::incoming_mcp::Server;
 use eframe::egui;
 use forge_cad_remote::{commands::Command,mcp_bridge::ReadOwner,mcp_server::SourceBinding,
-    mcp_proposal::{SourceContext,Review},workspace::Workspace};
+    mcp_proposal::{SourceContext,Review},workspace::Workspace,execution::Execution};
 use serde_json::{Value,json};
 
 mod assistant_setup;
@@ -22,13 +22,14 @@ pub struct Incoming{
     offer_proposal:bool,
     proposal_mode:bool,
     assistant_grant:bool,
+    model_mode:bool,
     message:Option<String>,
 }
 
 impl Incoming{
     pub fn status(&self)->Value{
         json!({"assistant":self.assistant.status(),"enabled":self.server.as_ref().is_some_and(Server::ready),"lifecycle":self.lifecycle(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
-            "assistant_grant":self.assistant_grant,
+            "assistant_grant":self.assistant_grant,"model_mode":self.model_mode,
             "proposal_mode":self.proposal_mode,"proposal_pending":self.owner.proposal_pending(),
             "granted_binding":self.shared.map(|b|json!({"tab_id":b.tab_id,"revision":b.revision})),
             "activity_count":self.owner.activity().len(),
@@ -67,13 +68,16 @@ impl Incoming{
             return None;
         }
         let waiting=self.lifecycle()=="starting"||self.lifecycle()=="stopping";
-        self.assistant.show(ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting);
+        self.assistant.show(ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting,self.model_mode);
         #[cfg(any(target_os="linux",windows))]
-        if let Some((launch,share))=self.assistant.take_connect(){
-            if !share{self.assistant.start_connect(launch,Ok(None));}
+        if let Some((launch,grant))=self.assistant.take_connect(){
+            use assistant_chat::GrantChoice;
+            if grant==GrantChoice::None{self.assistant.start_connect(launch,Ok(None));}
             else if self.server.is_some(){self.assistant.start_connect(launch,Err("MCP lifecycle already active".into()));}
+            else if grant==GrantChoice::Models&&blocked{self.assistant.start_connect(launch,Err("Finish the current editor operation before granting model authoring".into()));}
             else{
-                self.share_source=true;self.offer_proposal=false;
+                self.model_mode=grant==GrantChoice::Models;
+                self.share_source=grant==GrantChoice::ReadCurrent;self.offer_proposal=false;
                 self.start(ctx,workspace,blocked);
                 if self.server.is_some(){self.pending_launch=Some(launch);}
                 else{self.assistant.start_connect(launch,Err("Could not establish session MCP grant".into()));}
@@ -92,8 +96,8 @@ impl Incoming{
             if let Some(server)=self.server.as_ref().filter(|s|s.ready()){
                 ui.strong("Enabled");
                 ui.monospace(server.url());
-                if self.assistant_grant{ui.label("Session-owned read-only grant; disconnect or edit source to revoke.");}
-                ui.label(if self.proposal_mode{"One source proposal; local review required"}
+                if self.assistant_grant{ui.label(if self.model_mode{"Session-owned model grant; disconnect to revoke."}else{"Session-owned read-only grant; disconnect or edit source to revoke."});}
+                ui.label(if self.model_mode{"Model authoring only; no execution"}else if self.proposal_mode{"One source proposal; local review required"}
                     else if self.shared.is_some(){"Sharing the exact active source revision"}else{"Metadata only"});
                 if let Some(binding)=self.shared{
                     ui.monospace(format!("Tab {} · revision {}",binding.tab_id,binding.revision));
@@ -194,6 +198,7 @@ impl Incoming{
         self.offer_proposal=false;
         self.proposal_mode=false;
         self.assistant_grant=false;
+        self.model_mode=false;
     }
 
     pub fn close_requested(&mut self){
@@ -245,13 +250,14 @@ impl Incoming{
         }
     }
 
-    pub fn poll(&mut self,workspace:&Workspace,blocked:bool,mut read:impl FnMut(Command,Value)->Result<Value,String>){
+    pub fn poll(&mut self,workspace:&mut Workspace,execution:&Execution,blocked:bool,mut read:impl FnMut(&Workspace,Command,Value)->Result<Value,String>){
         self.reconcile(workspace,blocked);
         if !self.server.as_ref().is_some_and(Server::ready){return;}
         let current=SourceContext::from_workspace(workspace,blocked);
         for _ in 0..8{
-            let polled=if self.proposal_mode{self.owner.poll_with_proposals(current,&mut read)}
-                else{self.owner.poll(current.binding(),&mut read)};
+            let polled=if self.model_mode{self.owner.poll_models(workspace,execution,blocked)}
+                else if self.proposal_mode{self.owner.poll_with_proposals(current,|c,v|read(workspace,c,v))}
+                else{self.owner.poll(current.binding(),|c,v|read(workspace,c,v))};
             if !polled{break;}
         }
         self.reconcile(workspace,blocked);
@@ -265,7 +271,7 @@ impl Incoming{
         let binding=self.share_source.then(||SourceBinding::from_workspace(workspace));
         let proposal=self.share_source && self.offer_proposal;
         let result=(||{
-            let client=if proposal{self.owner.enable_proposals(SourceContext::from_workspace(workspace,blocked))}
+            let client=if self.model_mode{self.owner.enable_models(workspace.active_model().summary.id)}else if proposal{self.owner.enable_proposals(SourceContext::from_workspace(workspace,blocked))}
                 else{self.owner.enable(binding)}.map_err(|_|"Could not grant MCP access")?;
             let catalogue=self.owner.catalogue().map_err(|_|"Could not prepare MCP catalogue")?;
             Server::start(client,catalogue,ctx.clone())

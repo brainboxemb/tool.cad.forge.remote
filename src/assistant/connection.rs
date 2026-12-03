@@ -17,6 +17,7 @@ const MAX_TURNS:usize=8;
 pub struct Launch {
     pub executable:PathBuf,
     pub arguments:Vec<String>,
+    /// Empty selects the existing application executable directory; an override is explicit.
     pub directory:PathBuf,
 }
 pub enum Command {
@@ -52,9 +53,9 @@ pub struct Connection {
 impl Connection {
     pub fn start(launch:Launch)->Result<Self,String>{Self::start_with_grant(launch,None)}
     pub fn start_with_grant(launch:Launch,grant:Option<McpGrant>)->Result<Self,String>{
-        if !executable_supported(&launch.executable)||!launch.executable.is_absolute()||!launch.directory.is_absolute()||launch.arguments.len()>64
+        if !executable_supported(&launch.executable)||!launch.executable.is_absolute()||(!launch.directory.as_os_str().is_empty()&&!launch.directory.is_absolute())||launch.arguments.len()>64
             ||launch.arguments.iter().any(|a|a.len()>4096||a.chars().any(char::is_control)){
-            return Err("Select an absolute executable and working directory.".into());
+            return Err("Select an absolute executable and, if specified, an absolute working directory.".into());
         }
         let (commands,rx)=mpsc::sync_channel(4);
         let stop=Arc::new(AtomicBool::new(false));
@@ -133,12 +134,26 @@ fn sync(state:&mut Snapshot,session:&Session){
     state.attachments=session.attachments().to_vec();
     if let Some(last)=state.turns.last_mut(){last.events=session.events().to_vec();}
 }
-fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
-    shared:&Mutex<Arc<Snapshot>>,state:&mut Snapshot)->Result<(),String>{
-    let cwd=launch.directory.canonicalize().map_err(|_|"Working directory is unavailable")?;
+fn working_directory(override_path:&std::path::Path)->Result<PathBuf,String>{
+    // ACP requires a real cwd even when the user has no filesystem project.
+    // Never create a directory, use the shell's inherited cwd, or fall back to home.
+    let directory=if override_path.as_os_str().is_empty(){
+        let executable=std::env::current_exe().map_err(|_|"Application directory unavailable")?;
+        executable.parent().ok_or("Application directory unavailable")?.to_owned()
+    }else{
+        if !override_path.is_absolute(){return Err("Working directory must be absolute".into());}
+        override_path.to_owned()
+    };
+    let cwd=directory.canonicalize().map_err(|_|"Working directory is unavailable")?;
     #[cfg(windows)]
     let cwd=ordinary_drive_path(cwd)?;
     if !cwd.is_dir(){return Err("Working directory is not a directory".into());}
+    Ok(cwd)
+}
+
+fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
+    shared:&Mutex<Arc<Snapshot>>,state:&mut Snapshot)->Result<(),String>{
+    let cwd=working_directory(&launch.directory)?;
     let cwd_text=cwd.to_str().ok_or("Working directory is not UTF-8")?;
     if stop.load(Ordering::Acquire){return Ok(());}
     let mut command=crate::process::quiet_command(&launch.executable);
@@ -299,5 +314,23 @@ mod windows_tests{
             assert!(subc_jobobject::wait_for_process_exit(pids[name].as_u64().unwrap() as u32,Duration::from_secs(5)));
         }
         println!("Windows ACP chat verified: actual subprocess, model choice, two turns, stream, cancel and cleanup");
+    }
+}
+
+#[cfg(test)]
+mod directory_tests{
+    use super::*;
+    #[test]
+    fn cwd_default_is_existing_application_directory_and_override_is_explicit(){
+        let exe=std::env::current_exe().unwrap();
+        let default=working_directory(std::path::Path::new("")).unwrap();
+        assert_eq!(default.canonicalize().unwrap(),exe.parent().unwrap().canonicalize().unwrap());
+        let tmp=tempfile::tempdir().unwrap();
+        let explicit=working_directory(tmp.path()).unwrap();
+        assert_eq!(explicit.canonicalize().unwrap(),tmp.path().canonicalize().unwrap());
+        let missing=tmp.path().join("not-created");
+        assert!(working_directory(&missing).is_err());
+        assert!(!missing.exists());
+        assert!(working_directory(std::path::Path::new("relative")).is_err());
     }
 }

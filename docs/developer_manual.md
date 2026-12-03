@@ -233,3 +233,7 @@ Discovery keeps local executable paths for local profile prefill only. Control s
 ## Assistant file references (#95)
 
 Explicit owner-selected local paths only. Bounded session draft, removable before send; attachment-only messages supported. Paths encoded as JSON data in ACP text, not file contents, grants or shell syntax. No file read/import; no cross-session retention. UI picker and endpoint content adapters are separate.
+
+### ForgeScript model domain (#119)
+
+Workspace is the sole source owner. Model IDs and document-local revisions, not active view or native document IDs, identify ForgeScript source. Execution keeps bounded source-run history keyed by model/revision; CAD Work/Reply remains the existing asynchronous path. Model MCP access is separately granted at Connect: the then-current model and session-created models only, with revision-aware updates. The model grant is independent of later GUI selection. Do not treat it as execution authority or a filesystem sandbox. Model tools: model_list/create/read/update and run_list/read/parameters; no raw engine calls. run_parameters returns a bounded immutable projection of the verified native publication table, not a live active-document read. A creation request_id is unique within the grant; replay retrieves its result, never creates a duplicate. Run history is memory-only (32 entries), output bounded, no geometry inspection in this slice. Native run/inspection authorization still needs separate qualification.

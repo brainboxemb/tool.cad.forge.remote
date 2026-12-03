@@ -225,13 +225,14 @@ def main():
         assert not copilot.with_suffix(".launched").exists()
         assert fake.name not in json.dumps(status()["assistant"])
         case("assistant-picker-profile-no-launch")
-        # Actual local clicks only: explicit working directory, then Connect.
+        # Actual local clicks only: default application directory, then explicit override.
         def type_control(name,text):
             click(name)
             subprocess.run(["xdotool","key","ctrl+a"],check=True)
             subprocess.run(["xdotool","type","--",text],check=True)
         click("ui.assistant_agent.codex")
-        type_control("ui.assistant_directory",fake.name)
+        expected_cwd=adapter.with_suffix(".expected_cwd")
+        expected_cwd.write_text(str(Path(sys.argv[1]).resolve().parent),encoding="utf-8")
         wait(status,lambda v:v["assistant"]["connect_available"])
         assert not adapter.with_suffix(".launched").exists()
         click("ui.assistant_connect")
@@ -273,6 +274,9 @@ def main():
         wait(lambda:all(not_live(pid) for pid in pids.values()),bool)
         assert not Path(f"/proc/{pids['pid']}").exists()
         case("assistant-connect-two-turns-stream-config-cancel-cleanup")
+        case("assistant-connect-without-working-directory")
+        expected_cwd.unlink()
+        type_control("ui.assistant_directory",fake.name)
         click("ui.assistant_close")
         wait(status,lambda v:not v["assistant"]["open"])
         case("assistant-local-discovery-no-grant")
@@ -485,6 +489,50 @@ def main():
         assert not status()["proposal_pending"]
         assert rpc("editor.get_source")["source"]==original["source"]+"# local edit"
         case("proposal-stale-revocation")
+        # A separate, explicit model grant uses the same server and the actual ACP process.
+        wait(status,lambda v:v["lifecycle"]=="off")
+        if status()["dialog_open"]:
+            click("ui.mcp_close")
+            wait(status,lambda v:not v["dialog_open"])
+        before_models=rpc("editor.tabs")
+        before_source=rpc("editor.get_source")["source"]
+        for suffix in (".models",".models_done"):
+            adapter.with_suffix(suffix).unlink(missing_ok=True)
+        click("ui.tools_menu")
+        click("ui.assistant_dialog")
+        wait(status,lambda v:v["assistant"]["open"])
+        click("ui.assistant_share_models")
+        click("ui.assistant_connect")
+        ready=wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready",30)
+        assert ready["enabled"] and ready["assistant_grant"] and ready["model_mode"]
+        assert not ready["sharing_source"] and not ready["proposal_mode"]
+        proof=json.loads(adapter.with_suffix(".models").read_text(encoding="utf-8"))
+        after_models=rpc("editor.tabs")
+        assert after_models["active"]==before_models["active"]
+        assert rpc("editor.get_source")["source"]==before_source
+        new_tabs=[t for t in after_models["tabs"] if t["id"] not in {m["id"] for m in before_models["tabs"]}]
+        assert len(new_tabs)==1 and new_tabs[0]["name"]=="Agent fixture"
+        rpc("editor.select_tab",{"id":private})
+        assert status()["enabled"] and status()["model_mode"]
+        unrelated=rpc("editor.get_source")["source"]
+        type_control("ui.assistant_prompt","update fixture")
+        click("ui.assistant_send")
+        wait(status,lambda v:v["assistant"]["chat"]["phase"]=="Ready" and v["assistant"]["chat"]["turn_count"]==1,30)
+        assert adapter.with_suffix(".models_done").is_file()
+        assert rpc("editor.get_source")["source"]==unrelated
+        assert status()["enabled"] and status()["model_mode"]
+        rpc("editor.select_tab",{"id":new_tabs[0]["id"]})
+        assert rpc("editor.get_source")["source"].startswith("# agent-updated fixture")
+        assert rpc("ui.state")["ai_origin"]
+        assert not {c["id"]:c for c in rpc("app.commands")}["build.start"]["enabled"]
+        assert any(a["operation"]=="model_update" and a["outcome"]=="Completed on owner" for a in status()["activity"])
+        assert any(a["operation"]=="model_update" and a["outcome"]=="Rejected" for a in status()["activity"])
+        click("ui.assistant_disconnect")
+        wait(status,lambda v:not v["enabled"] and not v["model_mode"] and not v["assistant"]["chat"]["active"])
+        wait(lambda:closed((proof["port"],None)),bool)
+        click("ui.assistant_close")
+        wait(status,lambda v:not v["assistant"]["open"])
+        case("assistant-model-authoring-without-view-coupling")
         fifth=enable()
         request_close(focus())
         wait(lambda:rpc("ui.state"),lambda v:v["close_prompt"] and not v["incoming_mcp"]["dialog_open"])
