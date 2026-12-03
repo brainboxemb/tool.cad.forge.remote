@@ -1,0 +1,24 @@
+# Atomic Step0077 runtime and API consumer update (#134)
+
+Depends on #133 (combined docking/API discovery). Runtime #56 merged as
+3a63dfaa8a54862d0037026d8d95ea4b1d8dd5f0 after native Linux/Windows
+qualification 47193913036 and combined Wasmtime qualification 47196656664.
+Use this immutable runtime revision (not the unmerged syntax-only branch).
+The accepted Forge source is b54cb6c0c267fe2c4a6695e985156bc78d1f9f34.
+Upstream build evidence 0e6dbaaf12150706650bcea272887331b4a07611,
+manifest Git blob 5348adf1c0afd5e4f942aaf83483a739952503c3,
+modeling.json Git blob cadb7af4ec767ed6ed5ebcdc6ed7032199ac3654.
+Transfer unchanged bytes; destination Git blob must equal upstream.
+All 96 existing operation IDs remain and nine are added (105 total,
+11 categories, eight geometry types). No lockfile or SolidCraft target
+change. The runtime pin and provenance/modeling artifact change atomically.
+
+Retain previous native consumer cases and ACP assertions; exercise every
+public operation ID/category/geometry lookup within existing output bounds
+and verify representative new Tube, Contour2D.copy and Shape.shell operations.
+Retain mismatch denial for actual previous S63 source identity.
+Run combined Linux and Windows Assistant preview, preserving native CAD,
+MCP and docking gates. Candidate only until #133 is accepted and this
+branch reconciled on dev. No new execution grant, no syntax integration,
+no claim of manual Windows acceptance. Forge-owned skills and diagnostics
+remain separate work within #134.

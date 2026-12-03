@@ -106,13 +106,40 @@ fn matches_name(op:&Value,query:&str)->bool{
 mod tests{
     use super::*;
     #[test]
+    fn complete_step0077_contract_is_discoverable_within_response_limit(){
+        let d:Value=serde_json::from_str(MODELING).unwrap();
+        let p:Value=serde_json::from_str(PROVENANCE).unwrap();
+        let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
+        let index=get(true,"index");
+        for category in index["categories"].as_array().unwrap(){
+            let id=category["id"].as_str().unwrap();
+            let rows=get(true,id);
+            assert_eq!(rows["operations"].as_array().unwrap().len(),category["count"].as_u64().unwrap() as usize);
+        }
+        for op in d["operations"].as_array().unwrap(){
+            let id=op["id"].as_str().unwrap();
+            let found=get(false,id);
+            assert_eq!(found["status"],"matched","{id}");
+            assert_eq!(found["operation"]["id"],id);
+        }
+        for geometry in d["geometry_types"].as_array().unwrap(){
+            let name=geometry["name"].as_str().unwrap();
+            assert_eq!(get(false,name)["geometry_type"]["name"],name);
+        }
+        assert_eq!(get(false,"forge.Tube")["operation"]["id"],"primitives3d.tube");
+        assert_eq!(get(false,"Contour2D.copy")["operation"]["id"],"shape2d.copy");
+        assert_eq!(get(false,"Shape.shell")["operation"]["id"],"features.shell");
+    }
+
+    #[test]
     fn exact_contract_lookup_and_identity(){
         let d:Value=serde_json::from_str(MODELING).unwrap();
         let p:Value=serde_json::from_str(PROVENANCE).unwrap();
         let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
         let i=get(true,"index");
         assert_eq!(i["status"],"matched");
-        assert_eq!(i["operation_count"],96);
+        assert_eq!(i["operation_count"],105);
+        assert_eq!(i["forge"]["step"],"step0077");
         assert_eq!(i["categories"].as_array().unwrap().len(),11);
         assert!(get(true,"primitives3d")["operations"].as_array().unwrap().iter().any(|o|o["id"]=="primitives3d.box"));
         assert_eq!(get(false,"forge.Box")["operation"]["syntax"],"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)");
@@ -125,7 +152,10 @@ mod tests{
         for bad in ["forge.box","Shape.cut","../private"]{
             assert!(respond(&d,&p,Some(&p["forge"]),false,bad).is_err());
         }
-        let mismatch=respond(&d,&p,Some(&json!({"step":"other"})),false,"Box").unwrap();
+        let mut old_forge=p["forge"].clone();
+        old_forge["step"]=json!("step0063");
+        old_forge["revision"]=json!("cd047683336d2860706256b99c048f342fed2e74");
+        let mismatch=respond(&d,&p,Some(&old_forge),false,"Box").unwrap();
         assert_eq!(mismatch["status"],"mismatch");
         assert!(mismatch.get("operation").is_none());
         assert_eq!(respond(&d,&p,None,false,"Box").unwrap()["status"],"snapshot_only");

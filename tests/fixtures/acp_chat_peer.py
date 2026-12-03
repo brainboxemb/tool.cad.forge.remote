@@ -70,8 +70,8 @@ def qualify_mcp(server,path):
     tools={t["name"] for t in call("tools/list")["tools"]}
     if tools=={"model_list","model_create","model_read","model_update","run_list","run_read","run_parameters","run_measure","api_index","api_lookup"}:
         index=tool("api_index",{"category":"index"})
-        assert index["status"]=="matched" and index["forge"]["step"]=="step0063"
-        assert index["operation_count"]==96 and len(index["categories"])==11
+        assert index["status"]=="matched" and index["forge"]["step"]=="step0077"
+        assert index["operation_count"]==105 and len(index["categories"])==11
         category=tool("api_index",{"category":"primitives3d"})
         assert any(row["id"]=="primitives3d.box" for row in category["operations"])
         box=tool("api_lookup",{"name":"forge.Box"})
@@ -83,6 +83,13 @@ def qualify_mcp(server,path):
         pattern=tool("api_lookup",{"name":"Shape.rectangular_pattern"})
         assert any("consumer_plate" in row["file"] and "rectangular_pattern" in row["code"] for row in pattern["operation"]["examples"])
         assert all("expected" not in row for row in pattern["operation"]["examples"])
+        tube=tool("api_lookup",{"name":"forge.Tube"})
+        assert tube["operation"]["id"]=="primitives3d.tube"
+        assert tube["operation"]["syntax"]=="Tube(*, d, wall, h, axis=Axis.Z, anchor=Anchor.CENTER)"
+        contour=tool("api_lookup",{"name":"Contour2D.copy"})
+        assert contour["operation"]["id"]=="shape2d.copy"
+        shell=tool("api_lookup",{"name":"Shape.shell"})
+        assert shell["operation"]["id"]=="features.shell"
         ambiguous=tool("api_lookup",{"name":"move"})
         assert ambiguous["status"]=="ambiguous" and len(ambiguous["candidates"])==4
         for invalid in ("forge.box","Shape.cut","../private"):

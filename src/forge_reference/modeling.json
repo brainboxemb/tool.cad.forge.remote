@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "step": "step0063",
+  "step": "step0077",
   "operations": [
     {
       "id": "primitives2d.arc-by",
@@ -3698,6 +3698,154 @@
       ]
     },
     {
+      "id": "primitives2d.text",
+      "name": "Text2D",
+      "form": "constructor",
+      "summary": "Create editable native text in an attached sketch.",
+      "description": "Use one text entity in an attached face sketch for finite engraving or raised text. Height is capital height in mm and move offsets the baseline. Preserves native counters. Standalone multi-body extrusion is deferred (#298).",
+      "usage": [
+        {
+          "description": "Raise text on a plate.",
+          "code": "from forge import Box, Faces, Sketch, Text2D\n\nplate = Box(60, 40, 10, name=\"Plate\")\nwith Sketch(\"Label\", plane=plate.face(Faces.TOP)) as sketch:\n    Text2D(\"IO\").move(x=-10, y=-3)\nmodel = plate + sketch.extrude(1)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "text",
+          "type": "str",
+          "description": "Nonblank printable ASCII single-line text."
+        },
+        {
+          "name": "height",
+          "type": "Scalar",
+          "kind": "keyword-only",
+          "default": 6,
+          "description": "Positive capital height in mm."
+        },
+        {
+          "name": "font",
+          "type": "str",
+          "kind": "keyword-only",
+          "default": "DejaVu Sans Bold",
+          "description": "Installed native font family."
+        }
+      ],
+      "returns": "Text2D",
+      "return_description": "The authored sketch entity.",
+      "examples": [
+        {
+          "name": "Raised editable text",
+          "file": "examples/text2d/model.py",
+          "expected_file": "examples/text2d/expected-ir.yml",
+          "code": "from forge import Box, Faces, Sketch, Text2D\n\nplate = Box(60, 40, 10, name=\"Plate\")\nwith Sketch(\"Label\", plane=plate.face(Faces.TOP)) as sketch:\n    Text2D(\"IO\").move(x=-10, y=-3)\nmodel = plate + sketch.extrude(1)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "boolean",
+                  "operation": "join",
+                  "left": {
+                    "geometry": {
+                      "type": "box",
+                      "length": 60,
+                      "width": 40,
+                      "height": 10
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Plate"
+                  },
+                  "right": {
+                    "geometry": {
+                      "type": "extrude",
+                      "source": {
+                        "type": "sketch",
+                        "name": "Label",
+                        "plane": {
+                          "type": "face",
+                          "owner": {
+                            "geometry": {
+                              "type": "box",
+                              "length": 60,
+                              "width": 40,
+                              "height": 10
+                            },
+                            "position": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "name": "Plate"
+                          },
+                          "selector": "top"
+                        },
+                        "entities": [
+                          {
+                            "type": "text2d",
+                            "text": "IO",
+                            "height": 6,
+                            "font": "DejaVu Sans Bold",
+                            "position": [
+                              -10,
+                              -3
+                            ]
+                          }
+                        ]
+                      },
+                      "distance": 1,
+                      "direction": null
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ]
+                  }
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Plate"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "primitives2d",
+          "title": "Primitives 2D",
+          "description": "Geometry authored in a sketch.",
+          "order": 5
+        }
+      ],
+      "syntax": "Text2D(text, *, height=6, font='DejaVu Sans Bold')",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/text2d/ir.json",
+        "execution_evidence": "../examples/text2d/execution.json",
+        "verification_evidence": "../examples/text2d/verification.json",
+        "example_1_ir": "../api-examples/primitives2d.text/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.Text2D.__init__",
+          "source": "src/forge/frontend/primitives2d/text.py",
+          "line": 13
+        }
+      ]
+    },
+    {
       "id": "primitives2d.up",
       "name": "Up",
       "form": "constructor",
@@ -3870,6 +4018,476 @@
       ]
     },
     {
+      "id": "shape2d.copy",
+      "name": "copy",
+      "form": "method",
+      "receiver": "contour",
+      "summary": "Create an independent Polygon2D or Path2D contour.",
+      "description": "Creates a new independent authored contour, preserving semantic names,\nexact arcs, corner radii and symbolic dimensions. Inside an active Sketch,\nthe result is registered as a distinct entity; later movement or reflection\nof either handle does not change the other. Outside a Sketch, returns a\nseparate planar value. A closed or foreign Sketch cannot be modified.\n",
+      "usage": [
+        {
+          "description": "Keep an independent contour.",
+          "code": "from forge import Polygon2D, Sketch\nwith Sketch() as sketch:\n    seed = Polygon2D([(10, 5), (22, 5), (10, 13)])\n    seed.copy().move(x=30)\nmodel = sketch\n"
+        }
+      ],
+      "parameters": [],
+      "returns": "Contour2D",
+      "return_description": "New independent Polygon2D or Path2D handle.",
+      "examples": [
+        {
+          "name": "Independent rounded contours",
+          "file": "examples/contour_copy_mirror/model.py",
+          "expected_file": "examples/contour_copy_mirror/expected-ir.yml",
+          "code": "from forge import Axis, Polygon2D, Sketch\n\nwith Sketch(\"Independent contours\") as sketch:\n    seed = Polygon2D(\n        [(\"a\", (10, 5, 2)), (\"b\", (22, 5)), (\"c\", (22, 13)), (\"d\", (10, 13))]\n    )\n    seed.copy().move(x=30)\n    seed.copy().mirror(Axis.Y)\n    seed.move(y=10)\n\nmodel = sketch\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "type": "sketch",
+                "name": "Independent contours",
+                "plane": "XY",
+                "entities": [
+                  {
+                    "type": "contour",
+                    "vertices": [
+                      {
+                        "point": [
+                          10,
+                          5
+                        ],
+                        "name": "a",
+                        "radius": 2
+                      },
+                      {
+                        "point": [
+                          22,
+                          5
+                        ],
+                        "name": "b"
+                      },
+                      {
+                        "point": [
+                          22,
+                          13
+                        ],
+                        "name": "c"
+                      },
+                      {
+                        "point": [
+                          10,
+                          13
+                        ],
+                        "name": "d"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "type": "line",
+                        "name": "a"
+                      },
+                      {
+                        "type": "line",
+                        "name": "b"
+                      },
+                      {
+                        "type": "line",
+                        "name": "c"
+                      },
+                      {
+                        "type": "line",
+                        "name": "d"
+                      }
+                    ],
+                    "position": [
+                      0,
+                      10
+                    ]
+                  },
+                  {
+                    "type": "contour",
+                    "vertices": [
+                      {
+                        "point": [
+                          10,
+                          5
+                        ],
+                        "name": "a",
+                        "radius": 2
+                      },
+                      {
+                        "point": [
+                          22,
+                          5
+                        ],
+                        "name": "b"
+                      },
+                      {
+                        "point": [
+                          22,
+                          13
+                        ],
+                        "name": "c"
+                      },
+                      {
+                        "point": [
+                          10,
+                          13
+                        ],
+                        "name": "d"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "type": "line",
+                        "name": "a"
+                      },
+                      {
+                        "type": "line",
+                        "name": "b"
+                      },
+                      {
+                        "type": "line",
+                        "name": "c"
+                      },
+                      {
+                        "type": "line",
+                        "name": "d"
+                      }
+                    ],
+                    "position": [
+                      30,
+                      0
+                    ]
+                  },
+                  {
+                    "type": "contour",
+                    "vertices": [
+                      {
+                        "point": [
+                          -10,
+                          5
+                        ],
+                        "name": "a",
+                        "radius": 2
+                      },
+                      {
+                        "point": [
+                          -22,
+                          5
+                        ],
+                        "name": "b"
+                      },
+                      {
+                        "point": [
+                          -22,
+                          13
+                        ],
+                        "name": "c"
+                      },
+                      {
+                        "point": [
+                          -10,
+                          13
+                        ],
+                        "name": "d"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "type": "line",
+                        "name": "a"
+                      },
+                      {
+                        "type": "line",
+                        "name": "b"
+                      },
+                      {
+                        "type": "line",
+                        "name": "c"
+                      },
+                      {
+                        "type": "line",
+                        "name": "d"
+                      }
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "shape2d",
+          "title": "Shape 2D",
+          "description": "Common planar modeling operations and authored geometry references; see Primitives 2D for constructors.",
+          "order": 6
+        }
+      ],
+      "syntax": "contour.copy()",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/contour_copy_mirror/ir.json",
+        "execution_evidence": "../examples/contour_copy_mirror/execution.json",
+        "verification_evidence": "../examples/contour_copy_mirror/verification.json",
+        "example_1_ir": "../api-examples/shape2d.copy/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.frontend.primitives2d.contour.Contour2D.copy",
+          "source": "src/forge/frontend/primitives2d/contour.py",
+          "line": 27
+        }
+      ]
+    },
+    {
+      "id": "shape2d.mirror",
+      "name": "mirror",
+      "form": "method",
+      "receiver": "contour",
+      "summary": "Reflect one independent contour in local sketch coordinates.",
+      "description": "Available on Polygon2D and Path2D. Axis.X reflects Y and Axis.Y reflects X\nacross the respective local origin line. In an active Sketch this changes\nonly the receiver; outside a Sketch it returns a new value. Use copy()\nfirst to keep the original unchanged. Unlike sketch.mirror(), this is not\na native associative mirror pattern. Shared symbolic dimensions remain\neditable; exact arcs, radii and names are preserved.\n",
+      "usage": [
+        {
+          "description": "Keep an independent contour.",
+          "code": "from forge import Axis, Polygon2D, Sketch\nwith Sketch() as sketch:\n    seed = Polygon2D([(10, 5), (22, 5), (10, 13)])\n    seed.copy().mirror(Axis.Y)\nmodel = sketch\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "axis",
+          "type": "Axis",
+          "description": "Local X or Y reflection line through the origin."
+        }
+      ],
+      "returns": "Contour2D",
+      "return_description": "The same active sketch handle or a new standalone value.",
+      "examples": [
+        {
+          "name": "Independent rounded contours",
+          "file": "examples/contour_copy_mirror/model.py",
+          "expected_file": "examples/contour_copy_mirror/expected-ir.yml",
+          "code": "from forge import Axis, Polygon2D, Sketch\n\nwith Sketch(\"Independent contours\") as sketch:\n    seed = Polygon2D(\n        [(\"a\", (10, 5, 2)), (\"b\", (22, 5)), (\"c\", (22, 13)), (\"d\", (10, 13))]\n    )\n    seed.copy().move(x=30)\n    seed.copy().mirror(Axis.Y)\n    seed.move(y=10)\n\nmodel = sketch\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "type": "sketch",
+                "name": "Independent contours",
+                "plane": "XY",
+                "entities": [
+                  {
+                    "type": "contour",
+                    "vertices": [
+                      {
+                        "point": [
+                          10,
+                          5
+                        ],
+                        "name": "a",
+                        "radius": 2
+                      },
+                      {
+                        "point": [
+                          22,
+                          5
+                        ],
+                        "name": "b"
+                      },
+                      {
+                        "point": [
+                          22,
+                          13
+                        ],
+                        "name": "c"
+                      },
+                      {
+                        "point": [
+                          10,
+                          13
+                        ],
+                        "name": "d"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "type": "line",
+                        "name": "a"
+                      },
+                      {
+                        "type": "line",
+                        "name": "b"
+                      },
+                      {
+                        "type": "line",
+                        "name": "c"
+                      },
+                      {
+                        "type": "line",
+                        "name": "d"
+                      }
+                    ],
+                    "position": [
+                      0,
+                      10
+                    ]
+                  },
+                  {
+                    "type": "contour",
+                    "vertices": [
+                      {
+                        "point": [
+                          10,
+                          5
+                        ],
+                        "name": "a",
+                        "radius": 2
+                      },
+                      {
+                        "point": [
+                          22,
+                          5
+                        ],
+                        "name": "b"
+                      },
+                      {
+                        "point": [
+                          22,
+                          13
+                        ],
+                        "name": "c"
+                      },
+                      {
+                        "point": [
+                          10,
+                          13
+                        ],
+                        "name": "d"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "type": "line",
+                        "name": "a"
+                      },
+                      {
+                        "type": "line",
+                        "name": "b"
+                      },
+                      {
+                        "type": "line",
+                        "name": "c"
+                      },
+                      {
+                        "type": "line",
+                        "name": "d"
+                      }
+                    ],
+                    "position": [
+                      30,
+                      0
+                    ]
+                  },
+                  {
+                    "type": "contour",
+                    "vertices": [
+                      {
+                        "point": [
+                          -10,
+                          5
+                        ],
+                        "name": "a",
+                        "radius": 2
+                      },
+                      {
+                        "point": [
+                          -22,
+                          5
+                        ],
+                        "name": "b"
+                      },
+                      {
+                        "point": [
+                          -22,
+                          13
+                        ],
+                        "name": "c"
+                      },
+                      {
+                        "point": [
+                          -10,
+                          13
+                        ],
+                        "name": "d"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "type": "line",
+                        "name": "a"
+                      },
+                      {
+                        "type": "line",
+                        "name": "b"
+                      },
+                      {
+                        "type": "line",
+                        "name": "c"
+                      },
+                      {
+                        "type": "line",
+                        "name": "d"
+                      }
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "shape2d",
+          "title": "Shape 2D",
+          "description": "Common planar modeling operations and authored geometry references; see Primitives 2D for constructors.",
+          "order": 6
+        }
+      ],
+      "syntax": "contour.mirror(axis)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/contour_copy_mirror/ir.json",
+        "execution_evidence": "../examples/contour_copy_mirror/execution.json",
+        "verification_evidence": "../examples/contour_copy_mirror/verification.json",
+        "example_1_ir": "../api-examples/shape2d.mirror/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.frontend.primitives2d.contour.Contour2D.mirror",
+          "source": "src/forge/frontend/primitives2d/contour.py",
+          "line": 39
+        }
+      ]
+    },
+    {
       "id": "shape2d.named-geometry.segments",
       "name": "segments",
       "form": "property",
@@ -4013,7 +4631,7 @@
         {
           "symbol": "forge.frontend.primitives2d.contour.Contour2D.segments",
           "source": "src/forge/frontend/primitives2d/contour.py",
-          "line": 26
+          "line": 70
         }
       ]
     },
@@ -4161,7 +4779,7 @@
         {
           "symbol": "forge.frontend.primitives2d.contour.Contour2D.vertices",
           "source": "src/forge/frontend/primitives2d/contour.py",
-          "line": 21
+          "line": 65
         }
       ]
     },
@@ -5437,11 +6055,15 @@
       "form": "method",
       "receiver": "hole",
       "summary": "Place a native hole on an actual planar face.",
-      "description": "Select the exact receiver's Face, or its unambiguous cardinal datum.\nOffsets x and y are local to the attached native face sketch. By default\ndrill into the face; an explicit direction is passed to the native single\nhole. The sketch point follows upstream face and parameter changes.\nA local TOP datum on a composed receiver selects the unique highest\noutward planar support in its authored local direction, as observed by\nthe backend. Explicit Face selection still requires a unique normal\nmatch. Equal-height highest faces, missing support and different\nreceiver snapshots are rejected.\nKeep the placed Hole in a variable to use it directly as a pattern source.\n",
+      "description": "Select the exact receiver's Face, or its unambiguous cardinal datum.\nOffsets x and y are local to the attached native face sketch. By default\ndrill into the face; an explicit direction is passed to the native single\nhole. The sketch point follows upstream face and parameter changes.\nA local TOP datum on a composed receiver selects the unique highest\noutward planar support in its authored local direction, as observed by\nthe backend. Explicit Face selection still requires a unique normal\nmatch. Equal-height highest faces, missing support and different\nreceiver snapshots are rejected.\nIndependent sketches on Plane.XY support local top and bottom after\npositive or negative extrusion. The selected outward cap determines the\ninward drilling direction, not the sign of the extrusion. A bottom face\nhas reversed local Y relative to XY; use y=-world_y for a matching point\non an unshifted XY extrusion. Other extrusion planes and general rotated\nlocal references remain unqualified.\nKeep the placed Hole in a variable to use it directly as a pattern source.\n",
       "usage": [
         {
           "description": "Drill a plate using a face-relative entry.",
           "code": "from forge import Box, Hole\nplate = Box(60, 40, 10)\nhole = Hole(d=6).on(plate.top, x=10, y=5)\nplate = plate + hole\n"
+        },
+        {
+          "description": "Countersink the underside of an independent extruded plate.",
+          "code": "from forge import CountersinkHole, Plane, Rectangle2D, Sketch\n\nwith Sketch(\"Profile\", plane=Plane.XY) as sketch:\n    Rectangle2D(60, 40)\n\nplate = sketch.extrude(-5)\nplate = plate + CountersinkHole(\n    d=5.5, countersink_d=10.5, countersink_angle=90, through_all=True\n).on(plate.bottom, x=10, y=-5)\n"
         }
       ],
       "parameters": [
@@ -5514,6 +6136,72 @@
               }
             ]
           }
+        },
+        {
+          "name": "Countersink on negative extrusion bottom",
+          "file": "examples/extrusion_hole_bottom/model.py",
+          "expected_file": "examples/extrusion_hole_bottom/expected-ir.yml",
+          "code": "from forge import CountersinkHole, Plane, Rectangle2D, Sketch\n\nwith Sketch(\"Profile\", plane=Plane.XY) as sketch:\n    Rectangle2D(60, 40)\n\nplate = sketch.extrude(-5, name=\"Plate\")\nmodel = plate + CountersinkHole(\n    d=5.5, countersink_d=10.5, countersink_angle=90, through_all=True\n).on(plate.bottom, x=10, y=-5)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "hole",
+                  "source": {
+                    "geometry": {
+                      "type": "extrude",
+                      "source": {
+                        "type": "sketch",
+                        "name": "Profile",
+                        "plane": "XY",
+                        "entities": [
+                          {
+                            "type": "rectangle2d",
+                            "length": 60,
+                            "width": 40,
+                            "position": [
+                              0,
+                              0
+                            ]
+                          }
+                        ]
+                      },
+                      "distance": -5,
+                      "direction": null
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Plate"
+                  },
+                  "diameter": 5.5,
+                  "depth": "through_all",
+                  "entry": [
+                    10,
+                    -5,
+                    0
+                  ],
+                  "direction": null,
+                  "options": {
+                    "type": "countersink",
+                    "diameter": 10.5,
+                    "angle": 90
+                  },
+                  "face": "bottom",
+                  "face_frame": "local"
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Plate"
+              }
+            ]
+          }
         }
       ],
       "categories": [
@@ -5534,13 +6222,263 @@
         "ir_evidence": "../examples/hole_face/ir.json",
         "execution_evidence": "../examples/hole_face/execution.json",
         "verification_evidence": "../examples/hole_face/verification.json",
-        "example_1_ir": "../api-examples/primitives3d.hole-on/1.json"
+        "example_1_ir": "../api-examples/primitives3d.hole-on/1.json",
+        "example_2_ir": "../api-examples/primitives3d.hole-on/2.json"
       },
       "implementation": [
         {
           "symbol": "forge.Hole.on",
           "source": "src/forge/frontend/primitives3d/hole.py",
           "line": 70
+        }
+      ]
+    },
+    {
+      "id": "primitives3d.oval-tube",
+      "name": "OvalTube",
+      "form": "function",
+      "summary": "Create a native elliptical hollow section.",
+      "description": "Compose an exact ellipse extrusion with an inward native shell. Width must exceed depth, and wall must be below the minimum radius of curvature. Use Tube for equal diameters.",
+      "usage": [
+        {
+          "description": "Create a hollow section.",
+          "code": "from forge import OvalTube\n\nmodel = OvalTube(60, 40, 2, 30)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "width",
+          "type": "Scalar",
+          "unit": "mm",
+          "description": "Outer X dimension."
+        },
+        {
+          "name": "depth",
+          "type": "Scalar",
+          "unit": "mm",
+          "description": "Outer Y dimension."
+        },
+        {
+          "name": "wall",
+          "type": "Scalar",
+          "unit": "mm",
+          "description": "Positive wall thickness."
+        },
+        {
+          "name": "h",
+          "type": "Scalar",
+          "unit": "mm",
+          "description": "Axial length."
+        },
+        {
+          "name": "anchor",
+          "type": "Anchor | str",
+          "kind": "keyword-only",
+          "default": "Anchor.CENTER",
+          "default_kind": "symbol",
+          "description": "Outer bounds datum at the authored origin."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "One hollow solid with editable native history.",
+      "examples": [
+        {
+          "name": "OvalTube example",
+          "file": "examples/tube_oval/model.py",
+          "expected_file": "examples/tube_oval/expected-ir.yml",
+          "code": "from forge import OvalTube\n\nmodel = OvalTube(60, 40, 2, 30)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "shell",
+                  "source": {
+                    "geometry": {
+                      "type": "extrude",
+                      "source": {
+                        "type": "sketch",
+                        "name": "Oval tube profile",
+                        "plane": "XY",
+                        "entities": [
+                          {
+                            "type": "ellipse2d",
+                            "length": 60,
+                            "width": 40,
+                            "position": [
+                              0,
+                              0
+                            ]
+                          }
+                        ]
+                      },
+                      "distance": 30,
+                      "direction": "both"
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ]
+                  },
+                  "thickness": 2,
+                  "open": [
+                    "bottom",
+                    "top"
+                  ]
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "primitives3d",
+          "title": "Primitives 3D",
+          "description": "Basic geometric shapes and target-dependent hole primitives.",
+          "order": 10
+        }
+      ],
+      "syntax": "OvalTube(width, depth, wall, h, *, anchor=Anchor.CENTER)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/tube_oval/ir.json",
+        "execution_evidence": "../examples/tube_oval/execution.json",
+        "verification_evidence": "../examples/tube_oval/verification.json",
+        "example_1_ir": "../api-examples/primitives3d.oval-tube/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.OvalTube",
+          "source": "src/forge/frontend/primitives3d/tube.py",
+          "line": 79
+        }
+      ]
+    },
+    {
+      "id": "primitives3d.rect-tube",
+      "name": "RectTube",
+      "form": "function",
+      "summary": "Create a native rectangular hollow section.",
+      "description": "Compose one existing solid primitive with a native inward shell, opening both axial ends. Keep the original bounds datum.",
+      "usage": [
+        {
+          "description": "Create a hollow section.",
+          "code": "from forge import RectTube\n\nmodel = RectTube(80, 50, 2, 30)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "width",
+          "type": "Scalar",
+          "unit": "mm",
+          "description": "Outer X dimension."
+        },
+        {
+          "name": "depth",
+          "type": "Scalar",
+          "unit": "mm",
+          "description": "Outer Y dimension."
+        },
+        {
+          "name": "wall",
+          "type": "Scalar",
+          "unit": "mm",
+          "description": "Positive wall thickness."
+        },
+        {
+          "name": "h",
+          "type": "Scalar",
+          "unit": "mm",
+          "description": "Axial length."
+        },
+        {
+          "name": "anchor",
+          "type": "Anchor | str",
+          "kind": "keyword-only",
+          "default": "Anchor.CENTER",
+          "default_kind": "symbol",
+          "description": "Outer bounds datum at the authored origin."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "One hollow solid with editable native history.",
+      "examples": [
+        {
+          "name": "RectTube example",
+          "file": "examples/tube_rect/model.py",
+          "expected_file": "examples/tube_rect/expected-ir.yml",
+          "code": "from forge import RectTube\n\nmodel = RectTube(80, 50, 2, 30)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "shell",
+                  "source": {
+                    "geometry": {
+                      "type": "box",
+                      "length": 80,
+                      "width": 50,
+                      "height": 30
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ]
+                  },
+                  "thickness": 2,
+                  "open": [
+                    "bottom",
+                    "top"
+                  ]
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "primitives3d",
+          "title": "Primitives 3D",
+          "description": "Basic geometric shapes and target-dependent hole primitives.",
+          "order": 10
+        }
+      ],
+      "syntax": "RectTube(width, depth, wall, h, *, anchor=Anchor.CENTER)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/tube_rect/ir.json",
+        "execution_evidence": "../examples/tube_rect/execution.json",
+        "verification_evidence": "../examples/tube_rect/verification.json",
+        "example_1_ir": "../api-examples/primitives3d.rect-tube/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.RectTube",
+          "source": "src/forge/frontend/primitives3d/tube.py",
+          "line": 48
         }
       ]
     },
@@ -5987,6 +6925,128 @@
           "symbol": "forge.Torus.__init__",
           "source": "src/forge/frontend/primitives3d/torus.py",
           "line": 12
+        }
+      ]
+    },
+    {
+      "id": "primitives3d.tube",
+      "name": "Tube",
+      "form": "function",
+      "summary": "Create a native round hollow section.",
+      "description": "Compose one existing solid primitive with a native inward shell, opening both axial ends. Keep the original bounds datum.",
+      "usage": [
+        {
+          "description": "Create a hollow section.",
+          "code": "from forge import Tube\n\nmodel = Tube(d=40, wall=2, h=30)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "d",
+          "type": "Scalar",
+          "kind": "keyword-only",
+          "unit": "mm",
+          "description": "Outer diameter."
+        },
+        {
+          "name": "wall",
+          "type": "Scalar",
+          "kind": "keyword-only",
+          "unit": "mm",
+          "description": "Radial wall thickness."
+        },
+        {
+          "name": "h",
+          "type": "Scalar",
+          "kind": "keyword-only",
+          "unit": "mm",
+          "description": "Axial length."
+        },
+        {
+          "name": "axis",
+          "type": "Axis",
+          "kind": "keyword-only",
+          "default": "Axis.Z",
+          "default_kind": "symbol",
+          "description": "Principal cylinder axis."
+        },
+        {
+          "name": "anchor",
+          "type": "Anchor | str",
+          "kind": "keyword-only",
+          "default": "Anchor.CENTER",
+          "default_kind": "symbol",
+          "description": "Outer bounds datum at the authored origin."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "One hollow solid with editable native history.",
+      "examples": [
+        {
+          "name": "Tube example",
+          "file": "examples/tube_round/model.py",
+          "expected_file": "examples/tube_round/expected-ir.yml",
+          "code": "from forge import Tube\n\nmodel = Tube(d=40, wall=2, h=30)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "shell",
+                  "source": {
+                    "geometry": {
+                      "type": "cylinder",
+                      "diameter": 40,
+                      "height": 30,
+                      "axis": "Z"
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ]
+                  },
+                  "thickness": 2,
+                  "open": [
+                    "bottom",
+                    "top"
+                  ]
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "primitives3d",
+          "title": "Primitives 3D",
+          "description": "Basic geometric shapes and target-dependent hole primitives.",
+          "order": 10
+        }
+      ],
+      "syntax": "Tube(*, d, wall, h, axis=Axis.Z, anchor=Anchor.CENTER)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/tube_round/ir.json",
+        "execution_evidence": "../examples/tube_round/execution.json",
+        "verification_evidence": "../examples/tube_round/verification.json",
+        "example_1_ir": "../api-examples/primitives3d.tube/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.Tube",
+          "source": "src/forge/frontend/primitives3d/tube.py",
+          "line": 13
         }
       ]
     },
@@ -6532,7 +7592,7 @@
         {
           "symbol": "forge.SketchPattern.exclude",
           "source": "src/forge/frontend/sketch.py",
-          "line": 335
+          "line": 340
         }
       ]
     },
@@ -6766,7 +7826,7 @@
       "form": "method",
       "receiver": "sketch",
       "summary": "Mirror sketch curves with native symmetry constraints.",
-      "description": "Creates constrained copies across local Axis.X or Axis.Y. Source geometry\nand generated curves remain distinct. Mirroring a previous pattern binds\nits initial native source curves.\n",
+      "description": "Creates constrained copies across local Axis.X or Axis.Y. Source geometry\nand generated curves remain distinct. The returned handle refers only to the\nreflected copies; a linear, rectangular or circular pattern handle includes\nits original source. Mirroring an earlier mirror therefore does not mirror\nthe earlier original again. Native chained operations bind initial observed\ncurve identities; newly added instances after count edits are not implied.\n",
       "usage": [
         {
           "description": "Mirror sketch curves with native symmetry constraints.",
@@ -6786,7 +7846,7 @@
         }
       ],
       "returns": "SketchPattern",
-      "return_description": "Owner-local source and generated curves for later sketch operations.",
+      "return_description": "Owner-local reflected copies for later sketch operations.",
       "examples": [
         {
           "name": "Mirror sketch curves with native symmetry constraints.",
@@ -7578,7 +8638,7 @@
         {
           "symbol": "forge.SketchPattern.select",
           "source": "src/forge/frontend/sketch.py",
-          "line": 329
+          "line": 334
         }
       ]
     },
@@ -9921,7 +10981,7 @@
       "name": "chamfer",
       "form": "method",
       "summary": "Bevel selected edges with native equal or unequal setbacks.",
-      "description": "Uses the same semantic owner-local selection as fillet.\ndistance2 specifies a second adjacent-face setback. The neutral flip\nintent is retained but SolidCraft 0.50.0 rejects flip=True pending native\norientation qualification (#184). No automatic tangent chaining.\n",
+      "description": "Uses the same semantic owner-local selection as fillet.\ndistance2 specifies a second adjacent-face setback. The neutral flip\nintent is retained but SolidCraft 0.50.0 rejects flip=True pending native\norientation qualification (#184). Exact edges by default; opt in to native tangent propagation with tangent_chain=True.\n",
       "usage": [
         {
           "description": "Bevel all vertical edges.",
@@ -9959,6 +11019,20 @@
           "default": "Edges.VERTICAL",
           "default_kind": "symbol",
           "description": "Semantic selection or fixed XYZ picks."
+        },
+        {
+          "name": "tangent_chain",
+          "type": "bool",
+          "kind": "keyword-only",
+          "default": false,
+          "description": "Include native tangent continuations of selected edges."
+        },
+        {
+          "name": "name",
+          "type": "str | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Optional operation name for generated edge selection."
         }
       ],
       "returns": "Shape",
@@ -10119,7 +11193,7 @@
           "order": 16
         }
       ],
-      "syntax": "shape.chamfer(distance, *, distance2=None, flip=False, edges=Edges.VERTICAL)",
+      "syntax": "shape.chamfer(distance, *, distance2=None, flip=False, edges=Edges.VERTICAL, tangent_chain=False, name=None)",
       "support": {
         "Frontend": "available",
         "SolidCraft": "observed",
@@ -10136,7 +11210,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.chamfer",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 540
+          "line": 583
         }
       ]
     },
@@ -10631,7 +11705,7 @@
       "form": "method",
       "receiver": "sketch",
       "summary": "Extrude an authored planar source into a solid.",
-      "description": "Create a solid Shape from the original planar intent. Explicit + or -\nselects the geometric operation. For through_all=True, subtract from the\nexact native Face support body; no independent infinite solid.\nA scalar distance follows the sketch normal (negative reverses it).\nDirection.BOTH splits total thickness equally. A tuple defines independent\nsigned extent bounds spanning zero.\nExplicit profiles select the closed material region containing each local\nXY point; a point is not a radius or a selection area. Nested boundaries\ndivide the sketch into distinct regions. In a centered 60 x 40 rectangle\nwith a centered diameter-8 circle, (-20, 0) selects the outer region\n(plate with hole), (0, 0) selects the disk, and both points select the\nentire rectangle. Pattern handles select fixed initial grid identities;\nunlike suppress, they do not change the sketch.\nIndependent profiles use XY. Explicit Sketch preserves the authored plane.\nNative support is restricted to simple closed sketch regions and strictly\nnested pairs of rectangles/circles until general planar regions are proven.\nKeep a through-all cut extrusion in a variable, subtract it from its receiver,\nthen pass that exact variable to the body pattern to repeat the native cut.\nScalar extrusion distance may retain a parameter expression; tuple bounds\ncurrently remain literal.\n",
+      "description": "Create a solid Shape from the original planar intent. Explicit + or -\nselects the geometric operation. For through_all=True, subtract from the\nexact support body; no independent infinite solid. Explicit Face support\nremains unchanged. The bounded cardinal datum path preserves its authored\nframe, with native face history when equivalent or an associative explicit\ndatum plane when qualified. See the Step0073 design log.\nA scalar distance follows the sketch normal (negative reverses it).\nDirection.BOTH splits total thickness equally. A tuple defines independent\nsigned extent bounds spanning zero.\nExplicit profiles select the closed material region containing each local\nXY point; a point is not a radius or a selection area. Nested boundaries\ndivide the sketch into distinct regions. In a centered 60 x 40 rectangle\nwith a centered diameter-8 circle, (-20, 0) selects the outer region\n(plate with hole), (0, 0) selects the disk, and both points select the\nentire rectangle. Pattern handles select fixed initial grid identities;\nunlike suppress, they do not change the sketch.\nIndependent profiles use XY. Explicit Sketch preserves the authored plane.\nNative support is restricted to simple closed sketch regions and strictly\nnested pairs of rectangles/circles until general planar regions are proven.\nKeep a through-all cut extrusion in a variable, subtract it from its receiver,\nthen pass that exact variable to the body pattern to repeat the native cut.\nScalar extrusion distance may retain a parameter expression; tuple bounds\ncurrently remain literal.\n",
       "usage": [
         {
           "description": "Extrude the source into a solid.",
@@ -10819,7 +11893,7 @@
           "name": "extrude_xz",
           "file": "examples/extrude_xz/model.py",
           "expected_file": "examples/extrude_xz/expected-ir.yml",
-          "code": "from forge import Plane, Rectangle2D, Sketch\n\nwith Sketch(name=\"Side\", plane=Plane.XZ) as sketch:\n    Rectangle2D(60, 40)\n\nmodel = sketch.extrude(40)\n",
+          "code": "from forge import Plane, Rectangle2D, Sketch\n\nwith Sketch(name=\"Side\", plane=Plane.XZ) as sketch:\n    Rectangle2D(60, 40)\n\nmodel = sketch.extrude(-40)\n",
           "expected": {
             "type": "model",
             "objects": [
@@ -10842,7 +11916,7 @@
                       }
                     ]
                   },
-                  "distance": 40,
+                  "distance": -40,
                   "direction": null
                 },
                 "position": [
@@ -11425,7 +12499,7 @@
       "name": "fillet",
       "form": "method",
       "summary": "Round selected edges with a native exact constant radius.",
-      "description": "Select owner-relative vertical, horizontal, parallel or all edges, a cardinal\npair, face boundaries or explicit XYZ picks. Curved horizontal membership\nrequires exact native planar evidence. No automatic tangent chaining.\n",
+      "description": "Select owner-relative vertical, horizontal, parallel or all edges, a cardinal\npair, face boundaries or explicit XYZ picks. Curved horizontal membership\nrequires exact native planar evidence. Exact edges by default; opt in to native tangent propagation with tangent_chain=True.\n",
       "usage": [
         {
           "description": "Round the four vertical edges of a rectangular block.",
@@ -11449,6 +12523,20 @@
           "default": "Edges.VERTICAL",
           "default_kind": "symbol",
           "description": "Semantic edge selection or fixed XYZ picks."
+        },
+        {
+          "name": "tangent_chain",
+          "type": "bool",
+          "kind": "keyword-only",
+          "default": false,
+          "description": "Include native tangent continuations of selected edges."
+        },
+        {
+          "name": "name",
+          "type": "str | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Optional operation name for generated edge selection."
         }
       ],
       "returns": "Shape",
@@ -11682,7 +12770,7 @@
           "order": 16
         }
       ],
-      "syntax": "shape.fillet(radius, *, edges=Edges.VERTICAL)",
+      "syntax": "shape.fillet(radius, *, edges=Edges.VERTICAL, tangent_chain=False, name=None)",
       "support": {
         "Frontend": "available",
         "SolidCraft": "observed",
@@ -11700,7 +12788,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.fillet",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 527
+          "line": 563
         }
       ]
     },
@@ -11884,7 +12972,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.circular_pattern",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 462
+          "line": 498
         }
       ]
     },
@@ -12190,7 +13278,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.linear_pattern",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 390
+          "line": 426
         }
       ]
     },
@@ -12420,7 +13508,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.path_pattern",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 489
+          "line": 525
         }
       ]
     },
@@ -12880,7 +13968,106 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.rectangular_pattern",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 416
+          "line": 452
+        }
+      ]
+    },
+    {
+      "id": "features.shell",
+      "name": "shell",
+      "form": "method",
+      "summary": "Create an inward shell with exact selected open faces.",
+      "description": "Remove one or more distinct cardinal faces and retain a constant native\ninward wall thickness. Openings must resolve to unique actual planar faces.\n",
+      "usage": [
+        {
+          "description": "Create an open tray.",
+          "code": "from forge import Box, Faces\n\nmodel = Box(80, 50, 30, name=\"Tray\").shell(2, open=Faces.TOP)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "thickness",
+          "type": "Scalar",
+          "description": "Positive wall thickness in mm."
+        },
+        {
+          "name": "open",
+          "type": "Faces | list[Faces] | tuple[Faces, ...]",
+          "kind": "keyword-only",
+          "default": "Faces.TOP",
+          "default_kind": "symbol",
+          "description": "Distinct cardinal openings."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "One inward shelled body.",
+      "examples": [
+        {
+          "name": "Open tray",
+          "file": "examples/shell_box/model.py",
+          "expected_file": "examples/shell_box/expected-ir.yml",
+          "code": "from forge import Box, Faces\n\nmodel = Box(80, 50, 30, name=\"Tray\").shell(2, open=Faces.TOP)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "shell",
+                  "source": {
+                    "geometry": {
+                      "type": "box",
+                      "length": 80,
+                      "width": 50,
+                      "height": 30
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Tray"
+                  },
+                  "thickness": 2,
+                  "open": [
+                    "top"
+                  ]
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Tray"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "features",
+          "title": "Features",
+          "description": "Construct solid geometry from authored planar intent.",
+          "order": 16
+        }
+      ],
+      "syntax": "shape.shell(thickness, *, open=Faces.TOP)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/shell_box/ir.json",
+        "execution_evidence": "../examples/shell_box/execution.json",
+        "verification_evidence": "../examples/shell_box/verification.json",
+        "example_1_ir": "../api-examples/features.shell/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.frontend.primitives3d.shape.Shape.shell",
+          "source": "src/forge/frontend/primitives3d/shape.py",
+          "line": 605
         }
       ]
     },
@@ -12990,7 +14177,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.align",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 312
+          "line": 348
         }
       ]
     },
@@ -13207,7 +14394,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.at",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 230
+          "line": 266
         }
       ]
     },
@@ -13503,7 +14690,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.attach",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 261
+          "line": 297
         }
       ]
     },
@@ -13615,7 +14802,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.mirror",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 180
+          "line": 182
         }
       ]
     },
@@ -13997,7 +15184,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.move",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 115
+          "line": 117
         }
       ]
     },
@@ -14550,7 +15737,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.on",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 287
+          "line": 323
         }
       ]
     },
@@ -14801,7 +15988,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.rotate",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 144
+          "line": 146
         }
       ]
     },
@@ -14987,7 +16174,7 @@
         {
           "id": "body",
           "title": "Body operations",
-          "description": "Independent body identity and naming.",
+          "description": "Independent body identity, naming and final-body presentation.",
           "order": 21
         }
       ],
@@ -15008,7 +16195,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.copy",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 218
+          "line": 254
         }
       ]
     },
@@ -15142,7 +16329,7 @@
         {
           "id": "body",
           "title": "Body operations",
-          "description": "Independent body identity and naming.",
+          "description": "Independent body identity, naming and final-body presentation.",
           "order": 21
         }
       ],
@@ -15164,7 +16351,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.face",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 338
+          "line": 374
         }
       ]
     },
@@ -15342,7 +16529,7 @@
         {
           "id": "body",
           "title": "Body operations",
-          "description": "Independent body identity and naming.",
+          "description": "Independent body identity, naming and final-body presentation.",
           "order": 21
         }
       ],
@@ -15363,7 +16550,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.name",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 195
+          "line": 197
         }
       ]
     },
@@ -15547,7 +16734,7 @@
         {
           "id": "body",
           "title": "Body operations",
-          "description": "Independent body identity and naming.",
+          "description": "Independent body identity, naming and final-body presentation.",
           "order": 21
         }
       ],
@@ -15568,7 +16755,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.rename",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 199
+          "line": 201
         }
       ]
     },
@@ -15688,7 +16875,7 @@
         {
           "id": "body",
           "title": "Body operations",
-          "description": "Independent body identity and naming.",
+          "description": "Independent body identity, naming and final-body presentation.",
           "order": 21
         }
       ],
@@ -15709,7 +16896,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.segments",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 61
+          "line": 63
         }
       ]
     },
@@ -15829,7 +17016,7 @@
         {
           "id": "body",
           "title": "Body operations",
-          "description": "Independent body identity and naming.",
+          "description": "Independent body identity, naming and final-body presentation.",
           "order": 21
         }
       ],
@@ -15850,7 +17037,184 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.vertices",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 56
+          "line": 58
+        }
+      ]
+    },
+    {
+      "id": "body.with-appearance",
+      "name": "with_appearance",
+      "form": "method",
+      "summary": "Set an independent final-body display color.",
+      "description": "Apply an opaque RGB hex color without modifying physical material or geometry.\nApply after geometry; explicit appearance wins over the material default.\n",
+      "usage": [
+        {
+          "description": "Color a body red.",
+          "code": "from forge import Box\n\nbody = Box(20, 10, 5).with_appearance(\"#B80D0A\")\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "color",
+          "type": "str",
+          "description": "Opaque RGB hex color."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "A new shape with unchanged geometry.",
+      "examples": [
+        {
+          "name": "Material and independent appearance",
+          "file": "examples/presentation/model.py",
+          "expected_file": "examples/presentation/expected-ir.yml",
+          "code": "from forge import Box\n\nbody = Box(20, 10, 5, name=\"Part\").with_material(\n    \"PETG prototype\", density_g_cm3=1.27, color=\"#30343B\"\n)\nbody = body.with_appearance(\"#B80D0A\")\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "box",
+                  "length": 20,
+                  "width": 10,
+                  "height": 5
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Part",
+                "material": {
+                  "name": "PETG prototype",
+                  "density_g_cm3": 1.27,
+                  "color": "#30343B"
+                },
+                "appearance": "#B80D0A"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "body",
+          "title": "Body operations",
+          "description": "Independent body identity, naming and final-body presentation.",
+          "order": 21
+        }
+      ],
+      "syntax": "shape.with_appearance(color)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/presentation/ir.json",
+        "execution_evidence": "../examples/presentation/execution.json",
+        "verification_evidence": "../examples/presentation/verification.json",
+        "example_1_ir": "../api-examples/body.with-appearance/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.frontend.primitives3d.shape.Shape.with_appearance",
+          "source": "src/forge/frontend/primitives3d/shape.py",
+          "line": 240
+        }
+      ]
+    },
+    {
+      "id": "body.with-material",
+      "name": "with_material",
+      "form": "method",
+      "summary": "Assign a physical material to the final body.",
+      "description": "Define a design-owned material with fixed density and optional default color.\nApply after geometry. Explicit body appearance overrides the material color.\n",
+      "usage": [
+        {
+          "description": "Assign PETG to a body.",
+          "code": "from forge import Box\n\nbody = Box(20, 10, 5).with_material(\"PETG prototype\", density_g_cm3=1.27)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "name",
+          "type": "str",
+          "description": "Design-owned material name."
+        },
+        {
+          "name": "density_g_cm3",
+          "type": "float",
+          "kind": "keyword-only",
+          "description": "Density in g/cm\u00b3."
+        },
+        {
+          "name": "color",
+          "type": "str | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Optional opaque RGB hex color."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "A new shape with unchanged geometry.",
+      "examples": [
+        {
+          "name": "Material and independent appearance",
+          "file": "examples/presentation/model.py",
+          "expected_file": "examples/presentation/expected-ir.yml",
+          "code": "from forge import Box\n\nbody = Box(20, 10, 5, name=\"Part\").with_material(\n    \"PETG prototype\", density_g_cm3=1.27, color=\"#30343B\"\n)\nbody = body.with_appearance(\"#B80D0A\")\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "box",
+                  "length": 20,
+                  "width": 10,
+                  "height": 5
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Part",
+                "material": {
+                  "name": "PETG prototype",
+                  "density_g_cm3": 1.27,
+                  "color": "#30343B"
+                },
+                "appearance": "#B80D0A"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "body",
+          "title": "Body operations",
+          "description": "Independent body identity, naming and final-body presentation.",
+          "order": 21
+        }
+      ],
+      "syntax": "shape.with_material(name, *, density_g_cm3, color=None)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/presentation/ir.json",
+        "execution_evidence": "../examples/presentation/execution.json",
+        "verification_evidence": "../examples/presentation/verification.json",
+        "example_1_ir": "../api-examples/body.with-material/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.frontend.primitives3d.shape.Shape.with_material",
+          "source": "src/forge/frontend/primitives3d/shape.py",
+          "line": 220
         }
       ]
     },
@@ -16010,7 +17374,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.__add__",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 65
+          "line": 67
         }
       ]
     },
@@ -16342,7 +17706,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.__sub__",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 89
+          "line": 91
         }
       ]
     },
@@ -16711,7 +18075,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.__and__",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 104
+          "line": 106
         }
       ]
     },
@@ -17174,7 +18538,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.__or__",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 83
+          "line": 85
         }
       ]
     },
@@ -21934,7 +23298,32 @@
         {
           "name": "between",
           "signature": "between(cls, first: str, second: str) -> Edges",
-          "description": "Select the extrusion edge from two exactly named adjacent segments."
+          "description": "Select an exact boundary between named segments or modifier faces."
+        },
+        {
+          "name": "at_start",
+          "signature": "at_start(cls, segment: str) -> Edges",
+          "description": "Select the extrusion edge at the authored segment start vertex."
+        },
+        {
+          "name": "at_end",
+          "signature": "at_end(cls, segment: str) -> Edges",
+          "description": "Select the extrusion edge at the authored segment end vertex."
+        },
+        {
+          "name": "from_operation",
+          "signature": "from_operation(cls, name: str, faces: tuple[Faces, ...]) -> Edges",
+          "description": "Select current generated-face boundaries of a named operation."
+        },
+        {
+          "name": "__add__",
+          "signature": "__add__(other: Edges) -> Edges",
+          "description": "Combine selectors without changing either operand."
+        },
+        {
+          "name": "constituents",
+          "signature": "constituents() -> tuple[Edges, ...]",
+          "description": "Return the flat ordered selectors composing this selection."
         },
         {
           "name": "to_dict",
@@ -21943,14 +23332,14 @@
         },
         {
           "name": "__init__",
-          "signature": "__init__(kind: Literal['vertical', 'horizontal', 'all', 'parallel', 'faces', 'pair', 'points', 'vertices', 'profile', 'between'], faces: tuple[Faces, ...], points: tuple[tuple[float, float, float], ...], direction: tuple[float, float, float] | None, names: tuple[str | VertexReference | SegmentReference, ...], sides: Literal['both']) -> None",
+          "signature": "__init__(kind: Literal['vertical', 'horizontal', 'all', 'parallel', 'faces', 'pair', 'points', 'vertices', 'profile', 'between', 'at_start', 'at_end', 'union', 'operation'], faces: tuple[Faces, ...], points: tuple[tuple[float, float, float], ...], direction: tuple[float, float, float] | None, names: tuple[str | VertexReference | SegmentReference, ...], sides: Literal['both'], members: tuple[Edges, ...]) -> None",
           "description": ""
         }
       ],
       "fields": [
         {
           "name": "kind",
-          "type": "Literal['vertical', 'horizontal', 'all', 'parallel', 'faces', 'pair', 'points', 'vertices', 'profile', 'between']"
+          "type": "Literal['vertical', 'horizontal', 'all', 'parallel', 'faces', 'pair', 'points', 'vertices', 'profile', 'between', 'at_start', 'at_end', 'union', 'operation']"
         },
         {
           "name": "faces",
@@ -21971,6 +23360,10 @@
         {
           "name": "sides",
           "type": "Literal['both']"
+        },
+        {
+          "name": "members",
+          "type": "tuple[Edges, ...]"
         },
         {
           "name": "VERTICAL",
@@ -22010,9 +23403,21 @@
         {
           "description": "Select the extrusion edge generated by the unique shared vertex of two named profile segments. Segment order is irrelevant; neither name is a wildcard. Actual surviving edge identity is resolved by the backend.",
           "code": "from forge import Edges, Polygon2D\nbody = Polygon2D([(\"a\", (0, 0)), (\"b\", (60, 0)), (\"c\", (60, 40)), (\"d\", (0, 40))]).extrude(15)\nmodel = body.fillet(2, edges=Edges.between(\"a\", \"b\"))\n"
+        },
+        {
+          "description": "Select the extrusion edge at a directed segment endpoint. Combine selectors with + for one native feature; overlapping selections resolve to one native edge. Exact names only. Fixed point lists are not composable.",
+          "code": "from forge import Edges, Polygon2D\nbody = Polygon2D([(\"a\", (0, 0)), (\"b\", (60, 0)), (\"c\", (60, 40)), (\"d\", (0, 40))]).extrude(15)\nmodel = body.fillet(2, edges=Edges.at_start(\"a\") + Edges.at_end(\"b\"))\n"
+        },
+        {
+          "description": "Select generated cap boundaries of a named modifier operation. The body name stays unchanged.",
+          "code": "from forge import Box, Edges, Faces, FRONT, RIGHT\nbody = Box(60, 40, 24).chamfer(4, edges=FRONT + RIGHT, name=\"outer_corner\")\nmodel = body.chamfer(0.5, edges=Edges.from_operation(\"outer_corner\", faces=(Faces.TOP,)))\n"
+        },
+        {
+          "description": "Select actual shared edges between a named modifier's generated faces and the surviving side face of an original profile segment. Both operands must resolve on the same material history; stale, colliding or nonadjacent names fail explicitly.",
+          "code": "from forge import Edges, Polygon2D\nbody = Polygon2D([(\"a\", (0, 0)), (\"b\", (60, 0)), (\"c\", (60, 40)), (\"d\", (0, 40))]).extrude(15)\nbody = body.chamfer(2, edges=Edges.between(\"a\", \"b\"), name=\"bevel\")\nmodel = body.chamfer(0.5, edges=Edges.between(\"bevel\", \"a\"))\n"
         }
       ],
-      "constructor": "Edges(kind: Literal['vertical', 'horizontal', 'all', 'parallel', 'faces', 'pair', 'points', 'vertices', 'profile', 'between'], faces: tuple[Faces, ...], points: tuple[tuple[float, float, float], ...], direction: tuple[float, float, float] | None, names: tuple[str | VertexReference | SegmentReference, ...], sides: Literal['both'], VERTICAL: Edges, HORIZONTAL: Edges, ALL: Edges)",
+      "constructor": "Edges(kind: Literal['vertical', 'horizontal', 'all', 'parallel', 'faces', 'pair', 'points', 'vertices', 'profile', 'between', 'at_start', 'at_end', 'union', 'operation'], faces: tuple[Faces, ...], points: tuple[tuple[float, float, float], ...], direction: tuple[float, float, float] | None, names: tuple[str | VertexReference | SegmentReference, ...], sides: Literal['both'], members: tuple[Edges, ...], VERTICAL: Edges, HORIZONTAL: Edges, ALL: Edges)",
       "name": "Edges"
     },
     {
@@ -22070,7 +23475,7 @@
       "symbol": "forge.Plane",
       "canonical_symbol": "forge.shared.geometry.plane.Plane",
       "source": "src/forge/shared/geometry/plane.py",
-      "line": 6,
+      "line": 8,
       "description": "Select a right-handed standard sketch frame. Sketch coordinates are local to the plane.",
       "concept": "geometry.plane",
       "group": "Geometric values",
@@ -22081,6 +23486,10 @@
         {
           "description": "Use a standard right-handed sketch plane.",
           "code": "from forge import Plane, Sketch\n\nwith Sketch(plane=Plane.XZ) as sketch:\n    pass\n"
+        },
+        {
+          "description": "Right and Up follow the positive named axes, not camera orientation. Positive XZ extrusion runs toward world -Y; use BOTH for symmetric width.",
+          "code": "from forge import Close, Direction, Path2D, Plane, Right, Sketch, Start, Up\nwith Sketch(plane=Plane.XZ) as sketch:\n    Path2D([Start(0, 0), Right(20), Up(10), Close()])\nmodel = sketch.extrude(8, dir=Direction.BOTH)\n"
         }
       ],
       "values": [
@@ -22092,7 +23501,7 @@
         {
           "name": "XZ",
           "value": "XZ",
-          "description": "Local X = world +X; local Y = world -Z; normal = world +Y."
+          "description": "Local X = world +X; local Y = world +Z; normal = world -Y."
         },
         {
           "name": "YZ",
@@ -22106,7 +23515,7 @@
       "symbol": "forge.Reference",
       "canonical_symbol": "forge.ir.shape.Reference",
       "source": "src/forge/ir/shape.py",
-      "line": 748,
+      "line": 815,
       "description": "An object-owned named datum; its frame follows the owner snapshot.",
       "concept": "geometry.reference",
       "group": "Geometric values",
