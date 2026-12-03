@@ -1,0 +1,11 @@
+# Structured Communication timeline (#89)
+
+Refs #66. Retain the same bounded live ring and outgoing MCP connection; record logical session and actual request ID with elapsed time, TX attempt, RX result or uncertain outcome, and duration. No raw payloads or credentials, no claim of actual packet capture. Native child returns legacy summary notes at completion, explicitly marked buffered; no false request IDs or RX assertions for those. Copy communication retains compatible text. Show ring-loss count and actual Linux pointer screenshot. Existing delayed peer must show pending TX row then matching result; core bounds and uncertain-outcome assertions. No runtime pin or preview.
+
+Initial Linux UI gate 47118535675 failed at core compile: two explicit test peers lacked the new link scope argument. Fixed both call sites; reconcile disjoint #88 and rerun. No qualification claim until green.
+
+2026-12-03 — #89 corrected and reconciled head 7b9398ce0e87cb8b8e3dbef413a8837a1565940d Linux UI 47119496603 job 144299387416 PASS; actual delayed peer `live_communication_before_completion=true` and `structured_communication_correlation=true`, native-communication-live.png, evidence 15729071007. Prior test constructor compile failure corrected. Retain structured parent metadata only; native child summary remains buffered. Restore fast. Hold integration until #85 current consumer qualification resolves to avoid invalidating its active Windows gate. No Windows GUI/native timeline or preview claim.
+
+2026-12-03 — #85 merged at 30c959fab721c78560b83b7cd3b4dffe04a46849 after combined Linux/Windows consumer and fast. Reconcile #89 timeline onto this exact base retaining both parameter metadata and timeline. Repeat Linux UI gate before merge; integrated native consumer qualification required before a future preview.
+
+2026-12-03 — #89 combined exact head 0fd75186346431b02c45c737307cc2a9cf476f49 Linux UI 47123551484 job 144313685794 passed: 27 controller, 72 core, six explicit stdio, four GUI units and structured_communication_correlation=true. Artifact 15731219917. #94 isolated modern ACP config protocol meanwhile merged at ef3a5b912969df2a917d13cf849a5e05d151aa56 (fast 47123888728). Reconcile disjoint Assistant protocol and repeat fast. No integrated native preview yet.

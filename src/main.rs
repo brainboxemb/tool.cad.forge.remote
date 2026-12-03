@@ -4,6 +4,7 @@ mod capture;
 mod build_identity;
 mod theme;
 mod parameter_ui;
+mod communication_ui;
 #[cfg(feature="incoming-mcp")]
 mod incoming_mcp;
 #[cfg(feature="incoming-mcp")]
@@ -26,8 +27,9 @@ struct Editor {
     document: Workspace,
     execution: Execution,
     output: String,
-    pending: Option<Receiver<(Reply, Vec<String>)>>,
+    pending: Option<Receiver<(Reply, communication::Snapshot)>>,
     trace: String,
+    trace_rows: communication::Snapshot,
     live_trace: Option<communication::LiveTrace>,
     parameters: Option<Value>,
     parameter_draft: Option<Draft>,
@@ -65,6 +67,7 @@ impl Default for Editor {
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
             trace: String::new(),
+            trace_rows: Default::default(),
             live_trace: None,
             parameters: None,
             parameter_draft: None,
@@ -176,7 +179,7 @@ impl Editor {
             Command::Connect => {
                 let work = self.execution.begin_connect()?;
                 self.output = "Connecting…".into();
-                self.trace.clear();
+                self.trace.clear(); self.trace_rows=Default::default();
                 self.clear_parameters();
                 self.output_tab = OutputTab::Output;
                 self.start(work, ctx);
@@ -185,7 +188,7 @@ impl Editor {
             Command::Build => {
                 let work = self.execution.begin_build(self.document.source())?;
                 self.output = "Running…".into();
-                self.trace.clear();
+                self.trace.clear(); self.trace_rows=Default::default();
                 self.clear_parameters();
                 self.output_tab = OutputTab::Output;
                 self.start(work, ctx);
@@ -207,7 +210,7 @@ impl Editor {
                 Ok(json!({"port":port}))
             }
             Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,
-                "communication":self.trace,"parameters":self.parameters,"parameter_table":self.parameter_table,
+                "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameters,"parameter_table":self.parameter_table,
                 "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),
                 "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
@@ -380,7 +383,7 @@ impl Editor {
                 match work {
                     Ok(work) => {
                         self.clear_parameters();
-                        self.trace.clear();
+                        self.trace.clear(); self.trace_rows=Default::default();
                         self.output = "Applying parameters to a new CAD tab…".into();
                         self.start(work, ctx);
                     }
@@ -420,21 +423,21 @@ impl Editor {
         std::thread::spawn(move || {
             communication::begin_live(live);
             let reply = work.run(&NativeBackend);
-            let _ = tx.send((reply, communication::finish()));
+            let _ = tx.send((reply, communication::finish_snapshot()));
             ctx.request_repaint();
         });
     }
 
     fn poll(&mut self) {
-        if let Some(trace)=self.live_trace.as_ref().and_then(communication::LiveTrace::snapshot){
-            self.trace=trace;
+        if let Some(trace)=self.live_trace.as_ref().and_then(communication::LiveTrace::rows_snapshot){
+            self.trace=trace.text(); self.trace_rows=trace;
         }
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok((reply, trace)) => {
                     self.pending = None;
                     self.live_trace=None;
-                    self.trace = trace.join("\n");
+                    self.trace = trace.text(); self.trace_rows=trace;
                     let built = matches!(&reply, Reply::Built(_));
                     if let Reply::Built(Ok(output)) = &reply {
                         self.parameters = output.result["parameters"].as_array().map(|_| output.result["parameters"].clone());
@@ -723,8 +726,7 @@ impl eframe::App for Editor {
                 match self.output_tab {
                     OutputTab::Output => { ui.add(egui::Label::new(&self.output).selectable(true)); }
                     OutputTab::Communication => {
-                        ui.label("Last operation: MCP methods, status and elapsed time (no payloads or credentials).");
-                        ui.add(egui::Label::new(&self.trace).selectable(true));
+                        communication_ui::show(ui,&self.trace_rows);
                     }
                     OutputTab::Parameters => self.show_parameters(ui, &ctx),
                 }
