@@ -16,3 +16,5 @@ still exercises actual SolidCraft GUI and native geometry. Manual file
 dialog acceptance is not implied. If an actual build or GUI dependency
 fails, restore the necessary package, never skip the gate.
 No application or lock changes.
+
+2026-12-03: exact Linux MCP GUI gate 47210346612 passed. APT installed 18 new packages and upgraded 8, 37.1 MB requested, 12.6s provisioning; prior #138 run installed 104 and upgraded 23, 54.2 MB and 82.6s. Different runner/network conditions; package-count reduction is direct evidence. Reconcile exact package groups and lock guard with merged #139 scheduler/#140 fast policy. Fast reconciliation gate, full native/Assistant extended dev afterwards.
