@@ -195,7 +195,7 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
-                let work = self.execution.begin_build(self.document.source())?;
+                let (_run_id,work) = self.execution.begin_model_run(&self.document.active_model())?;
                 self.output = "Running…".into();
                 self.trace.clear(); self.trace_rows=Default::default();
                 self.clear_parameters();

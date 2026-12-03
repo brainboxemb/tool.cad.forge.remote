@@ -1,5 +1,5 @@
 //! UI-independent Build/Connect lifecycle. A real or stub backend executes the same work.
-use crate::{mcp, native};
+use crate::{mcp, native,forge_model::{ForgeModel,ModelId},forge_run::{ForgeRun,History,RunId}};
 use serde_json::{Value, json};
 use crate::parameters::{Binding, Draft};
 use std::sync::Arc;
@@ -105,6 +105,7 @@ pub struct Execution {
     token: Option<mcp::Token>,
     pending: Option<Pending>,
     job_id: u64,
+    runs:History,
     status: &'static str,
     result: Option<Value>,
     snapshot: Option<Arc<[u8]>>,
@@ -113,7 +114,7 @@ pub struct Execution {
 impl Default for Execution {
     fn default() -> Self {
         Self { mode: Mode::Native, cli: "solidcraft-cli".into(), port: DEFAULT_CAD_PORT, token: None,
-               pending: None, job_id: 0, status: "idle", result: None, snapshot: None }
+               pending: None, job_id: 0, runs:History::default(), status: "idle", result: None, snapshot: None }
     }
 }
 
@@ -159,6 +160,18 @@ impl Execution {
         self.pending = Some(Pending::Connect);
         Ok(Work::Connect { mode:self.mode, cli:self.cli.clone(), port:self.port })
     }
+    /// Start a source run using the existing CAD work queue. No backend call here.
+    pub fn begin_model_run(&mut self,model:&ForgeModel)->Result<(RunId,Work),String>{
+        if !model.can_run(){return Err("Model is empty or not authorized to run".into());}
+        let work=self.begin_build(&model.source)?;
+        let id=RunId(self.job_id);
+        self.runs.start(id,model.summary.clone());
+        Ok((id,work))
+    }
+
+    pub fn model_run(&self,id:RunId)->Option<&ForgeRun>{self.runs.get(id)}
+    pub fn model_runs(&self,id:ModelId)->impl Iterator<Item=&ForgeRun>{self.runs.list(id)}
+
     pub fn begin_build(&mut self, source: &str) -> Result<Work, String> {
         self.require_idle()?;
         if source.trim().is_empty() || source.len() > mcp::MAX_SOURCE {
@@ -234,6 +247,7 @@ impl Execution {
             }
             (Some(Pending::Build), Reply::Built(result)) => {
                 self.pending = None;
+                self.runs.complete(RunId(self.job_id),&result);
                 match result {
                     Ok(output) => {
                         let result = output.result;
@@ -264,6 +278,7 @@ impl Execution {
     }
     pub fn worker_lost(&mut self) {
         if self.pending.take() == Some(Pending::Build) {
+            self.runs.lost(RunId(self.job_id));
             self.status = "unknown_or_failed";
             self.result = Some(json!({"error":"Worker ended without a reply"}));
         }
@@ -299,6 +314,48 @@ mod tests {
             assert_eq!(token.revision, "revision");
             if self.fail { Err("stub error".into()) } else { Ok(json!({"stub":true}).into()) }
         }
+    }
+
+    #[test]
+    fn model_run_is_bound_to_source_revision_and_uses_existing_worker(){
+        use crate::{workspace::Workspace,forge_model::Origin,forge_run::RunState};
+        let mut models=Workspace::default();
+        let id=models.create_model("Box","Box(1,2,3)",Origin::Local).unwrap();
+        let model=models.model(id).unwrap();
+        let mut execution=Execution::default();
+        let stub=Stub{mode:Mode::Native,fail:false};
+        execution.configure("fake-cli".into(),1234).unwrap();
+        let connect=execution.begin_connect().unwrap();
+        execution.complete(connect.run(&stub)).unwrap();
+        let (run,work)=execution.begin_model_run(&model).unwrap();
+        assert_eq!(execution.model_run(run).unwrap().state,RunState::Running);
+        assert!(execution.begin_model_run(&model).is_err());
+        let next=models.update_model(id,model.summary.revision,"Box(9,9,9)",Origin::Local).unwrap();
+        assert!(next.summary.revision>model.summary.revision);
+        execution.complete(work.run(&stub)).unwrap();
+        let result=execution.model_run(run).unwrap();
+        assert_eq!(result.model,model.summary);
+        assert_eq!(result.state,RunState::Succeeded);
+        assert_eq!(execution.model_runs(id).count(),1);
+        let ai=models.create_model("Agent","Box(1,2,3)",Origin::Assistant).unwrap();
+        assert!(execution.begin_model_run(&models.model(ai).unwrap()).is_err());
+    }
+
+    #[test]
+    fn lost_model_run_has_terminal_unknown_state(){
+        use crate::{workspace::Workspace,forge_model::Origin,forge_run::RunState};
+        let mut models=Workspace::default();
+        let id=models.create_model("Box","Box(1,2,3)",Origin::Local).unwrap();
+        let model=models.model(id).unwrap();
+        let mut execution=Execution::default();
+        let stub=Stub{mode:Mode::Native,fail:false};
+        execution.configure("fake-cli".into(),1234).unwrap();
+        let connect=execution.begin_connect().unwrap();
+        execution.complete(connect.run(&stub)).unwrap();
+        let (run,_work)=execution.begin_model_run(&model).unwrap();
+        execution.worker_lost();
+        assert_eq!(execution.model_run(run).unwrap().state,RunState::UnknownOrFailed);
+        assert_eq!(execution.model_run(run).unwrap().diagnostic_code.as_deref(),Some("WORKER_LOST"));
     }
 
     #[test]
