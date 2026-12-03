@@ -528,6 +528,20 @@ def main():
                 wait_for(lambda:rpc("ui.state"), lambda v:v["parameter_pending"] == {"width_mm":80}, 10)
             enter_width()
             assert cad("document.revision") == original_design
+            # Local Run remains accessible even while the remote build command is guarded.
+            click_control("build.start")
+            wait_for(lambda:rpc("ui.state"),lambda v:v["pending_run_confirm"],10)
+            click_control("ui.pending_run_cancel")
+            wait_for(lambda:rpc("ui.state"),lambda v:not v["pending_run_confirm"],10)
+            assert rpc("ui.state")["parameter_pending"]=={"width_mm":80}
+            assert rpc("build.status")["job_id"]==2 and cad("document.revision")==original_design
+            click_control("ui.dock_toggle")
+            wait_for(lambda:rpc("ui.state"),lambda v:not v["dock_expanded"],10)
+            click_control("ui.parameter_revert_global")
+            wait_for(lambda:rpc("ui.state"),lambda v:v["parameter_pending"]=={},10)
+            click_control("ui.dock_toggle")
+            wait_for(lambda:rpc("ui.state"),lambda v:v["dock_expanded"],10)
+            enter_width()
             click_control("ui.parameter_revert")
             wait_for(lambda:rpc("ui.state"), lambda v:v["parameter_pending"] == {}, 10)
             enter_width()
@@ -546,6 +560,23 @@ def main():
             assert abs(original_after["bodies"][0]["volume_mm3"] - 30780) < .001
             cad("engine.execute", {"command":"document.activate","params":{"document_id":edited_design["document_id"]}})
             assert rpc("ui.state")["parameter_pending"] == {}
+            # Discard-and-Run is verified against the unchanged Python input (width 60).
+            click_control("ui.parameter.width_mm")
+            subprocess.run(["xdotool","key","ctrl+a","type","90"],check=True)
+            subprocess.run(["xdotool","key","Return"],check=True)
+            wait_for(lambda:rpc("ui.state"),lambda v:v["parameter_pending"]=={"width_mm":90},10)
+            click_control("build.start")
+            wait_for(lambda:rpc("ui.state"),lambda v:v["pending_run_confirm"],10)
+            click_control("ui.pending_run_discard")
+            rerun=wait_for(lambda:rpc("build.status"),lambda v:v["job_id"]==4 and v["state"]!="running",220)
+            assert rerun["state"]=="success" and rpc("editor.get_source")==source_before
+            rerun_design=cad("document.revision")
+            assert rerun_design["document_id"]!=edited_design["document_id"]
+            assert abs(cad("engine.execute",{"command":"inspect.measure","params":{}})["bodies"][0]["volume_mm3"]-30780)<.001
+            cad("engine.execute",{"command":"document.activate","params":{"document_id":edited_design["document_id"]}})
+            assert abs(cad("engine.execute",{"command":"inspect.measure","params":{}})["bodies"][0]["volume_mm3"]-56980)<.001
+            cad("engine.execute",{"command":"document.activate","params":{"document_id":rerun_design["document_id"]}})
+            evidence["pending_recovery"]={"cancel_preserved":True,"collapsed_revert":True,"discard_run":True,"prior_cad_preserved":True}
             evidence["interactive_parameter_edit"] = {"original":original_after,"edited":edited_measure,
                 "source_preserved":True,"reverted_before_apply":True}
             after = cad("document.revision")

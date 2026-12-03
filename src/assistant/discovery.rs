@@ -7,6 +7,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const MAX_DIRS: usize = 128;
+#[cfg(any(windows,test))]
+mod npm;
 
 struct Known {
     id: &'static str,
@@ -31,7 +33,7 @@ pub struct Candidate {
     pub name: &'static str,
     pub found: bool,
     pub executable: Option<PathBuf>,
-    pub args: &'static [&'static str],
+    pub args: Vec<String>,
     pub install: &'static str,
 }
 
@@ -82,7 +84,17 @@ fn local_directory(path: &Path) -> bool {
 fn detect_in(dirs: &[PathBuf]) -> Vec<Candidate> {
     KNOWN.iter().map(|k| {
         let executable=k.programs.iter().find_map(|program| find_in(program, dirs));
-        Candidate { id:k.id,name:k.name,found:executable.is_some(),executable,args:k.args,install:k.install }
+        let args=k.args.iter().map(|a|(*a).to_owned()).collect::<Vec<_>>();
+        #[cfg(windows)]
+        let (executable,args)=match executable.as_ref().and_then(|path|npm::resolve(k.id,path,dirs)){
+            Some((node,script))=>{
+                let mut launch_args=vec![script];
+                launch_args.extend(args);
+                (Some(node),launch_args)
+            }
+            None=>(executable,args),
+        };
+        Candidate { id:k.id,name:k.name,found:executable.is_some(),executable,args,install:k.install }
     }).collect()
 }
 
@@ -137,5 +149,51 @@ mod tests {
         assert!(dirs.iter().all(|d| d.is_absolute()));
         assert!(dirs.len() <= MAX_DIRS);
         assert_eq!(dirs.iter().filter(|d| d.as_path() == temp.path()).count(), 1);
+    }
+}
+
+#[cfg(all(test,windows,feature="incoming-mcp"))]
+mod windows_tests{
+    use super::*;
+    use crate::assistant::{Phase,Event,connection::{Command,Connection,Launch,Snapshot}};
+    use std::{thread,time::{Duration,Instant}};
+    fn wait(c:&Connection,check:impl Fn(&Snapshot)->bool){
+        let deadline=Instant::now()+Duration::from_secs(15);
+        loop{
+            let state=c.snapshot();
+            assert_ne!(state.phase,Phase::Failed,"Node ACP fixture failed: {:?}",state.error);
+            if check(&state){return;}
+            assert!(Instant::now()<deadline,"Node fixture timeout: {:?}",state.phase);
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    #[ignore="requires Windows Node executable; run mcp-windows-test"]
+    fn windows_npm_adapter_launch(){
+        let dir=tempfile::tempdir().unwrap();
+        let prefix=dir.path().join("npm with spaces");
+        let package=prefix.join("node_modules/@agentclientprotocol/codex-acp");
+        std::fs::create_dir_all(package.join("dist")).unwrap();
+        std::fs::write(prefix.join("codex-acp.cmd"),"@echo off\r\nexit /b 91\r\n").unwrap();
+        std::fs::write(package.join("package.json"),r#"{"name":"@agentclientprotocol/codex-acp","bin":{"codex-acp":"dist/index.js"}}"#).unwrap();
+        std::fs::write(package.join("dist/index.js"),include_str!("../../tests/fixtures/acp_node_peer.js")).unwrap();
+        let mut dirs=vec![prefix.clone()];
+        dirs.extend(search_dirs_in(&|name|std::env::var_os(name),true));
+        let candidate=detect_in(&dirs).into_iter().find(|c|c.id=="codex").unwrap();
+        let executable=candidate.executable.unwrap();
+        assert!(executable.file_name().unwrap().to_string_lossy().eq_ignore_ascii_case("node.exe"));
+        assert_eq!(candidate.args.len(),1);
+        assert!(Path::new(&candidate.args[0]).is_absolute());
+        let mut c=Connection::start(Launch{executable,arguments:candidate.args,directory:dir.path().into()}).unwrap();
+        wait(&c,|s|s.phase==Phase::Ready);
+        c.submit(Command::Prompt("node fixture".into())).unwrap();
+        wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        assert_eq!(c.snapshot().turns[0].events,vec![Event::Text("Node adapter works".into()),Event::Ended]);
+        c.disconnect();
+        wait(&c,|s|s.phase==Phase::Disconnected);
+        let deadline=Instant::now()+Duration::from_secs(5);
+        while !c.finished(){assert!(Instant::now()<deadline);thread::sleep(Duration::from_millis(10));}
+        println!("Windows ACP npm adapter verified: discovered Node executable and absolute script argument");
     }
 }
