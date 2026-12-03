@@ -144,3 +144,7 @@ Het Communication-paneel toont per lokale operatie tijd, verbinding, request-ID,
 ## Assistant agent picker (#91)
 
 Selecteer een gedetecteerde agent (Codex, Claude Code, OpenCode, GitHub Copilot CLI). Refresh zoekt alleen naar lokale adapters. Add agent… maakt een tijdelijk profiel voor een geïnstalleerde agent of aangepast uitvoerbaar bestand met argumenten per regel. API endpoint en Connect zijn in dit setupcheckpoint nog niet beschikbaar. Not installed geeft installatie-instructies; niets wordt automatisch geïnstalleerd of gestart.
+
+### Assistant model authoring (experimental)
+
+In Tools → Assistant, choose **Allow model authoring (current + new models)** before Connect to let that session list, read, create and edit the current ForgeScript model and models it creates. This is separate from sharing a single read-only source revision. Switching the selected model does not change the authorization. Changes are unsaved in-memory source; no files or folders are created as model artifacts. Disconnect revokes access. This option does not grant CAD execution; AI-originated source remains blocked from Run. Run history reads cover retained existing source runs; backend inspection and agent-initiated Run are not available in this milestone. The current ACP working-directory requirement remains in this build.

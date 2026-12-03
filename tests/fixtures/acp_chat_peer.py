@@ -45,7 +45,7 @@ def qualify_mcp(server,path):
     meta={"io.modelcontextprotocol/protocolVersion":"2026-07-28",
           "io.modelcontextprotocol/clientInfo":{"name":"assistant-fixture","version":"1"},
           "io.modelcontextprotocol/clientCapabilities":{}}
-    def call(method,params=None,name=None):
+    def call(method,params=None,name=None,*,denied=False):
         headers={"Accept":"application/json, text/event-stream","Content-Type":"application/json",
                  "Authorization":auth,"MCP-Protocol-Version":"2026-07-28","Mcp-Method":method}
         if name:
@@ -57,13 +57,44 @@ def qualify_mcp(server,path):
             response=conn.getresponse()
             assert response.status==200
             value=json.loads(response.read(2*1024*1024+1))
+            if denied:
+                assert "error" in value or value.get("result",{}).get("isError",False)
+                return None
             assert "error" not in value and not value["result"].get("isError",False)
             return value["result"]
         finally:
             conn.close()
     def tool(name,arguments=None):
         return json.loads(call("tools/call",{"name":name,"arguments":arguments or {}},name)["content"][0]["text"])
-    assert {t["name"] for t in call("tools/list")["tools"]}=={"app_info","connection_status","editor_tabs","editor_read"}
+
+    tools={t["name"] for t in call("tools/list")["tools"]}
+    if tools=={"model_list","model_create","model_read","model_update","run_list","run_read"}:
+        models=tool("model_list")["models"]
+        assert len(models)==1
+        shared=tool("model_read",{"model_id":models[0]["model_id"]})
+        assert shared["source"].startswith("# shared café") and "path" not in shared and "tab_id" not in shared
+        initial={"name":"Agent fixture","source":"# agent-created fixture\nfrom forge import Box\nmodel = Box(1,2,3)\n","request_id":"fixture-create"}
+        created=tool("model_create",initial)
+        assert tool("model_create",initial)==created
+        assert created["model_id"]!=shared["model_id"]
+        assert len(tool("model_list")["models"])==2
+        assert tool("run_list",{"model_id":created["model_id"]})=={"runs":[]}
+        call("tools/call",{"name":"model_read","arguments":{"model_id":"model-1"}},"model_read",denied=True)
+        path.with_suffix(".models").write_text(json.dumps({"port":url.port,"model_id":created["model_id"],"revision":created["revision"]}),encoding="utf-8")
+        def continue_model():
+            # The GUI has now selected a different, ungranted model. The same grant survives.
+            assert tool("model_read",{"model_id":shared["model_id"]})==shared
+            args={"model_id":created["model_id"],"revision":created["revision"],"source":"# agent-updated fixture\nfrom forge import Box\nmodel = Box(4,5,6)\n"}
+            updated=tool("model_update",args)
+            assert updated["revision"]>created["revision"]
+            call("tools/call",{"name":"model_update","arguments":args},"model_update",denied=True)
+            assert tool("model_read",{"model_id":created["model_id"]})["source"]==args["source"]
+            assert len(tool("model_list")["models"])==2
+            assert tool("run_list",{"model_id":created["model_id"]})=={"runs":[]}
+            call("tools/call",{"name":"model_run","arguments":{"model_id":created["model_id"]}},"model_run",denied=True)
+            path.with_suffix(".models_done").write_text(json.dumps({"model_id":created["model_id"],"revision":updated["revision"]}),encoding="utf-8")
+        return continue_model
+    assert tools=={"app_info","connection_status","editor_tabs","editor_read"}
     tabs=tool("editor_tabs")
     assert len(tabs["tabs"])==1
     row=tabs["tabs"][0]
@@ -95,8 +126,15 @@ def main():
     servers=new["params"]["mcpServers"]
     if servers:
         assert len(servers)==1
-        qualify_mcp(servers[0],path)
+        continuation=qualify_mcp(servers[0],path)
         reply(new,{"sessionId":"fixture","configOptions":options("fast")})
+        if continuation:
+            prompt=read()
+            assert prompt["method"]=="session/prompt"
+            assert prompt["params"]["prompt"]==[{"type":"text","text":"update fixture"}]
+            continuation()
+            update("agent_message_chunk",content={"type":"text","text":"Model updated"})
+            reply(prompt,{"stopReason":"end_turn"})
         assert sys.stdin.read()==""
         return
     reply(new,{"sessionId":"fixture","configOptions":options("fast")})
