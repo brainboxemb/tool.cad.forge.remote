@@ -7,7 +7,8 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Assistant authoring: version-bound Forge DEV API index and lookup from the existing qualified modeling contract (#132).
 
 ### Added
-- Explicit Dock/Undock for the Assistant and ForgeScript Editor, preserving model and conversation state (#128).
+- Document-first workbench: Assistant opens beside the editor by default, with document diagnostics in the left column. Undock/Dock moves the same Assistant session to/from a real OS window; no overlapping internal document or Assistant windows (#128).
+- Shared isolated validation worker, revision-bound model validation and Problems pane for human and Assistant source edits (#134).
 
 - Experimental explicit Assistant model-authoring grant using the shared in-memory ForgeScript model and retained source-run results; no agent execution or disk persistence (#119).
 - Retain verified parameters and body measurements for the exact source run, accessible through scoped MCP tools (#119).
