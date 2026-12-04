@@ -1,0 +1,136 @@
+# Modular application and shared runtime integration (#157)
+
+Status: proposal, not a production change. Runtime companion: brainboxemb/lib.rs.cad.forge.runtime#73.
+
+## Maintainer direction
+
+Use normal modules and libraries, individually testable. Prefer one
+user-facing Remote executable. A DLL or separate process is not required
+merely to separate functionality or avoid blocking the editor. Do not
+ship additional programs simply to avoid a dependency/lock change.
+Preserve the agreed common WASM execution architecture for user and
+Assistant source and the shared runtime used by the SolidCraft plugin.
+
+## Current implementation audit
+
+- src/lib.rs already exports headless application modules, including
+  Workspace, ForgeModel, execution, validation, Assistant and MCP.
+  Fast CI already excludes egui, RustPython and SolidCraft.
+- src/main.rs is about 1,077 lines on the inspected dev snapshot. Editor
+  contains application state, orchestration, event-loop and presentation
+  responsibilities. Parameter, communication, validation and Assistant
+  UI already have dedicated modules; reuse rather than replace them.
+- src/validation.rs already implements a revision-bound, debounced
+  asynchronous ValidationService with an injected FnMut backend.
+  It never executes Python/CAD and is independently unit-tested.
+- src/validation_worker.rs adds a supervised fixed sibling executable,
+  stdio JSON protocol, identity handshake, recycling and bounds.
+  Runtime #59 explicitly chose this packaging to avoid changing the
+  consumer lock. Its SourceValidator library interface already exists.
+- src/execution.rs defines Backend, Work, Reply and Execution. Its
+  unit tests inject backends. src/native.rs currently mixes trusted
+  native runtime, staging CAD transport, child supervision, save,
+  publication and parameter-edit operations.
+- src/forge_run.rs owns run history and snapshots but imports BuildOutput
+  from execution; consider moving shared result types to a neutral model
+  contract module if it removes a real dependency cycle.
+- src/assistant.rs and its submodules implement session/protocol state;
+  MCP owner and UI adapters are separate to a degree. Preserve the existing
+  view-independent model API and revision/authorization semantics.
+- ci.yml has independent fast, UI, MCP, validation and geometry profiles,
+  but packaged validation is built separately and depends on a pinned
+  Runtime experimental crate. Improve boundaries rather than multiply
+  build profiles indiscriminately.
+
+## Target dependency direction
+
+```text
+forge-cad-remote.exe (composition root)
+  ├─ Editor / document UI / Problems
+  ├─ Assistant UI
+  ├─ Incoming MCP / local control adapters
+  └─ application services
+      ├─ document workspace + model contracts
+      ├─ Assistant session + scoped model access
+      ├─ validation scheduler + run controller
+      └─ injected runtime and CAD ports
+          ├─ shared Forge Runtime library
+          │   └─ bounded Wasmtime guest (RustPython + Forge)
+          └─ SolidCraft adapter
+              ├─ transport
+              ├─ private CAD transaction
+              └─ verify / publish
+```
+
+This is a logical dependency graph, not a request for a separate Cargo crate
+per module. Core must not depend on egui, Wasmtime, a provider login, a CAD
+process or a filesystem path. Presentation translates user events into
+application commands and reads state; it does not own model/permission
+semantics. Assistant and UI share the same Workspace, validation and run
+services. Do not create a second model store or CAD engine.
+
+Prefer a statically linked shared Rust runtime library; use DLL only if an
+explicit distribution or ABI requirement justifies it. Reuse the existing
+ValidationService injection point with a library adapter. Initialize
+expensive Wasmtime compilation off the UI owner thread, preserve fresh
+bounded guest stores, no CAD during syntax/model validation and no
+native fallback for untrusted source. Keep model origin/revision/grant
+checks independent of the runtime adapter.
+
+WASM isolates guest capabilities but does not isolate a native engine
+crash, abort or host-level memory exhaustion. Measure the failure and
+resource containment requirements. If process isolation is justified,
+compare a private worker mode of the same executable (as the existing
+trusted native worker does) with in-process library invocation. A DLL
+does not add process isolation. Do not remove protection solely to
+reduce file count. Existing two-file preview remains intact until
+the selected replacement passes qualification.
+
+## Independently testable modules and gates
+
+| Boundary | Test without | Representative acceptance |
+| --- | --- | --- |
+| Document/model workspace | UI, runtime, CAD | Model identity, revisions, dirty state, independent tabs, no stale updates |
+| Assistant session/model access | actual provider, CAD, UI | Scripted ACP/MCP peer, session grants, cancellation, scoped models and revision checks |
+| Validation scheduler | actual WASM, GUI, CAD | Injected validator, debounce, stale results, disconnected worker, diagnostics bounds |
+| Runtime library | Remote UI, Assistant, CAD | Existing exact syntax/IR cases, resource and isolation negatives, recovery, version identity |
+| Execution orchestration | CAD, GUI | Fake Backend, run-state transitions, cancellation, history and publication refusal |
+| SolidCraft transport | Forge VM, GUI | Scripted subprocess/transport, deadline, quota, failure latch and cleanup |
+| CAD adapter / staging | GUI, actual Assistant | Real CLI, independent geometry and reopened results, parameter and transaction evidence |
+| Presentation | real provider / CAD where not relevant | Layout, controls, document/Assistant state; actual provider/manual acceptance separately |
+| Portable integration | none of required production components | Same exact dependency identity; full original Linux/Windows acceptance and package checks |
+
+Reuse existing tests and profiles first. In a single configured CI job,
+compile shared targets once, use normal targeted Rust module tests
+(e.g. cargo test --locked --no-default-features --lib validation::tests)
+for iteration, and retain full required acceptance for integration.
+Do not declare stub/filtered tests to be real CAD acceptance.
+Measure compile/startup time, peak memory, artifact size and CI wall
+time before/after; do not make unsupported savings claims.
+
+## Migration order
+
+1. Review Runtime #73 and extract reusable Wasmtime library surface
+   while preserving existing worker and all current tests.
+2. Integrate library behind existing ValidationService and qualify it
+   separately from UI and CAD. Explicitly reconcile Cargo.lock, guest
+   build identity and resource policy. No changes to authoring or run
+   permissions.
+3. Compare containment alternatives and qualify selected integration
+   in Linux/Windows; remove standalone worker packaging, IPC, cache
+   and handshake only if equivalent required checks remain. Keep
+   exact identity checks for the embedded guest and runtime.
+4. Refactor Editor composition in small behavior-preserving slices:
+   move document actions, validation coordination and run handling
+   behind application services; keep thin UI. Split existing native
+   adapter along transport/transaction/publication boundaries only
+   as justified by actual dependencies. Avoid wholesale renaming.
+5. Connect generic WASM execution from Runtime #73 to the same run
+   controller, with the same CAD adapter and no native fallback for
+   untrusted models. Retain all independent geometry/rollback gates.
+   Retire the temporary trusted native execution route only after
+   full WASM acceptance.
+
+No new execution grants, consumer pins, dependency changes or removal
+of executables are authorized by this design-only PR. The current native
+preview and existing qualification evidence remain unchanged.
