@@ -7,3 +7,5 @@ First cross-platform gate 47371754056 failed compiling the UI: TextEditState::st
 Validation-cross 47372761317 passed both OS; actual Linux test diagnostic-navigation-exact-revision passed. Reconcile S85 dev 3844fe11: retain the exact ACP reference sidecar and the independent navigation assertions, both change records and all source-navigation code. Repeat validation-cross with the new pinned guest, then restore fast.
 
 S85 actual Linux navigation passed 47374727521. Windows first attempt failed the unchanged npm ACP discovery deadline; exact failed-job rerun passed, aggregate green. Reconcile integrated private named stage and handoff: only overlapping source change is independent lib module export. No navigation or fixture assertions changed. Restore fast; final integrated preview required after merge.
+
+Combined with S85 WASM editor: validation-cross 47388632871 passed Linux and Windows. Reconciled independent validation resource instrumentation from #223 without changing navigation code or assertions. Restore fast; integrated preview remains required.

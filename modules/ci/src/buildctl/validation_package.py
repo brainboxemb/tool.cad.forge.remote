@@ -9,8 +9,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import tomllib
+
+from .validation_resources import run_self_test
 
 NAME = "forge-validation-worker" + (".exe" if os.name == "nt" else "")
 CASES = {"private-denied", "syntax-error", "guessed-api", "valid-model", "stale-denied", "no-cad-run"}
@@ -171,18 +172,20 @@ def qualify_linked(root: Path, binary: Path, identity: dict) -> dict:
             raise ValueError("Unexpected sibling or changed linked binary")
         if embedded_identity(isolated) != expected:
             raise ValueError("Linked validation guest identity mismatch")
-        start = time.monotonic()
-        proof = json.loads(subprocess.check_output([str(isolated), "--validation-self-test"],
-                                                  cwd=directory, encoding="utf-8", timeout=240))
-        elapsed = time.monotonic() - start
+        proof, elapsed, resources = run_self_test(isolated, cwd=directory)
         if (proof.get("result") != "passed" or proof.get("identity") != expected
                 or set(proof.get("cases", [])) != CASES):
             raise ValueError("Incomplete linked validation acceptance")
         if sorted(p.name for p in Path(directory).iterdir()) != [binary.name]:
             raise ValueError("Linked validation created unexpected files")
     proof.update(binary_sha256=digest(binary), build_identity=identity, no_sibling=True,
-                 binary_bytes=binary.stat().st_size, self_test_seconds=round(elapsed, 3))
+                 binary_bytes=binary.stat().st_size, self_test_seconds=elapsed,
+                 resource_observation=resources)
     (root / "build/linked-validation-acceptance.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+    print("VALIDATION_RESOURCES " + json.dumps({"adapter": "linked", "identity": proof["identity"],
+          "binary_bytes": proof["binary_bytes"], "worker_bytes": proof.get("worker_bytes"),
+          "self_test_seconds": proof["self_test_seconds"], "resource_observation": proof["resource_observation"]},
+          sort_keys=True), flush=True)
     return proof
 
 
@@ -198,10 +201,9 @@ def qualify(root: Path, binary: Path, identity: dict) -> dict:
         raise ValueError("Remote binary does not embed the qualified worker identity")
     # Use the actual compiled Remote binary, actual supervised worker and model
     # grant. No separate fake adapter or alternate source evaluation route.
-    start = time.monotonic()
-    proof = json.loads(subprocess.check_output([str(binary.resolve()), "--validation-self-test"],
-                                             encoding="utf-8", timeout=240))
-    proof["self_test_seconds"] = round(time.monotonic() - start, 3)
+    proof, elapsed, resources = run_self_test(binary.resolve())
+    proof["self_test_seconds"] = elapsed
+    proof["resource_observation"] = resources
     if (proof.get("result") != "passed" or proof.get("identity") != worker_identity
             or set(proof.get("cases", [])) != CASES):
         raise ValueError("Incomplete paired validation acceptance")
@@ -211,6 +213,10 @@ def qualify(root: Path, binary: Path, identity: dict) -> dict:
     proof["worker_bytes"] = (binary.parent / NAME).stat().st_size
     proof["build_identity"] = identity
     (root / "build/validation-acceptance.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+    print("VALIDATION_RESOURCES " + json.dumps({"adapter": "paired", "identity": proof["identity"],
+          "binary_bytes": proof["binary_bytes"], "worker_bytes": proof.get("worker_bytes"),
+          "self_test_seconds": proof["self_test_seconds"], "resource_observation": proof["resource_observation"]},
+          sort_keys=True), flush=True)
     return proof
 
 

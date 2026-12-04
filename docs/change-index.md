@@ -197,3 +197,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Diagnostic source navigation
 
 - [0224-diagnostic-navigation.md](changes/0224-diagnostic-navigation.md) — issue #224.
+
+## Validation resource observation
+
+- [0222-validation-resource-observation.md](changes/0222-validation-resource-observation.md) — issue #222.
