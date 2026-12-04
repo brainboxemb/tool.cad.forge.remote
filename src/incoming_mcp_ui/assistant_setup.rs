@@ -25,11 +25,13 @@ struct Profile {
     arguments:Vec<String>,
 }
 
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+enum Placement { #[default] Docked, Native }
+
 #[derive(Default)]
 pub(super) struct Setup {
     pub(super) open:bool,
-    docked:bool,
-    native_window:bool,
+    placement:Placement,
     rows:Option<Vec<Candidate>>,
     pending:Option<Receiver<Vec<Candidate>>>,
     failed:bool,
@@ -44,14 +46,13 @@ pub(super) struct Setup {
 impl super::Incoming {
     pub fn open_assistant_window(&mut self) {
         self.assistant.open=true;
-        self.assistant.docked=false;
-        self.assistant.native_window=true;
+        self.assistant.placement=Placement::Native;
     }
 }
 
 impl Setup {
     pub(super) fn status(&self)->Value {
-        let mut result=json!({"open":self.open,"docked":self.docked,"scanning":self.pending.is_some(),
+        let mut result=json!({"open":self.open,"docked":self.placement==Placement::Docked,"scanning":self.pending.is_some(),
             "scanned":self.rows.is_some(),"failed":self.failed,
             "candidates":self.rows.as_deref().unwrap_or(&[]).iter().map(|r|
                 json!({"id":r.id,"name":r.name,"found":r.found})).collect::<Vec<_>>(),
@@ -112,9 +113,9 @@ impl Setup {
         self.chat.repaint(ctx);
         if !self.open{self.close_requested();return;}
         // Unsupported native viewport backends keep the document unobscured.
-        if self.native_window && ctx.embed_viewports(){
-            self.native_window=false;
-            self.docked=true;
+        let native_supported=!ctx.embed_viewports();
+        if !native_supported{
+            self.placement=Placement::Docked;
         }
         let active=self.busy();
         let mut open=self.open;
@@ -122,10 +123,9 @@ impl Setup {
         let mut close=false;
         let mut add=false;
         let mut remove=None;
-        let was_docked=self.docked;
-        let mut next_docked=was_docked;
-        let was_native=self.native_window;
-        let mut next_native=was_native;
+        let placement=self.placement;
+        let mut next_placement=placement;
+        let was_native=placement==Placement::Native;
         let native_controls_start=controls.len();
         // The same Setup and Chat state render in exactly one container.
         let mut body=|ui:&mut egui::Ui|{
@@ -138,16 +138,13 @@ impl Setup {
                     let button=ui.button("Close");
                     super::record(controls,"ui.assistant_close",&button);
                     close=button.clicked();
-                    let dock=ui.button(if was_docked{"Undock"}else{"Dock"});
+                    let dock=ui.add_enabled(native_supported,
+                        egui::Button::new(if was_native{"Dock"}else{"Undock"}))
+                        .on_hover_text(if native_supported{"Move the Assistant between the document and its own window"}
+                            else{"Separate OS windows are unavailable on this backend"});
                     super::record(controls,"ui.assistant_dock_toggle",&dock);
                     if dock.clicked(){
-                        next_docked=!was_docked;
-                        next_native=false;
-                    }
-                    if !was_native && !ui.ctx().embed_viewports(){
-                        let separate=ui.button("Separate");
-                        super::record(controls,"ui.assistant_separate_window",&separate);
-                        if separate.clicked(){next_native=true;next_docked=false;}
+                        next_placement=if was_native{Placement::Docked}else{Placement::Native};
                     }
                 });
             });
@@ -211,7 +208,7 @@ impl Setup {
             }
 
         };
-        if was_docked{
+        if placement==Placement::Docked{
             let max=assistant_max_width(root.available_width());
             egui::Panel::right("assistant_dock").resizable(true).default_size(420.0_f32.min(max))
                 .size_range(300.0..=max).show(root,|ui|{
@@ -219,7 +216,7 @@ impl Setup {
                         egui::ScrollArea::vertical().id_salt("assistant_docked_setup").show(ui,|ui|body(ui));
                     }
                 });
-        }else if was_native{
+        }else{
             ctx.show_viewport_immediate(
                 egui::ViewportId::from_hash_of("forge-script-assistant"),
                 egui::ViewportBuilder::default().with_title("ForgeScript Assistant")
@@ -234,10 +231,6 @@ impl Setup {
                             .show(ui,|ui|body(ui));
                     }
                 });
-        }else{
-            egui::Window::new("Assistant").open(&mut open).resizable(true)
-                .default_width(560.0).default_height(580.0).min_width(360.0).min_height(400.0)
-                .vscroll(!active).show(ctx,&mut body);
         }
         drop(body);
         if was_native{
@@ -245,11 +238,10 @@ impl Setup {
                 control["viewport"]=json!("assistant-native");
             }
         }
-        if next_docked!=was_docked || next_native!=was_native || add{
+        if next_placement!=placement || add{
             ctx.request_repaint();
         }
-        self.docked=next_docked;
-        self.native_window=next_native;
+        self.placement=next_placement;
         self.open=open&&!close;
         if !self.open{self.close_requested();return;}
         if let Some(id)=remove{

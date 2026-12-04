@@ -116,7 +116,7 @@ Via Tools → MCP Server… kun je een lokale MCP-server inschakelen voor een ex
 
 ## Assistant setup (optionele ontwikkelbuild)
 
-Tools → Assistant… opent een afzonderlijk setupvenster. Met Refresh installed agents zoekt Remote naar Claude Code, Codex en OpenCode ACP-adapters. Found (unverified) betekent uitsluitend dat een kandidaatbestand is gevonden; versie, login en werking zijn nog niet getest. Er wordt niets gestart, geen toegang verleend en geen modelinformatie gedeeld. Chat en uitvoering zijn nog niet beschikbaar. De standaard portable preview bevat dit onderdeel niet.
+Tools → Assistant… opent het rechterpaneel naast het document. Met Refresh installed agents zoekt Remote naar Claude Code, Codex en OpenCode ACP-adapters. Found (unverified) betekent uitsluitend dat een kandidaatbestand is gevonden; versie, login en werking zijn nog niet getest. Er wordt niets gestart, geen toegang verleend en geen modelinformatie gedeeld. Chat en uitvoering zijn nog niet beschikbaar. De standaard portable preview bevat dit onderdeel niet.
 
 ## Live Communication (ontwikkelcheckpoint)
 
@@ -153,10 +153,10 @@ Connect is the explicit session-start action for model authoring. Read-only and 
 
 Assistant tool activity is updated in place for each tool within a turn. Sparse progress updates retain the last reported title and status. Transcript and transport bounds still apply.
 
-The Assistant dialog uses right-aligned user bubbles, left-aligned selectable replies, Copy controls, elapsed times, expandable tool activity and a fixed bottom composer. Fenced code is formatted; full Markdown and message queueing are not yet supported. Ctrl+Enter sends while ready. Docking is a later milestone.
+The Assistant dialog uses right-aligned user bubbles, left-aligned selectable replies, Copy controls, elapsed times, expandable tool activity and a fixed bottom composer. Fenced code is formatted; full Markdown and message queueing are not yet supported. Ctrl+Enter sends while ready. The Assistant can be docked beside the document or moved to its own OS window.
 
 Model access status distinguishes awaiting tool discovery, tools discovered, and tools used. These indicate successful authenticated owner requests on the current grant, not proof of the installed provider's general capabilities. If access is revoked, reconnect instead of silently falling back to chat-only.
 
 The model-authoring Assistant can discover the exact installed Forge DEV modeling contract with api_index(category="index"), then a category, and api_lookup(name="primitives3d.box") or another exact operation ID. The reference is the existing upstream generated modeling.json, including real syntax, argument constraints and examples, not guessed API names. A mismatched installed snapshot withholds the reference. Upstream modeling support is not the application's Run capability. The full Forge-owned modeling skill and automatic source validation are separate follow-up work.
 
-The first docking slice lets you move the Assistant between its floating dialog and a resizable right-hand dock, and the ForgeScript Editor between the central dock and a floating window. Dock/Undock moves the same session and models; closing the floating Editor redocks it without losing unsaved source. Free tab dragging, arbitrary panel layouts and persistence across restarts are not yet implemented.
+De ForgeScript Editor blijft het hoofdvenster met documenttabs, Problems, Output en Parameters. Tools → Assistant… opent standaard het rechterpaneel. Sleep de scheidingsrand om de breedte te wijzigen. Met **Undock** verhuist dezelfde Assistant-sessie naar een zelfstandig OS-venster; **Dock** brengt die terug. Het document wordt niet vervangen en er wordt geen nieuwe sessie gestart. Sluit je het afzonderlijke Assistant-venster, dan wordt de sessie beëindigd en de toegang ingetrokken, zonder het document te sluiten. Op een platform zonder afzonderlijke viewports blijft de Assistant gedockt. De gekozen modus blijft gedurende de applicatiesessie behouden; opslaan van layout en monitorposities tussen herstarts volgt later. Windows Codex en meerdere monitoren moeten nog handmatig worden geaccepteerd.
