@@ -86,6 +86,10 @@ A future qualified general execution path calls the existing Forge EmbeddedConne
 
 Use existing [build profiles](developer_manual.md) and do not multiply them merely to label modules. Never replace real CAD acceptance with a stub or cached proof.
 
+## Repository architecture
+
+Follow the [shared Rust standard and Remote-specific transition](rust_standard.md). Keep the application composition root thin, use the standard Cargo dependency graph and retain real integration tests. Historical synthetic probes belong in Git history; still-relevant real qualification harnesses belong in regression tests. No new standalone cache or runtime implementation.
+
 ## Durable decisions
 
 - Main stable, dev active; independent accepted milestones merge into dev. No release without qualified exact artifacts and explicit approval.
