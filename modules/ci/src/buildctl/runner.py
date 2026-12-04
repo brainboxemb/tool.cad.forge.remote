@@ -157,6 +157,26 @@ class Build:
     def validation_acceptance(self):
         self.report["validation_acceptance"] = validation_package.qualify(ROOT, self._executable("forge-cad-remote"), self.identity)
 
+    def validation_comparison(self):
+        from . import validation_comparison
+
+        def build_adapter(adapter, expected, guest, directory):
+            self.validation_identity = expected
+            self.validation_guest = guest if adapter == "linked" else None
+            features = "incoming-mcp,linked-validation" if adapter == "linked" else "incoming-mcp"
+            self._cargo(f"comparison-{adapter}-build", "build", "--no-default-features",
+                        "--features", features, "--bin", "forge-cad-remote")
+            binary = directory / self._executable("forge-cad-remote").name
+            shutil.copy2(self._executable("forge-cad-remote"), binary)
+            return binary
+
+        try:
+            self.report["validation_comparison"] = validation_comparison.compare(
+                ROOT, self.runtime_path, self.identity, self._command, build_adapter)
+        finally:
+            self.validation_guest = None
+            self.validation_identity = None
+
     def _assistant_features(self):
         return ("--features", "incoming-mcp") if assistant_desktop(self.actions) else ()
 
