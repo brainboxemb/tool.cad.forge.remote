@@ -30,7 +30,7 @@ Main document window (egui)
 | --- | --- |
 | `workspace.rs`, `forge_model.rs`, `document.rs` | Sole owner of source identity, revisions, dirty state and tab selection. |
 | `commands.rs`, `document_commands.rs`, `document_io.rs` | Shared semantic command contract, pure availability, in-memory edits and guarded file operations. |
-| `execution.rs`, `forge_run.rs`, `parameters.rs` | Asynchronous run coordination, immutable run history, confirmed/pending parameter values. |
+| `execution.rs`, `forge_run.rs`, `parameters.rs`, `parameter_state.rs` | Asynchronous run coordination, immutable run history, accepted parameter observations and revision-bound drafts. |
 | `validation.rs`, `validation_worker.rs` | Debounced syntax and explicit semantic checks; current process adapter and strict diagnostic contract. |
 | `assistant.rs` and children | ACP conversation, discovery, process lifecycle, session-scoped model authorization. |
 | `model_access.rs`, `mcp_bridge.rs`, `mcp_server.rs`, `incoming_mcp.rs` | Owner-dispatched MCP model tools, scoped access and revocation. |
