@@ -153,3 +153,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Portable package checksums
 
 - [0196-portable-checksums.md](changes/0196-portable-checksums.md) — issue #196.
+
+## Document run history
+
+- [0208-run-history.md](changes/0208-run-history.md) — issue #208.
