@@ -1,0 +1,5 @@
+# Parameter observation state (#167)
+
+Refs #165/#157. Move confirmed user rows, full observed table and revision-bound draft out of Editor into a headless application module. Execution still owns the CAD connection, pending operation, immutable snapshot and permission/identity checks; presentation still owns filter/widgets and scheduling. Existing UI/control JSON fields unchanged. Commit the projected observations only after Execution accepts the reply, unlike the former pre-completion assignment. Clear all parameter state on failed or unexpected reply, connection change and worker loss; never create an editable draft without verified binding and valid rows. This intentional fail-closed change prevents displaying unaccepted observations. No changes to native backend, modeling API, runtime pin, dependency, CAD publication, AI-origin guard or geometry fixtures.
+
+Tests: direct headless accepted build, named/feature row projection, same/changed revision refresh, wrong document, error/unexpected reply, clear/revert and malformed draft denial. Qualify actual consumer geometry/desktop and existing MCP UI tests, restore fast. No Windows GUI/manual claim.
