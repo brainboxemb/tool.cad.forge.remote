@@ -206,7 +206,7 @@ class Build:
             raise ValueError("Expected one checksum-qualified SolidCraft CLI")
         env=dict(os.environ,FORGE_TEST_SOLIDCRAFT_CLI=str(candidates[0].resolve()))
         self._cargo("staging-host-adapter","test","--no-default-features","--lib",
-                    "process_transport::solidcraft_stage::actual_host","--","--ignored","--nocapture",env=env)
+                    "process_transport::solidcraft_stage::actual_host","--","--ignored","--test-threads=1","--nocapture",env=env)
 
     def wasm_cad_lock(self):
         # Explicit maintenance profile; normal gates always consume the committed lock.

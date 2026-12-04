@@ -8,10 +8,46 @@ pub(crate) const MAX_EDIT_SNAPSHOT: u64 = 16 * 1024 * 1024;
 pub(crate) fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempfile::TempDir,
                  workspace: &Path, output: &Path, result: Value, operation: &str)
                  -> Result<BuildOutput, String> {
+    publish(cli,port,expected,stage,workspace,output,result,operation,None)
+}
+
+// The experimental named path uses the same desktop publisher, but only
+// after an independently reopened private stage and owner authorization.
+#[cfg(any(test,all(target_os="linux",feature="wasm-staging")))]
+pub(crate) fn publish_verified_stage(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,
+    workspace:&Path,output:&Path,result:Value,bytes:&[u8],version:&str,deadline:std::time::Instant,active:&dyn Fn()->bool)
+    ->Result<BuildOutput,String>{
+    publish(cli,port,expected,stage,workspace,output,result,"build",Some(Verification{bytes,version,deadline,active}))
+}
+
+struct Verification<'a>{bytes:&'a [u8],version:&'a str,deadline:std::time::Instant,active:&'a dyn Fn()->bool}
+
+fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&Path,
+    output:&Path,result:Value,operation:&str,verification:Option<Verification<'_>>)
+    ->Result<BuildOutput,String>{
     // Capture before the desktop opens the file; never use a mutable path for a later edit.
-    let snapshot = capture_snapshot(output);
+    if verification.as_ref().is_some_and(|verified|!(verified.active)()){
+        return Err("Staged publication authorization expired or was revoked".into());
+    }
+    let snapshot = if verification.is_none(){capture_snapshot(output)}else{None};
     let mut desktop = Session::desktop(cli, port, Some(workspace), &["execute", "open", "documents"])?;
+    if let Some(verified)=&verification{
+        let observed=desktop.app_build().ok_or("Desktop version unavailable before publication")?;
+        if observed.version!=verified.version||expected.host_build.as_ref().is_none_or(|build|
+            build.version!=observed.version||build.commit!=observed.commit){
+            return Err("Desktop build changed before publication".into());
+        }
+        if std::time::Instant::now()>=verified.deadline{return Err("Staged Run expired before publication".into());}
+    }
     check_token(&mut desktop, expected)?;
+    if let Some(verified)=&verification{
+        if !verified_bytes_match(output,verified.bytes){
+            return Err("Verified stage bytes changed before publication".into());
+        }
+        if std::time::Instant::now()>=verified.deadline||!(verified.active)(){
+            return Err("Staged publication authorization expired or was revoked".into());
+        }
+    }
     // From here the desktop may have opened the file even if its reply is lost. Keep it.
     let _retained_directory = stage.keep();
     let path = output.to_str().ok_or("Non-UTF-8 generated design path")?;
@@ -19,7 +55,7 @@ pub(crate) fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempf
         .map_err(|e| format!("Build staged at {path}, but desktop open failed or outcome is unknown: {e}"))?;
     // Publication already succeeded. An observation failure must not turn it into
     // a failed/retried build. Only retain a connection to a newly observed tab.
-    let mut reply = json!({"mode":"native","operation":operation,"design_path":path,"build":result,"desktop_open":opened});
+    let mut reply = json!({"mode":if verification.is_some(){"wasm"}else{"native"},"operation":operation,"design_path":path,"build":result,"desktop_open":opened});
     match desktop.native_token() {
         Ok(current) if current.document_id != expected.document_id && published_tab(&mut desktop, &current, path) => {
             let parameters = desktop.native_call("parameters.list", json!({"filter":"user"}));
@@ -50,8 +86,13 @@ pub(crate) fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempf
         }
         _ => reply["connection_warning"] = json!("Published design, but could not verify new active tab; reconnect."),
     }
-    let snapshot = if reply["connection"].is_object() && reply["parameters"].is_array() { snapshot } else { None };
+    // Named WASM publication does not grant native parameter editing.
+    let snapshot = if verification.is_none() && reply["connection"].is_object() && reply["parameters"].is_array() { snapshot } else { None };
     Ok(BuildOutput { result: reply, snapshot })
+}
+
+fn verified_bytes_match(path:&Path,bytes:&[u8])->bool{
+    capture_snapshot(path).as_deref()==Some(bytes)
 }
 
 fn capture_snapshot(path: &Path) -> Option<Arc<[u8]>> {
@@ -180,6 +221,8 @@ mod tests {
         let captured = capture_snapshot(&path).unwrap();
         std::fs::write(&path, b"changed").unwrap();
         assert_eq!(&*captured, b"verified");
+        assert!(!verified_bytes_match(&path,&captured));
+        assert!(verified_bytes_match(&path,b"changed"));
         let file = std::fs::File::create(&path).unwrap();
         file.set_len(MAX_EDIT_SNAPSHOT + 1).unwrap();
         drop(file);

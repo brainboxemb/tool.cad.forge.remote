@@ -38,20 +38,7 @@ impl StagePeer<NamedCommand> for Peer {
 }
 
 pub(super) fn qualify(host:&mut SourcePythonHost,cli:&Path,report:&mut Value)->Result<(),String> {
-    let contract:Value=serde_json::from_str(include_str!("../fixtures/named/manifest.json")).map_err(super::string)?;
-    let mut schemas=BTreeMap::new();
-    for (name,raw) in [
-        ("solid.box",include_str!("../fixtures/named/solid.box.json")),
-        ("solid.sphere",include_str!("../fixtures/named/solid.sphere.json")),
-        ("inspect.measure",include_str!("../fixtures/named/inspect.measure.json")),
-    ] {
-        let records:Vec<Value>=serde_json::from_str(raw).map_err(super::string)?;
-        if records.len()!=1 {return Err("Expected one reviewed schema record".into());}
-        schemas.insert(name.to_owned(),records.into_iter().next().unwrap());
-    }
-    if contract["backend_version"]!=BACKEND_VERSION||contract["registry_sha256"]!=REGISTRY_SHA256 {
-        return Err("Reviewed manifest differs from shared host".into());
-    }
+    let (contract,schemas)=reviewed()?;
     let box_source="from forge import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
     let sphere_source="from forge import Sphere\nmodel = Sphere(r=5,name='RoundBody').move(x=12,y=-3,z=7)\n";
     let mixed="from forge import Box, Sphere\nplate = Box(60,40,10,name='FixtureBody')\nball = Sphere(r=5,name='RoundBody').move(x=80,y=-3,z=7)\n";
@@ -112,6 +99,268 @@ except RuntimeError:
         println!("Actual named WASM CAD verified: {name}");
     }
     Ok(())
+}
+
+fn reviewed()->Result<(Value,BTreeMap<String,Value>),String>{
+    let (contract,schemas)=forge_cad_remote::wasm_contract::reviewed()?;
+    if contract["backend_version"]!=BACKEND_VERSION||contract["registry_sha256"]!=REGISTRY_SHA256{
+        return Err("Reviewed manifest differs from shared host".into());
+    }
+    Ok((contract,schemas))
+}
+
+// Independent direct control observations below are fixture-only, not a new
+// application backend or guest-accessible command path.
+pub(super) fn qualify_publication(host:SourcePythonHost,cli:&Path,port:u16,report:&mut Value)->Result<(),String>{
+    use std::sync::{Arc,Mutex};
+    let host=Arc::new(Mutex::new(host));
+    use forge_cad_remote::{execution::{Execution,Reply,observe_staged_desktop},workspace::Workspace,
+        forge_model::Origin,forge_run::RunState};
+    let (contract,schemas)=reviewed()?;
+    let cli_text=cli.to_str().ok_or("Non-UTF-8 CLI")?;
+    let connect=||->Result<Execution,String>{
+        let mut owner=Execution::default();
+        owner.configure(cli_text.to_owned(),port)?;
+        owner.begin_connect()?;
+        owner.complete(Reply::Connected(observe_staged_desktop(cli_text,port)))?;
+        Ok(owner)
+    };
+    let create=||->Result<Workspace,String>{
+        let mut w=Workspace::default();
+        w.set_source("from forge import Box\nmodel = Box(60,40,10,name='FixtureBody')\n",w.revision(),true)?;
+        Ok(w)
+    };
+    let revision=||fixture_cad(port,"document.revision",json!({}));
+    let exec=|name:&str,params:Value|fixture_cad(port,"engine.execute",json!({"command":name,"params":params}));
+    exec("file.new",json!({"name":"WASM publication sentinel","new_tab":true}))?;
+    exec("solid.box",json!({"length":7,"width":8,"height":9}))?;
+    let original=revision()?;
+    let original_measure=exec("inspect.measure",json!({}))?;
+    let original_tabs=exec("document.list",json!({}))?;
+    if original_measure["body_count"]!=1||original_measure["bodies"][0]["volume_mm3"].as_f64().is_none_or(|v|(v-504.).abs()>0.001){
+        return Err("Sentinel geometry mismatch".into());
+    }
+    for case in ["source-stale","permission-revoked","wrong-owner","owner-lost","desktop-stale","publish"]{
+        let mut workspace=create()?;
+        let model=workspace.active_model();
+        let mut owner=connect()?;
+        let (id,request)=owner.begin_staged_model_run(&model)?;
+        let source=request.source().as_bytes().to_vec();
+        let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(super::debug)?;
+        let run=host.lock().map_err(|_|"Named host unavailable")?.run_named(&source,Peer{stage,fault:Fault::None,native_trace:vec![]})?;
+        let guest=run.guest?;
+        let state=run.state;
+        if state.policy.failure().is_some()||!state.policy.finished()||guest["ok"]!=true{
+            return Err(format!("{case}: shared named policy failed"));
+        }
+        let verified=state.peer.stage.finish_bound(state.policy.bodies()).map_err(super::debug)?;
+        verify_geometry("named-box",&verified.evidence()["geometry"],&guest)?;
+        let proof=verified.evidence().clone();
+        if !owner.busy()||owner.model_run(id).is_none_or(|run|run.state!=RunState::Running){
+            return Err("Run owner did not retain busy state".into());
+        }
+        let mut evidence=json!({"case":case,"private_stage":proof,"published":false});
+        match case{
+            "source-stale"=>{
+                workspace.update_model(model.summary.id,model.summary.revision,"model = Box(1,2,3)",Origin::Local)?;
+                if owner.authorize_staged_publication(verified,&workspace.active_model()).is_ok(){
+                    return Err("Stale source was authorized".into());
+                }
+            }
+            "permission-revoked"=>{
+                workspace.mark_ai_origin();
+                if owner.authorize_staged_publication(verified,&workspace.active_model()).is_ok(){
+                    return Err("Revoked permission was authorized".into());
+                }
+            }
+            "wrong-owner"=>{
+                let mut other=connect()?;
+                let (other_id,_request)=other.begin_staged_model_run(&model)?;
+                if other.authorize_staged_publication(verified,&model).is_ok()||!other.busy(){
+                    return Err("Wrong owner accepted stage or lost unrelated job".into());
+                }
+                let _=other.reject_staging(other_id,"fixture cancelled unrelated stage");
+                let _=owner.reject_staging(id,"fixture discarded foreign stage");
+            }
+            "owner-lost"=>{
+                let permit=owner.authorize_staged_publication(verified,&workspace.active_model())?;
+                owner.worker_lost();
+                if !matches!(permit.publish(),Reply::Built(Err(_))){
+                    return Err("Revoked owner permit published".into());
+                }
+            }
+            "desktop-stale"=>{
+                let permit=owner.authorize_staged_publication(verified,&workspace.active_model())?;
+                exec("file.new",json!({"name":"Changed desktop fixture","new_tab":true}))?;
+                let changed=revision()?;
+                let before=exec("document.list",json!({}))?;
+                if owner.complete(permit.publish()).is_ok()||revision()!=Ok(changed.clone())
+                    ||exec("document.list",json!({}))?!=before{
+                    return Err("Stale desktop was changed by publication".into());
+                }
+                exec("document.activate",json!({"document_id":original["document_id"]}))?;
+                evidence["stale_desktop_denied"]=json!(true);
+            }
+            "publish"=>{
+                let permit=owner.authorize_staged_publication(verified,&workspace.active_model())?;
+                if !owner.busy(){return Err("Owner became idle before publication".into());}
+                owner.complete(permit.publish())?;
+                let observed=revision()?;
+                let measurement=exec("inspect.measure",json!({}))?;
+                verify_geometry("named-box",&measurement,&guest)?;
+                let result=owner.build_status();
+                let retained=owner.model_run(id).ok_or("Missing Run history")?.measurement_json();
+                if observed["document_id"]==original["document_id"]||result["result"]["mode"]!="wasm"
+                    ||result["result"]["connection"]["document_id"]!=observed["document_id"]
+                    ||retained["state"]!="available"||retained["model_revision"]!=model.summary.revision
+                    ||retained["measurement"]["bodies"][0]["volume_mm3"].as_f64().is_none_or(|v|(v-24000.).abs()>0.001)
+                    ||!owner.connected()||owner.parameter_binding(workspace.active_id(),workspace.revision()).is_some(){
+                    return Err("Published Run observation mismatch".into());
+                }
+                let tabs=exec("document.list",json!({}))?;
+                if !tabs["documents"].as_array().is_some_and(|rows|rows.iter().any(|r|r["document_id"]==original["document_id"])){
+                    return Err("Original tab was replaced".into());
+                }
+                evidence["published"]=json!(true);
+                evidence["desktop_geometry"]=measurement;
+                evidence["run_measurement"]=retained;
+                evidence["published_revision"]=observed.clone();
+                exec("document.activate",json!({"document_id":original["document_id"]}))?;
+            }
+            _=>unreachable!(),
+        }
+        if case!="publish"&&owner.model_run(id).is_none_or(|run|run.state!=RunState::UnknownOrFailed||run.measurement_json()["state"]!="unavailable"){
+            return Err(format!("{case}: denied Run became a success"));
+        }
+        if owner.busy()||revision()?["document_id"]!=original["document_id"]
+            ||revision()?["revision"]!=original["revision"]||exec("inspect.measure",json!({}))?!=original_measure{
+            return Err(format!("{case}: original desktop not preserved"));
+        }
+        if ["source-stale","permission-revoked","wrong-owner","owner-lost"].contains(&case)
+            &&exec("document.list",json!({}))?!=original_tabs{
+            return Err(format!("{case}: denied stage opened a tab"));
+        }
+        evidence["original_preserved"]=json!(true);
+        report["cases"].as_array_mut().unwrap().push(evidence);
+        println!("Actual owner-authorized WASM desktop case verified: {case}");
+    }
+    // The existing application Job, not a second controller or interpreter,
+    // now exercises the same actual shared guest and CAD publisher.
+    for case in ["job-publish","job-denied","job-owner-lost"]{
+        use forge_cad_remote::execution_job::{Event,Job};
+        use forge_cad_remote::communication;
+        let mut workspace=create()?;
+        if case=="job-denied"{
+            workspace.set_source("from _forge_host import call\ncall('document.open','{}')\n",workspace.revision(),true)?;
+        }
+        let model=workspace.active_model();
+        let before=exec("document.list",json!({}))?;
+        let mut owner=connect()?;
+        let (id,request)=owner.begin_staged_model_run(&model)?;
+        let host=host.clone();
+        let contract=contract.clone();
+        let schemas=schemas.clone();
+        let mut job=Job::start_staged(request,move|request|{
+            communication::record("Actual named WASM stage");
+            let source=request.source().as_bytes().to_vec();
+            let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(super::debug)?;
+            let run=host.lock().map_err(|_|"Named host unavailable")?.run_named(&source,
+                Peer{stage,fault:Fault::None,native_trace:vec![]})?;
+            let state=run.state;
+            if state.policy.failure().is_some()||!state.policy.finished()||run.guest.as_ref().is_err()
+                ||run.guest.as_ref().is_ok_and(|guest|guest["ok"]!=true){
+                state.peer.stage.discard().map_err(super::debug)?;
+                return Err("Shared named policy denied source".into());
+            }
+            state.peer.stage.finish_bound(state.policy.bodies()).map_err(super::debug)
+        },||{})?;
+        let deadline=Instant::now()+Duration::from_secs(35);
+        let mut evidence=json!({"case":case,"published":false});
+        let mut stage_seen=false;
+        loop{
+            if Instant::now()>=deadline{return Err(format!("{case}: Job timed out"));}
+            match job.poll(){
+                Event::Pending(_)=>std::thread::sleep(Duration::from_millis(10)),
+                Event::StageReady(reported,verified,_)=>{
+                    if reported!=id||!owner.busy()||stage_seen||case=="job-denied"{
+                        return Err("Unexpected staged Job event".into());
+                    }
+                    stage_seen=true;
+                    evidence["private_stage"]=verified.evidence().clone();
+                    let permit=owner.authorize_staged_publication(verified,&workspace.active_model())?;
+                    if case=="job-owner-lost"{
+                        owner.worker_lost();
+                        // Even a previously authorized permit cannot publish now.
+                        job.authorize(permit)?;
+                    }else{job.authorize(permit)?;}
+                }
+                Event::StageFailed(reported,error,trace)=>{
+                    if case!="job-denied"||reported!=id||stage_seen||!trace.text().contains("Actual named WASM stage"){
+                        return Err(format!("{case}: unexpected stage failure {error}"));
+                    }
+                    let _=owner.reject_staging(id,&error);
+                    break;
+                }
+                Event::Completed(reply,trace)=>{
+                    if !stage_seen||!trace.text().contains("Actual named WASM stage")
+                        ||!trace.text().contains("Run owner authorized desktop publication"){
+                        return Err("Lost continuous staged Job trace".into());
+                    }
+                    if case=="job-owner-lost"{
+                        if !matches!(reply,Reply::Built(Err(_))){return Err("Revoked Job permit published".into());}
+                        break;
+                    }
+                    if case!="job-publish"{return Err("Unexpected staged completion".into());}
+                    owner.complete(reply)?;
+                    let published=revision()?;
+                    let measurement=exec("inspect.measure",json!({}))?;
+                    let retained=owner.model_run(id).ok_or("Missing async Run")?.measurement_json();
+                    if published["document_id"]==original["document_id"]||retained["state"]!="available"
+                        ||retained["model_revision"]!=model.summary.revision
+                        ||measurement["bodies"][0]["volume_mm3"].as_f64().is_none_or(|v|(v-24000.).abs()>0.001)
+                        ||retained["measurement"]["bodies"][0]["volume_mm3"].as_f64().is_none_or(|v|(v-24000.).abs()>0.001){
+                        return Err("Async Run publication observation mismatch".into());
+                    }
+                    evidence["published"]=json!(true);
+                    evidence["desktop_geometry"]=measurement;
+                    evidence["run_measurement"]=retained;
+                    evidence["continuous_trace"]=trace.as_json();
+                    exec("document.activate",json!({"document_id":original["document_id"]}))?;
+                    break;
+                }
+                Event::Lost(_)=>return Err(format!("{case}: staged worker lost")),
+            }
+        }
+        if owner.busy()||revision()?["document_id"]!=original["document_id"]
+            ||exec("inspect.measure",json!({}))?!=original_measure{
+            return Err(format!("{case}: original desktop not preserved"));
+        }
+        if case!="job-publish"&&(exec("document.list",json!({}))?!=before
+            ||owner.model_run(id).is_none_or(|run|run.state!=RunState::UnknownOrFailed)){
+            return Err(format!("{case}: denied Job changed desktop or history"));
+        }
+        evidence["original_preserved"]=json!(true);
+        report["cases"].as_array_mut().unwrap().push(evidence);
+        println!("Actual asynchronous WASM editor Job verified: {case}");
+    }
+    Ok(())
+}
+
+fn fixture_cad(port:u16,method:&str,params:Value)->Result<Value,String>{
+    use std::{io::{BufRead,BufReader,Read,Write},net::{TcpStream,SocketAddr},path::PathBuf};
+    let directory=std::env::var_os("SOLIDCRAFT_CONTROL_DIR").ok_or("Missing fixture control directory")?;
+    let token=std::fs::read_to_string(PathBuf::from(directory).join(format!("{port}.token"))).map_err(super::string)?;
+    let address=SocketAddr::from(([127,0,0,1],port));
+    let mut stream=TcpStream::connect_timeout(&address,Duration::from_secs(10)).map_err(super::string)?;
+    stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(super::string)?;
+    stream.set_write_timeout(Some(Duration::from_secs(10))).map_err(super::string)?;
+    let request=json!({"id":1,"method":method,"params":params,"token":token.trim()});
+    writeln!(stream,"{request}").map_err(super::string)?;
+    let mut line=String::new();
+    BufReader::new(stream).take(16*1024*1024).read_line(&mut line).map_err(super::string)?;
+    let value:Value=serde_json::from_str(&line).map_err(super::string)?;
+    if value["ok"]!=true{return Err(format!("Fixture CAD command {method} failed"));}
+    Ok(value["result"].clone())
 }
 
 fn verify_geometry(name:&str,geometry:&Value,guest:&Value)->Result<(),String> {

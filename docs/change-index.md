@@ -186,10 +186,18 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0217-named-cad-stage.md](changes/0217-named-cad-stage.md) — issue #217.
 
+## Owner-authorized named WASM publication
+
+- [0226-wasm-publication.md](changes/0226-wasm-publication.md) — issue #226.
+
+## Asynchronous editor WASM Run job
+
+- [0231-editor-wasm-run.md](changes/0231-editor-wasm-run.md) — issue #231.
+
 ## Validation resource observation
 
 - [0222-validation-resource-observation.md](changes/0222-validation-resource-observation.md) — issue #222.
 
-## Controlled validation resource comparison
+## Controlled validation adapter comparison
 
 - [0228-validation-comparison.md](changes/0228-validation-comparison.md) — issue #228.
