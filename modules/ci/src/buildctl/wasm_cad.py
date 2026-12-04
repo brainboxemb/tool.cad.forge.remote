@@ -124,12 +124,19 @@ def test(cli):
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
     module = RUNTIME / "build/forge_staged_python.wasm"
     if (proof["result"], proof["wat_cases"], proof["python_cases"], proof["guest_sha256"]) != (
-            "passed", 18, 9, digest(module)):
+            "passed", 25, 9, digest(module)):
         raise ValueError("Shared guest qualification mismatch")
+    if proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]:
+        raise ValueError("Shared guest lock identity mismatch")
     dynamic = RUNTIME / "build/forge_staged_source.wasm"
     dynamic_proof = json.loads((RUNTIME / "build/staged-source-verification.json").read_text())
     if (dynamic_proof["result"] != "passed" or dynamic_proof["guest_sha256"] != digest(dynamic)
-            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]):
+            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]
+            or dynamic_proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]
+            or dynamic_proof.get("parameter_cases") != ["direct-reference", "bad-parameter-reply", "unknown-reference",
+                "default-mode-denial", "parameter-fresh-recovery"]
+            or dynamic_proof.get("hole_cases") != ["four-countersinks", "simple-hole", "edge-denied",
+                "overlap-denied", "default-hole-denied", "hole-fresh-recovery"]):
         raise ValueError("Shared dynamic guest qualification mismatch")
     target = ROOT / ".cache/wasm-cad-target"
     command("cargo", "build", "--locked", "--manifest-path", QUALIFICATION / "Cargo.toml",
