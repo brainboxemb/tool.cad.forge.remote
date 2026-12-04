@@ -10,9 +10,9 @@ Updated 2026-12-05. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AG
 
 ## Active integration and next actions
 
-1. #242/#243 merged at f6086103: actual unchanged Simple Box, six private cases and real editor original/height variant, read-only observation passed 47442519982; final fast 47444131702 passed. Earlier timeout remains tracked in #246. Do not equate native qualification with actual WASM execution.
+1. #242/#243 merged at f6086103: actual unchanged Simple Box, six private cases and real editor original/height variant, read-only observation passed 47442519982; final fast 47444131702 passed. The earlier save timeout recurred in #248 gate 47445293750; #249 contains the measured persistence fix (#246). Do not equate native qualification with actual WASM execution.
 2. #244/#245 generic owned-body create/change/consume policy integrated; authored CSG private gate 47442357447 passed five cases; #248 now reconciles with #243 and qualifies the reviewed union in the real editor. No per-shape runtime modes or geometry implementation. Existing quotas until measured need.
-3. #249 Windows private native staging prerequisite: cross gate 47443368073 passed all six Windows actual CAD cases after separating host-only save deadline (#246); exact consumer lock and non-test build qualification still needed. Windows WASM preview #247 after CSG Cube; then actual parameter UI edits, broader catalog and HUB75 models. No native fallback.
+3. #249 Windows private native staging prerequisite: cross gate 47443368073 passed all six Windows actual CAD cases after separating host-only save deadline (#246); exact consumer lock and non-test build passed 47444380858; reconciled #249 candidate a483e1ac cross gate 47445726910. #248 incorporates the exact candidate before new real editor qualification; integrate #249 first. Windows WASM preview #247 after CSG Cube; then actual parameter UI edits, broader catalog and HUB75 models. No native fallback.
 
 ## Guardrails
 

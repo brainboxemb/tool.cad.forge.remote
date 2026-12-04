@@ -13,7 +13,7 @@ pub(crate) fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempf
 
 // The experimental named path uses the same desktop publisher, but only
 // after an independently reopened private stage and owner authorization.
-#[cfg(any(test,all(target_os="linux",feature="wasm-staging")))]
+#[cfg(any(test,all(any(target_os="linux",windows),feature="wasm-staging")))]
 pub(crate) fn publish_verified_stage(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,
     workspace:&Path,output:&Path,result:Value,bytes:&[u8],version:&str,deadline:std::time::Instant,active:&dyn Fn()->bool)
     ->Result<BuildOutput,String>{
