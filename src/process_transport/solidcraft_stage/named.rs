@@ -79,9 +79,10 @@ impl NamedStage {
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
         let admission=self.policy.admit(name,params)?;
         let terminal=matches!(&admission,Admission::Measure);
+        let declaration=matches!(&admission,Admission::Declare(..));
         let value=self.session.as_mut().ok_or(StageFailure::Sequence)?.tool("execute",
             json!({"command":name,"params":params}),Budget::Callback,deadline)?;
-        let normalized=if terminal{normalize_measurement(&value)}else{normalize_creation(&value)}
+        let normalized=if terminal{normalize_measurement(&value)}else if declaration{Some(value)}else{normalize_creation(&value)}
             .ok_or(StageFailure::Backend)?;
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
         self.policy.accept(admission,&normalized)?;
@@ -110,6 +111,10 @@ impl NamedStage {
         let root = self.workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
         let path = root.join("named-model.sc");
         let mut session = self.session.take().ok_or(StageFailure::Sequence)?;
+        let parameters=if self.policy.has_parameters(){
+            let table=session.tool("execute",json!({"command":"parameters.list","params":{"filter":"all"}}),Budget::HostOnly,deadline)?;
+            Some(self.policy.parameter_snapshot(&table).ok_or(StageFailure::Backend)?)
+        }else{None};
         session.save(&path,deadline)?;
         let stage = session.finish()?;
         let before = read_saved(&path).map_err(|_|StageFailure::Backend)?;
@@ -117,15 +122,20 @@ impl NamedStage {
         let measure_name=self.policy.measure_name();
         let raw = reopen.tool("execute",json!({"command":measure_name,"params":{}}),Budget::Callback,deadline)?;
         let second = normalize_measurement(&raw).ok_or(StageFailure::Backend)?;
+        if let Some(expected)=&parameters{
+            let table=reopen.tool("execute",json!({"command":"parameters.list","params":{"filter":"all"}}),Budget::HostOnly,deadline)?;
+            if self.policy.parameter_snapshot(&table).as_ref()!=Some(expected){return Err(StageFailure::Backend);}
+        }
         let reopened = reopen.finish()?;
         if Instant::now()>=deadline { return Err(StageFailure::Timeout); }
         if !same_measurements(&first,&second) || read_saved(&path).map_err(|_|StageFailure::Backend)?!=before {
             return Err(StageFailure::Backend);
         }
-        let evidence=json!({"stage":stage,"reopen":reopened,"staged_geometry":first,"geometry":second,
+        let mut evidence=json!({"stage":stage,"reopen":reopened,"staged_geometry":first,"geometry":second,
             "saved_bytes":before.len(),"saved_file_unchanged":true,"published":false,
             "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
                 "live_selected_schemas_matched":true}});
+        if let Some(parameters)=parameters{evidence["verified_user_parameters"]=parameters;}
         Ok(SavedStage{workspace:self.workspace,path,bytes:before,evidence,
             version:self.version,request:self.request})
     }
