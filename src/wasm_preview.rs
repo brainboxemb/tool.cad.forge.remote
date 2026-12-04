@@ -1,18 +1,17 @@
 //! Opt-in experimental editor backend. No native interpreter fallback.
-//! A compiled shared Wasmtime host is prepared off the UI owner on Connect
+//! A compiled public Runtime is prepared off the UI owner on Connect
 //! and reused by the existing one-job-at-a-time Run lifecycle.
 use crate::{communication,execution::{Backend,BuildOutput,Mode,NativeBackend,ParameterRefresh,
     StageRequest,observe_staged_desktop},mcp::Token,parameters::Draft,wasm_contract,
-    wasm_stage::{NamedStage,VerifiedNamedStage,StageFailure}};
-use forge_wasm_host::{named_policy::{BackendIdentity,NamedCommand,BACKEND_VERSION,REGISTRY_SHA256,REFERENCE_REVISION},
-    staged_box::Failure,staging::{NamedPeer,SourcePythonHost,StagePeer}};
-use serde_json::Value;
-use std::{path::Path,sync::{Arc,Mutex},time::{Duration,Instant}};
+    wasm_execution,wasm_stage::{NamedStage,VerifiedNamedStage}};
+use forge_wasm_host::Runtime;
+use serde_json::{Value,json};
+use std::{path::Path,sync::{Arc,Mutex},time::Instant};
 
 const GUEST:&[u8]=include_bytes!(env!("FORGE_REMOTE_STAGED_GUEST"));
 
 #[derive(Clone,Default)]
-pub struct PreviewBackend(Arc<Mutex<Option<SourcePythonHost>>>);
+pub struct PreviewBackend(Arc<Mutex<Option<Runtime>>>);
 
 impl PreviewBackend{
     pub fn stage(&self,request:StageRequest)->Result<VerifiedNamedStage,String>{
@@ -20,18 +19,25 @@ impl PreviewBackend{
         let host=host.as_mut().ok_or("Connect the WASM preview before Run")?;
         if Instant::now()>=request.deadline(){return Err("Staged Run expired".into());}
         let (contract,schemas)=wasm_contract::reviewed()?;
-        let source=request.source().as_bytes().to_vec();
-        communication::record("Shared WASM named Run");
-        let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(stage_error)?;
-        let run=host.run_named(&source,Peer(stage))?;
-        let state=run.state;
-        if state.policy.failure().is_some()||!state.policy.finished()
-            ||run.guest.as_ref().is_err()||run.guest.as_ref().is_ok_and(|guest|guest["ok"]!=true){
-            state.peer.0.discard().map_err(stage_error)?;
-            communication::record("Shared WASM policy denied source; private stage discarded");
-            return Err("WASM named capability rejected this source; no CAD published and no native fallback".into());
+        let source=request.source().to_owned();
+        let correlation=request.run_id().to_string();
+        communication::record("Shared WASM generic Run");
+        let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(wasm_execution::stage_error)?;
+        let (stage,report)=wasm_execution::run_private(host,&source,&correlation,stage)?;
+        let metrics=wasm_execution::metrics_json(&report);
+        let log=report.guest.as_ref().and_then(|v|v.get("log")).cloned().unwrap_or(Value::Null);
+        if !report.completed()||!stage.ready_to_finish(){
+            let discarded=stage.discard().is_ok();
+            communication::record(if discarded{"Generic WASM execution refused; private stage discarded"}
+                else{"Generic WASM execution refused; private stage cleanup not verified"});
+            let code=if report.completed(){"WASM_INCOMPLETE_CAD_STAGE"}else{"WASM_RUNTIME_FAILED"};
+            return Err(json!({"error":{"code":code,"message":"No CAD publication authorized; no native fallback"},
+                "runtime_metrics":metrics,"log":log,"stage_discarded":discarded}).to_string());
         }
-        state.peer.0.finish_bound(state.policy.bodies()).map_err(stage_error)
+        let owned=stage.owned_bodies().clone();
+        let mut verified=stage.finish_bound(&owned).map_err(wasm_execution::stage_error)?;
+        verified.attach_runtime_report(metrics,log);
+        Ok(verified)
     }
 }
 
@@ -40,22 +46,23 @@ impl Backend for PreviewBackend{
         if !mode.uses_staged_run(){return NativeBackend.connect(mode,cli,port);}
         let path=Path::new(cli);
         if !path.is_absolute()||!path.is_file(){return Err("WASM preview requires the absolute SolidCraft CLI path".into());}
-        verify_packaged_identity()?;
+        let identity=verify_packaged_identity()?;
+        let (contract,_)=wasm_contract::reviewed()?;
+        let version=contract["backend_version"].as_str().ok_or("Missing reviewed backend version")?;
         let check=||->Result<Token,String>{
             let token=observe_staged_desktop(cli,port)?;
-            if token.host_build.as_ref().is_none_or(|build|build.version!=BACKEND_VERSION){
-                return Err("Connected desktop differs from the qualified named backend".into());
+            if token.host_build.as_ref().is_none_or(|build|build.version!=version){
+                return Err("Connected desktop differs from the qualified backend".into());
             }
             Ok(token)
         };
         check()?;
         let mut host=self.0.lock().map_err(|_|"WASM host unavailable")?;
         if host.is_none(){
-            communication::record("Compiling qualified shared WASM guest");
-            *host=Some(SourcePythonHost::new(GUEST)?);
+            communication::record("Compiling qualified public WASM Runtime");
+            *host=Some(wasm_execution::load_runtime(GUEST,&identity["identity"])?);
         }
-        // The user may change tabs during compilation. Bind the actual current
-        // desktop at completion, not the earlier observation.
+        // Bind the actual current desktop after potentially expensive compilation.
         check()
     }
     fn build(&self,mode:Mode,cli:&str,port:u16,source:&str,token:&Token)->Result<BuildOutput,String>{
@@ -73,34 +80,17 @@ pub fn packaged_identity()->Result<Value,String>{
     serde_json::from_str(env!("FORGE_REMOTE_STAGED_IDENTITY")).map_err(|e|e.to_string())
 }
 
-fn verify_packaged_identity()->Result<(),String>{
+fn verify_packaged_identity()->Result<Value,String>{
     let identity=packaged_identity()?;
     let build:Value=serde_json::from_str(env!("FORGE_REMOTE_BUILD_IDENTITY")).map_err(|e|e.to_string())?;
-    let (manifest,_)=wasm_contract::reviewed()?;
-    if identity["runtime_revision"]!=build["runtime"]["revision"]||identity["forge_revision"]!=build["forge"]["revision"]
-        ||identity["forge_step"]!=build["forge"]["step"]||identity["guest_sha256"].as_str().is_none_or(|v|v.len()!=64||
-            !v.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')))
-        ||manifest["backend_version"]!=BACKEND_VERSION||manifest["registry_sha256"]!=REGISTRY_SHA256
-        ||manifest["reference_revision"]!=REFERENCE_REVISION{
-        return Err("Unqualified WASM guest or backend schema identity".into());
+    let id=&identity["identity"];
+    if identity["schema"]!=1||identity["guest"]!="forge_staged_source.wasm"
+        ||id["runtime_revision"]!=build["runtime"]["revision"]||id["forge_revision"]!=build["forge"]["revision"]
+        ||identity["forge_step"]!=build["forge"]["step"]||!identity["lock_sha256"].as_str().is_some_and(|s|
+            s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))){
+        return Err("Unqualified WASM guest identity".into());
     }
-    Ok(())
+    // Runtime::load also checks the actual embedded guest bytes against SHA-256,
+    // the ABI and the frozen Forge inventory. The trusted build verifies the manifest.
+    Ok(identity)
 }
-
-struct Peer(NamedStage);
-impl NamedPeer for Peer{
-    fn backend_identity(&self)->BackendIdentity{
-        BackendIdentity{version:self.0.version().to_owned(),registry_sha256:self.0.reference_registry().to_owned()}
-    }
-}
-impl StagePeer<NamedCommand> for Peer{
-    fn call(&mut self,cmd:NamedCommand,remaining:Duration)->Result<Vec<u8>,Failure>{
-        communication::record(&format!("Approved named CAD callback: {}",cmd.name()));
-        let value=self.0.call(cmd.name(),cmd.params(),remaining).map_err(|e|match e{
-            StageFailure::Timeout=>Failure::Timeout,StageFailure::Quota=>Failure::Quota,
-            StageFailure::Sequence=>Failure::Sequence,StageFailure::Policy=>Failure::Policy,_=>Failure::Host,
-        })?;
-        serde_json::to_vec(&value).map_err(|_|Failure::Host)
-    }
-}
-fn stage_error(error:StageFailure)->String{format!("Private WASM CAD stage failed: {error:?}")}
