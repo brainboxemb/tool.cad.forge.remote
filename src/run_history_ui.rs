@@ -84,9 +84,10 @@ fn show_measurement(ui: &mut egui::Ui, snapshot: &Value) {
         ui.label(format!("{} bodies", rows.len()));
         for row in rows {
             let id = row["body_id"].as_str().unwrap_or("Body");
-            let volume = row["volume_mm3"].as_f64().unwrap_or_default();
+            let volume = row["volume_mm3"].as_f64().map(|v| format!("{v:.3} mm³"))
+                .unwrap_or_else(|| "Unavailable".into());
             let closed = if row["closed"] == true { "closed" } else { "open" };
-            ui.label(format!("{id} · {volume:.3} mm³ · {closed}"));
+            ui.label(format!("{id} · {volume} · {closed}"));
             ui.label(format!("Bounds (mm): {} → {}", row["bbox"]["min"], row["bbox"]["max"]));
         }
     } else {
