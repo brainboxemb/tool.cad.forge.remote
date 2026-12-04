@@ -75,7 +75,7 @@ impl Command {
             Self::Open | Self::SaveAs => (json!({"path":{"type":"string"}}), json!(["path"])),
             Self::ScreenshotStatus => (json!({"capture_id":{"type":"integer","minimum":1}}), json!(["capture_id"])),
             Self::Theme => (json!({"dark":{"type":"boolean"}}), json!(["dark"])),
-            Self::Mode => (json!({"mode":{"type":"string","enum":["native","plugin"]}}), json!(["mode"])),
+            Self::Mode => (json!({"mode":{"type":"string","enum":crate::execution::Mode::choices().iter().map(|mode|mode.name()).collect::<Vec<_>>()}}), json!(["mode"])),
             Self::Configure => (json!({"cli":{"type":"string"},"port":{"type":"integer","minimum":1,"maximum":65535}}), json!(["cli","port"])),
             _ => (json!({}), json!([])),
         };

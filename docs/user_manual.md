@@ -25,6 +25,10 @@ Open het meegeleverde examples/box.py, verbind en klik Run. Verwacht een geslote
 
 **Native Run is uitsluitend bedoeld voor vertrouwde lokale Python-bron.** Het is geen sandbox. AI-origin Run en generieke WASM CAD-uitvoering zijn nog niet beschikbaar als gekwalificeerde productfunctie. Modelvalidatie is geen toestemming om te bouwen.
 
+### Experimentele WASM-uitvoering (Linux ontwikkelbuild)
+
+Alleen een expliciet gebouwde `wasm-run-preview`-variant bevat WASM (experimental). Kies deze lokaal, verbind met de gekwalificeerde SolidCraft 0.54.1 desktop en klik Run. Connect bereidt de gedeelde WASM-module buiten de GUI-thread voor. De gekwalificeerde named subset omvat Box en Sphere; andere opdrachten kunnen worden geweigerd. Een geslaagde Run publiceert een apart CAD-tabblad en registreert de bijbehorende bronrevisie, meting en Communication-log. Bij een geweigerde opdracht wordt niets gepubliceerd en vindt geen native fallback plaats. Reconnect na een fout. Parameterbewerking en externe/Assistant Run zijn in deze modus niet beschikbaar. De normale portable previews bevatten deze modus nog niet; Windows WASM-acceptatie is niet uitgevoerd.
+
 ## Problems en validatie
 
 In de Assistant-preview wordt syntax na een wijziging automatisch gecontroleerd. Open Problems via de statusregel. Klik Validate model voor een afzonderlijke controle van Forge-semantiek en IR in de geïsoleerde WASM-validator.

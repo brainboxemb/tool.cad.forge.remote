@@ -6,7 +6,7 @@ use serde_json::json;
 
 impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll();
+        self.poll(ctx);
         self.poll_file(ctx);
         if self.pending.is_some() || self.file_pending.is_some(){
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
@@ -182,16 +182,23 @@ impl eframe::App for Editor {
                 self.command_button(ui, Command::SaveAs, &ctx);
                 ui.separator();
                 ui.label("Execution");
-                let mut mode = self.execution.mode() == Mode::Native;
-                let response = ui.add_enabled_ui(self.enabled(Command::Mode), |ui| {
-                    egui::ComboBox::from_id_salt(Command::Mode.id()).selected_text(if mode {"Native"} else {"Plugin"}).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut mode, true, "Native");
-                        ui.selectable_value(&mut mode, false, "Plugin (experimental)");
+                let mut mode=self.execution.mode();
+                let response=ui.add_enabled_ui(self.enabled(Command::Mode),|ui|{
+                    egui::ComboBox::from_id_salt(Command::Mode.id()).selected_text(mode.label()).show_ui(ui,|ui|{
+                        for &candidate in Mode::choices(){
+                            let label=if candidate==Mode::Plugin{"Plugin (experimental)"}else{candidate.label()};
+                            let response=ui.selectable_value(&mut mode,candidate,label);
+                            if ui.is_rect_visible(response.rect){
+                                self.ui_controls.push(json!({"command":format!("ui.execution_mode.{}",candidate.name()),
+                                    "enabled":response.enabled(),"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                                    "width":response.rect.width(),"height":response.rect.height()}}));
+                            }
+                        }
                     }).response
                 }).inner;
-                self.record_control(Command::Mode, &response);
-                if mode != (self.execution.mode() == Mode::Native) {
-                    self.ui_command(Command::Mode, json!({"mode":if mode {"native"} else {"plugin"}}), &ctx);
+                self.record_control(Command::Mode,&response);
+                if mode!=self.execution.mode(){
+                    self.ui_command(Command::Mode,json!({"mode":mode.name()}),&ctx);
                 }
                 self.command_button(ui, Command::Build, &ctx);
             });

@@ -34,6 +34,8 @@ struct Editor {
     document: Workspace,
     validation: Option<forge_cad_remote::validation::ValidationService>,
     execution: Execution,
+    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    wasm_backend:forge_cad_remote::wasm_preview::PreviewBackend,
     output: String,
     pending: Option<ExecutionJob>,
     file_pending: Option<file_ui::PendingFile>,
@@ -75,6 +77,8 @@ impl Default for Editor {
             document: Workspace::default(),
             validation: validation_ui::installed(),
             execution: Execution::default(),
+            #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+            wasm_backend:Default::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
             file_pending: None,
@@ -143,6 +147,10 @@ impl Editor {
     }
 
     fn remote_enabled(&self, command: Command) -> bool {
+        #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+        if command==Command::Mode||self.execution.mode().uses_staged_run()&&matches!(command,Command::Connect|Command::Build){
+            return false;
+        }
         self.command_availability().remote_enabled(command)
     }
 
@@ -183,21 +191,24 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
+                #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+                if self.execution.mode().uses_staged_run(){
+                    let (run_id,request)=self.execution.begin_staged_model_run(&self.document.active_model())?;
+                    self.prepare_run(run_id);
+                    self.start_staged(request,ctx)?;
+                    return Ok(self.execution.build_status());
+                }
                 let (run_id,work) = self.execution.begin_model_run(&self.document.active_model())?;
-                self.selected_run = Some(run_id);
-                self.output = "Running…".into();
-                self.trace.clear(); self.trace_rows=Default::default();
-                self.clear_parameters();
-                self.output_tab = OutputTab::Output;
+                self.prepare_run(run_id);
                 self.start(work, ctx)?;
                 Ok(self.execution.build_status())
             }
             Command::BuildStatus => Ok(self.execution.build_status()),
             Command::Mode => {
-                let mode = if params["mode"] == "native" { Mode::Native } else { Mode::Plugin };
+                let mode=Mode::from_name(params["mode"].as_str().ok_or("Missing mode")?).ok_or("Unavailable execution mode")?;
                 self.execution.set_mode(mode)?;
                 self.clear_parameters();
-                self.output = if mode == Mode::Native { "Native mode selected; reconnect to SolidCraft." } else { "Plugin mode selected; requires matching experimental plugin API." }.into();
+                self.output = if mode.uses_staged_run(){"Experimental WASM mode selected; connect to the qualified SolidCraft desktop. Only Box/Sphere subset; no native fallback."}else if mode == Mode::Native { "Native mode selected; reconnect to SolidCraft." } else { "Plugin mode selected; requires matching experimental plugin API." }.into();
                 Ok(json!({"mode":mode.name()}))
             }
             Command::Configure => {
@@ -429,6 +440,11 @@ fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--features-json") {
         println!("{}",json!({"native_runtime":cfg!(feature="native-runtime"),"incoming_mcp":cfg!(feature="incoming-mcp"),
             "assistant_connect":cfg!(all(feature="incoming-mcp",any(target_os="linux",windows)))}));
+        return Ok(());
+    }
+    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    if std::env::args().nth(1).as_deref()==Some("--wasm-identity-json"){
+        println!("{}",forge_cad_remote::wasm_preview::packaged_identity().expect("qualified identity"));
         return Ok(());
     }
     #[cfg(all(feature="incoming-mcp",any(target_os="linux",windows)))]

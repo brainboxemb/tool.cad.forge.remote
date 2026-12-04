@@ -5,4 +5,4 @@
 /src/forge_reference/manifest.json -text
 
 # Exact upstream reviewed schema records (Git blob identity).
-/tests/wasm-cad/fixtures/named/*.json -text
+/src/wasm_contract/*.json -text

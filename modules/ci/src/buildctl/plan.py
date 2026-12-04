@@ -62,7 +62,7 @@ def load_config(path):
         platforms = profile["platforms"]
         if not platforms or platforms[0] != "linux" or len(set(platforms)) != len(platforms) or not set(platforms) <= set(PLATFORMS):
             raise ValueError(f"Invalid platform list: {name}")
-        if bool(profile.get("gui")) != any(a in selected for a in ("ui-test", "desktop-e2e", "mcp-ui-test")):
+        if bool(profile.get("gui")) != any(a in selected for a in ("ui-test", "desktop-e2e", "mcp-ui-test", "wasm-cad-test")):
             raise ValueError(f"Incorrect GUI declaration: {name}")
         secondary = profile.get("secondary_profile")
         if len(platforms) > 1:
