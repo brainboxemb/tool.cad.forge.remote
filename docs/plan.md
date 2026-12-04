@@ -10,7 +10,7 @@ Updated 2026-12-04. GitHub issues are the work queue. This is a forward roadmap;
 | 4 | Runtime library integration (#163/#164) | Blocked on separately managed Runtime #83 cleanup. Use its qualified interface and immutable pin; no default worker removal until linked validation, native containment tradeoff and actual cross-platform acceptance. |
 | 5 | Common ForgeScript execution | Depends on Runtime generic execution and capability contract; reuse Remote CAD adapter, compare real geometry and reopen, reject stale source and prove rollback. Native remains trusted-only until qualified. |
 | 6 | Integrated preview | Exact Linux and Windows assistant-preview gates with same locks/identity, actual GUI and native geometry, both manuals and license files. Manual Windows/provider/window usability recorded separately. |
-| 7 | Stable release | Complete dependency distribution audit; reconcile main/dev through normal merge, explicit release approval, tagged version and checksummed portable assets with compatibility matrix. No release yet. |
+| 7 | Stable release | See [release contract](release.md); complete dependency distribution audit; reconcile main/dev through normal merge, explicit release approval, tagged version and checksummed portable assets with compatibility matrix. No release yet. |
 
 ## Development sequence
 
