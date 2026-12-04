@@ -166,6 +166,14 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0211-shared-cad-publication.md](changes/0211-shared-cad-publication.md) — issue #211.
 
+## Retained run comparison
+
+- [0214-run-comparison.md](changes/0214-run-comparison.md) — issue #214.
+
+## Direct linked validation candidate
+
+- [0163-linked-validation.md](changes/0163-linked-validation.md) — issue #163.
+
 ## Root-layout Forge snapshot and modeling reference
 
 - [0210-root-forge-s85.md](changes/0210-root-forge-s85.md) — issue #210.

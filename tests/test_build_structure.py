@@ -50,6 +50,13 @@ class StructureTests(unittest.TestCase):
             if isinstance(value, dict):
                 self.assertNotIn("optional", value, name)
         self.assertEqual(workspace["dependencies"]["forge-runtime"]["path"], ".deps/forge-runtime")
+        host = workspace["dependencies"]["forge-wasm-host"]
+        self.assertEqual(host["package"], "forge-wasmtime-probe")
+        self.assertEqual(host["git"], "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git")
+        config = read_config(Path("build.yml"))
+        self.assertEqual(host["rev"], config["shared_runtime"]["revision"])
+        self.assertEqual(manifest["features"]["linked-validation"], ["incoming-mcp", "dep:forge-wasm-host"])
+        self.assertNotIn("linked-validation", manifest["features"]["default"])
 
     def test_native_editor_enables_os_clipboard(self):
         manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
@@ -192,6 +199,7 @@ class StructureTests(unittest.TestCase):
             "dependency-licenses-platform": "dependency-metadata", "ui": "ui-desktop-v1",
             "mcp-ui": "ui-mcp-v1", "mcp-cross": "ui-mcp-v1", "mcp-win": "ui-mcp-v1",
             "validation-cross": "ui-mcp-v1", "validation-win": "ui-mcp-v1",
+            "linked-validation-cross": "ui-mcp-linked-v1", "linked-validation-win": "ui-mcp-linked-v1",
             "runtime": "runtime", "native": "runtime",
             "consumer": "full-native-v1", "consumer-native": "full-native-v1",
             "full": "full-native-v1", "platform": "full-native-v1",
