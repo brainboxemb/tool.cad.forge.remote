@@ -27,6 +27,48 @@ impl<'a> View<'a> {
         run.model.id == self.model.id && run.model.revision == self.model.revision
     }
 
+    /// Compare only two consecutive retained source runs of this model.
+    /// No active CAD query or body correspondence is implied.
+    pub fn comparison_to_previous(&self, id: RunId) -> Value {
+        let Some(index) = self.runs.iter().position(|run| run.id == id) else {
+            return Value::Null;
+        };
+        let Some(previous) = self.runs.get(index + 1) else {
+            return Value::Null;
+        };
+        let current = self.runs[index];
+        let a = previous.measurement_json();
+        let b = current.measurement_json();
+        let mut result = json!({
+            "previous_run_id": previous.id.to_string(),
+            "previous_revision": previous.model.revision,
+            "selected_run_id": current.id.to_string(),
+            "selected_revision": current.model.revision,
+            "state": "unavailable",
+            "body_count": null,
+            "volume_mm3": null,
+        });
+        if a["state"] == "pending" || b["state"] == "pending" {
+            result["state"] = json!("pending");
+            return result;
+        }
+        if a["state"] != "available" || b["state"] != "available" {
+            return result;
+        }
+        let (Some(old_count), Some(new_count)) = (
+            a["measurement"]["body_count"].as_i64(),
+            b["measurement"]["body_count"].as_i64(),
+        ) else { return result; };
+        result["state"] = json!("available");
+        result["body_count"] = json!({"previous":old_count,"selected":new_count,"delta":new_count-old_count});
+        if let (Some(old_volume), Some(new_volume)) = (
+            closed_volume(&a["measurement"]), closed_volume(&b["measurement"]),
+        ) {
+            result["volume_mm3"] = json!({"previous":old_volume,"selected":new_volume,"delta":new_volume-old_volume});
+        }
+        result
+    }
+
     /// The optional local UI-state probe observes the same bounded records.
     pub fn as_json(&self) -> Value {
         let rows: Vec<_> = self.runs.iter().map(|run| {
@@ -41,8 +83,20 @@ impl<'a> View<'a> {
             detail["parameters"] = run.parameters_json();
             detail
         });
-        json!({"model":self.model.as_json(),"runs":rows,"selected":selected})
+        let comparison = self.selected.map(|run| self.comparison_to_previous(run.id));
+        json!({"model":self.model.as_json(),"runs":rows,"selected":selected,"comparison":comparison})
     }
+}
+
+fn closed_volume(measurement: &Value) -> Option<f64> {
+    let bodies = measurement["bodies"].as_array()?;
+    let mut total = 0.0;
+    for body in bodies {
+        if body["closed"] != true { return None; }
+        total += body["volume_mm3"].as_f64()?;
+        if !total.is_finite() { return None; }
+    }
+    Some(total)
 }
 
 #[cfg(test)]
@@ -80,6 +134,47 @@ mod tests {
         assert!(!old.to_string().contains("private"));
         let switched = View::new(model(2, 1), history.list(ModelId(2)), Some(RunId(1))).as_json();
         assert_eq!(switched["selected"]["run_id"], "run-2");
+    }
+
+    #[test]
+    fn compares_consecutive_same_model_observations_without_body_matching() {
+        let mut history = History::default();
+        let completed = |bodies: Vec<Value>| json!({
+            "mode":"native","operation":"build","connection":{},
+            "geometry_measurement":{"body_count":bodies.len(),"bodies":bodies}
+        });
+        let body = |volume: f64, closed: bool| json!({
+            "closed":closed,"volume_mm3":volume,"bbox":{"min":[0,0,0],"max":[2,3,4]}
+        });
+        history.start(RunId(1), model(1, 1));
+        history.complete(RunId(1), &Ok(completed(vec![body(10.0, true)]).into()));
+        history.start(RunId(2), model(2, 1));
+        history.complete(RunId(2), &Ok(completed(vec![body(999.0, true)]).into()));
+        history.start(RunId(3), model(1, 2));
+        history.complete(RunId(3), &Ok(completed(vec![body(15.0, true),body(5.0,true)]).into()));
+        history.start(RunId(4), model(1, 3));
+        history.complete(RunId(4), &Ok(completed(vec![body(7.0,false)]).into()));
+        history.start(RunId(5), model(1, 4));
+        history.lost(RunId(5));
+        history.start(RunId(6), model(1, 5));
+        let view = View::new(model(1,5), [1,2,3,4,5,6].map(|id| history.get(RunId(id)).unwrap()), Some(RunId(3)));
+        let comparison = view.as_json()["comparison"].clone();
+        assert_eq!(comparison["previous_run_id"], "run-1");
+        assert_eq!(comparison["previous_revision"], 1);
+        assert_eq!(comparison["selected_revision"], 2);
+        assert_eq!(comparison["body_count"], json!({"previous":1,"selected":2,"delta":1}));
+        assert_eq!(comparison["volume_mm3"], json!({"previous":10.0,"selected":20.0,"delta":10.0}));
+        assert!(view.comparison_to_previous(RunId(1)).is_null());
+        assert!(view.comparison_to_previous(RunId(2)).is_null());
+        let open = view.comparison_to_previous(RunId(4));
+        assert_eq!(open["state"],"available");
+        assert_eq!(open["body_count"]["delta"],-1);
+        assert!(open["volume_mm3"].is_null());
+        let failed = view.comparison_to_previous(RunId(5));
+        assert_eq!(failed["state"],"unavailable");
+        assert!(failed["body_count"].is_null());
+        assert_eq!(view.comparison_to_previous(RunId(6))["state"],"pending");
+        assert!(closed_volume(&json!({"bodies":[body(f64::MAX,true),body(f64::MAX,true)]})).is_none());
     }
 
     #[test]

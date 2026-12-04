@@ -165,3 +165,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Shared CAD publication
 
 - [0211-shared-cad-publication.md](changes/0211-shared-cad-publication.md) — issue #211.
+
+## Retained run comparison
+
+- [0214-run-comparison.md](changes/0214-run-comparison.md) — issue #214.
