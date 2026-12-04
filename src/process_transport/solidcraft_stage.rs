@@ -143,8 +143,12 @@ impl Session{
     }
 
     fn measure(&mut self,spec:&BoxInput,deadline:Instant)->Result<Value,Failure>{
+        self.measure_volume(spec,spec.dimensions.iter().product(),deadline)
+    }
+
+    fn measure_volume(&mut self,spec:&BoxInput,volume:f64,deadline:Instant)->Result<Value,Failure>{
         let value=self.tool("execute",json!({"command":"inspect.measure","params":{}}),Budget::Callback,deadline)?;
-        match verified_box(&value,spec){
+        match verified_box_volume(&value,spec,volume){
             Some(value)=>Ok(value),None=>Err(self.peer.abort(Failure::Protocol)),
         }
     }
@@ -480,14 +484,20 @@ fn unwrapped(value:&Value)->Option<&Value>{
     else{Some(value)}
 }
 
+#[cfg(test)]
 fn verified_box(value:&Value,spec:&BoxInput)->Option<Value>{
+    verified_box_volume(value,spec,spec.dimensions.iter().product())
+}
+
+fn verified_box_volume(value:&Value,spec:&BoxInput,expected:f64)->Option<Value>{
+    if !expected.is_finite()||expected<=0.0{return None;}
     let bodies=value["bodies"].as_array()?;
     if value["body_count"].as_u64()!=Some(1)||bodies.len()!=1{return None;}
     let body=&bodies[0];
     if body["name"]!=spec.name||body["closed"]!=true{return None;}
     let volume=body["volume_mm3"].as_f64()?;
     let close=|actual:f64,expected:f64|actual.is_finite()&&(actual-expected).abs()<=1e-6_f64.max(expected.abs()*1e-8);
-    if !close(volume,spec.dimensions.iter().product()){return None;}
+    if !close(volume,expected){return None;}
     let max=std::array::from_fn(|i|spec.corner[i]+spec.dimensions[i]);
     for (key,expected) in [("min",spec.corner),("max",max)]{
         let row=body["bbox"][key].as_array()?;
@@ -640,4 +650,103 @@ fn actual_host_parametric_box(){
     std::fs::create_dir_all("build").unwrap();
     std::fs::write("build/staging-parameter-evidence.json",evidence.to_string()).unwrap();
     println!("{evidence}");
+}
+
+
+#[test]
+#[ignore="requires checksum-qualified actual SolidCraft; run staging-host-adapter profile"]
+fn actual_host_top_holes(){
+    use std::f64::consts::PI;
+    let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
+    assert!(cli.is_absolute()&&cli.is_file());
+    let workspace=tempfile::tempdir().unwrap();
+    let root=workspace.path().canonicalize().unwrap();
+    let path=root.join("four-countersinks.sc");
+    let deadline=Instant::now()+RUN;
+    let spec=BoxInput{dimensions:[80.,40.,10.],corner:[-40.,-20.,-5.],name:"Plate".into()};
+    let centers=[[-30.,-10.],[30.,-10.],[-30.,10.],[30.,10.]];
+    let volume=32000.-504.*PI;
+    let mut stage=Session::start_bounded(&cli,&root,None,deadline,12,28,32*1024).unwrap();
+    stage.box_body(&spec,deadline).unwrap();
+    let mut features=BTreeSet::new();
+    for [x,y] in centers{
+        let ack=stage.tool("execute",json!({"command":"solid.hole","params":{
+            "targets":["Plate"],"position":[x,y,5.],"direction":[0,0,-1],"diameter":6,
+            "type":"countersink","cs_diameter":12,"cs_angle":90}}),Budget::Callback,deadline).unwrap();
+        assert_eq!(ack["created_bodies"],json!([]));
+        assert_eq!(ack["removed_bodies"],json!([]));
+        assert_eq!(ack["changed_bodies"],json!(["Plate"]));
+        assert_eq!(ack["bodies"],json!(["Plate"]));
+        assert!(features.insert(ack["feature"].as_u64().expect("native hole feature")));
+    }
+    let measured=stage.measure_volume(&spec,volume,deadline).unwrap();
+    let faces=stage.tool("execute",json!({"command":"model.faces","params":{"body":"Plate"}}),
+        Budget::HostOnly,deadline).unwrap();
+    let topology=verify_countersink_faces(&faces,&centers);
+    stage.save(&path,deadline).unwrap();
+    let staged=stage.finish().unwrap();
+    let saved=read_saved(&path).unwrap();
+    let mut reopened=Session::start_bounded(&cli,&root,Some(&path),deadline,12,28,32*1024).unwrap();
+    assert_eq!(reopened.measure_volume(&spec,volume,deadline).unwrap(),measured);
+    let faces2=reopened.tool("execute",json!({"command":"model.faces","params":{"body":"Plate"}}),
+        Budget::HostOnly,deadline).unwrap();
+    assert_eq!(verify_countersink_faces(&faces2,&centers),topology);
+    let finished=reopened.finish().unwrap();
+    assert_eq!(read_saved(&path).unwrap(),saved);
+    assert!(!super::QUARANTINED.load(std::sync::atomic::Ordering::Acquire));
+    let evidence=json!({"result":"passed","scope":"trusted native top-hole fixture only",
+        "stage":staged,"reopen":finished,"features":features,"geometry":measured,
+        "topology":topology,"saved_file_unchanged":true,"published":false});
+    std::fs::create_dir_all("build").unwrap();
+    std::fs::write("build/staging-top-holes-evidence.json",evidence.to_string()).unwrap();
+    println!("{evidence}");
+}
+
+#[cfg(test)]
+fn verify_countersink_faces(value:&Value,centers:&[[f64;2];4])->Value{
+    use std::f64::consts::PI;
+    assert_eq!(value["body"],"Plate");
+    let rows=value["faces"].as_array().expect("actual analytic face list");
+    let close=|a:f64,b:f64|(a-b).abs()<=1e-5_f64.max(b.abs()*1e-6);
+    let triple=|v:&Value|-> [f64;3]{
+        let a=v.as_array().filter(|a|a.len()==3).expect("native triple");
+        let p=[a[0].as_f64().unwrap(),a[1].as_f64().unwrap(),a[2].as_f64().unwrap()];
+        assert!(p.iter().all(|n|n.is_finite()));
+        p
+    };
+    let locate=|p:[f64;3]|centers.iter().position(|c|close(p[0],c[0])&&close(p[1],c[1]))
+        .expect("wall at expected hole center");
+    let mut cylinders=[0.;4];
+    let mut cones=[0.;4];
+    for face in rows{
+        let area=face["area"].as_f64().filter(|v|v.is_finite()&&*v>0.).expect("positive face area");
+        match face["surface_type"].as_str(){
+            Some("plane")=>{},
+            Some("cylinder")=>{
+                let c=&face["cylinder"];
+                let axis=triple(&c["axis"]);
+                assert!(close(axis[0],0.)&&close(axis[1],0.)&&close(axis[2].abs(),1.));
+                assert!(close(c["radius"].as_f64().unwrap(),3.));
+                cylinders[locate(triple(&c["origin"]))]+=area;
+            },
+            Some("cone")=>{
+                let c=&face["cone"];
+                let axis=triple(&c["axis"]);
+                let apex=triple(&c["apex"]);
+                assert!(close(axis[0],0.)&&close(axis[1],0.)&&close(axis[2],1.));
+                assert!(close(c["half_angle_deg"].as_f64().unwrap(),45.));
+                assert!(close(apex[2],-1.));
+                cones[locate(apex)]+=area;
+            },
+            _=>panic!("Unexpected native surface: {face}"),
+        }
+    }
+    let cylinder_area=42.*PI;
+    let cone_area=9.*PI*18_f64.sqrt();
+    assert!(cylinders.iter().all(|v|close(*v,cylinder_area)),"{cylinders:?}");
+    assert!(cones.iter().all(|v|close(*v,cone_area)),"{cones:?}");
+    // Evidence retains actual per-center areas rounded at the comparison precision.
+    let rounded=|a:[f64;4]|a.map(|v|(v*1e5).round()/1e5);
+    json!({"centers":centers,"cylinder_areas_mm2":rounded(cylinders),"cone_areas_mm2":rounded(cones),
+        "cylinder_radius_mm":3,"cone_half_angle_deg":45,"cone_apex_z_mm":-1})
 }
