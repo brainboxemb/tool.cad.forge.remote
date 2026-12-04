@@ -193,3 +193,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Asynchronous editor WASM Run job
 
 - [0231-editor-wasm-run.md](changes/0231-editor-wasm-run.md) — issue #231.
+
+## Validation resource observation
+
+- [0222-validation-resource-observation.md](changes/0222-validation-resource-observation.md) — issue #222.
