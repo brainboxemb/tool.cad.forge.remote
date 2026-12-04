@@ -1,6 +1,6 @@
 # Forge CAD Remote — software design
 
-Status: current architecture and approved direction, not a claim that the target is shipped. See [handoff](handoff.md) for exact dependency identities and [plan](plan.md) for remaining gates. Detailed rationale: [modular application proposal](changes/modular-runtime-integration.md), Remote #157/#158 and [Runtime architecture](https://github.com/brainboxemb/lib.rs.cad.forge.runtime/issues/73).
+Status: current architecture and approved direction, not a claim that the target is shipped. See [handoff](handoff.md) for exact dependency identities and [plan](plan.md) for remaining gates. Detailed rationale: [modular application proposal](changes/0157-modular-runtime-integration.md), Remote #157/#158 and [Runtime architecture](https://github.com/brainboxemb/lib.rs.cad.forge.runtime/issues/73).
 
 ## Scope
 

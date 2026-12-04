@@ -1,6 +1,6 @@
 # Development plan
 
-Updated 2026-12-04. GitHub issues are the work queue. This is a forward roadmap; historical runs belong in [log](log.md) or individual [changes](changes/). Current baseline and exact blockers: [handoff](handoff.md). Architecture: [design](design.md).
+Updated 2026-12-04. GitHub issues are the work queue. This is a forward roadmap; historical runs belong in [log](log.md) or individual [changes](change-index.md). Current baseline and exact blockers: [handoff](handoff.md). Architecture: [design](design.md).
 
 | Priority | Milestone | Status / acceptance |
 | --- | --- | --- |
