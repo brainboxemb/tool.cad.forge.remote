@@ -23,6 +23,7 @@ For the last qualified preview and limitations see [handoff](docs/handoff.md). D
 | [Handoff](docs/handoff.md) | Current exact pins, next actions and blockers |
 | [Development log](docs/log.md) | Historical qualification evidence |
 | [Changes](docs/change-index.md) / [changelog](CHANGELOG.md) | Individual design changes / product history |
+| [Release and distribution](docs/release.md) | Version, qualification, compatibility and license obligations |
 | [Agent instructions](AGENTS.md) | Development and qualification rules |
 
 ## Local development
