@@ -33,7 +33,7 @@ Main document window (egui)
 | `file_worker.rs`, `file_ui.rs` | Internal asynchronous file transaction and thin owner/UI adapter; compare complete original Workspace before committing. |
 | `execution_job.rs`, `execution_ui.rs` | Internal bounded asynchronous CAD work and live/final trace; injected backend and wake, no GUI in job. |
 | `execution.rs`, `forge_run.rs`, `parameters.rs`, `parameter_state.rs` | Asynchronous run coordination, immutable run history, accepted parameter observations and revision-bound drafts. |
-| `run_history.rs`, `run_history_ui.rs` | Borrowed active-model run projection and read-only document Runs panel; only the selected run ID is UI state. |
+| `run_history.rs`, `run_history_ui.rs` | Borrowed active-model run projection and read-only document Runs panel, including aggregate comparison with the preceding retained run; only the selected run ID is UI state. No inferred geometry equivalence or body correspondence. |
 | `validation.rs`, `validation_worker.rs` | Debounced syntax and explicit semantic checks; current process adapter and strict diagnostic contract. |
 | `assistant.rs` and children | ACP conversation, discovery, process lifecycle, session-scoped model authorization. |
 | `model_access.rs`, `mcp_bridge.rs`, `mcp_server.rs`, `incoming_mcp.rs` | Owner-dispatched MCP model tools, scoped access and revocation. |

@@ -1,0 +1,7 @@
+# Change 0214 — Retained source run comparison
+
+Refs #214/#119/#208. Read-only application increment: compare selected run with immediately preceding retained source run of the same model. Use the existing immutable observations and current borrowed projection; no new state, native query, permissions, persistence or backend operation. Show run/revision identities, body-count differences and sum of verified closed-body volumes with signed delta. Zero is a real available measurement; absence, pending, failure, open bodies and overflow remain explicit. A zero delta does not prove equal geometry; no body matching. 
+
+Headless tests cover model isolation, distinct revisions/measurements, predecessor absence, open, failed, pending and overflow. Actual native desktop gate extends existing run-4/run-2 retained geometry (30,780 mm³ each) versus current CAD (56,980 mm³); verify no CAD mutation, older run has no predecessor, failed run comparison unavailable. Use existing consumer Linux/Windows and final fast, no release or lock/pin change.
+
+Qualification: consumer run 47361357936 passed Linux and Windows; Linux actual desktop geometry evidence artifact 15854867228, Windows native evidence 15856290727. Both retained volumes 30,780 mm³, one body each, delta zero, while live CAD measured 56,980 mm³; older predecessor unavailable and failed run comparison unavailable. Restored fast for final gate.
