@@ -1,0 +1,18 @@
+[package]
+name = "forge-wasm-cad-qualification"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+forge-cad-remote = { path = "../..", default-features = false, features = ["wasm-staging"] }
+forge-wasmtime-probe = { path = "../../.deps/forge-runtime/experiments/wasmtime-probe", features = ["staged-abi"] }
+serde_json = "=1.0.154"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+debug = 0
+opt-level = 2
