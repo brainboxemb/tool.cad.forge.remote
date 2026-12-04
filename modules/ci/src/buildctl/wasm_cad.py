@@ -144,6 +144,10 @@ def test(cli):
     if (dynamic_proof["result"] != "passed" or dynamic_proof["guest_sha256"] != digest(dynamic)
             or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]
             or dynamic_proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]
+            or dynamic_proof.get("named_cases") != ["named-box", "named-sphere", "named-denied",
+                "named-duplicate", "named-foreign-body", "named-malformed-reply", "named-foreign-measure",
+                "named-host-failure", "named-fresh-recovery", "named-mixed"]
+            or dynamic_proof.get("named_backend_mismatch_denied") is not True
             or dynamic_proof.get("parameter_cases") != ["direct-reference", "bad-parameter-reply", "unknown-reference",
                 "default-mode-denial", "parameter-fresh-recovery"]
             or dynamic_proof.get("hole_cases") != ["four-countersinks", "simple-hole", "edge-denied",
