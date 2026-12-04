@@ -3,6 +3,7 @@ pub mod assistant;
 pub mod commands;
 pub mod communication;
 pub mod document;
+pub mod document_commands;
 pub mod editor_comments;
 pub mod editor_regions;
 pub mod document_io;
