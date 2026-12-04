@@ -12,6 +12,8 @@ desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
 native-runtime = ["dep:forge-runtime"]
 # Experimental direct Wasmtime consumer adapter, no product execution grant.
 wasm-staging = []
+# Opt-in direct library candidate; default/fast do not compile Wasmtime.
+linked-validation = ["incoming-mcp", "dep:forge-wasm-host"]
 
 incoming-mcp = ["desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom", "dep:subc-jobobject"]
 
@@ -33,6 +35,7 @@ tempfile = { workspace = true }
 base64 = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
 forge-runtime = { workspace = true, optional = true }
+forge-wasm-host = { workspace = true, optional = true }
 
 # Opt-in incoming read-only server; never part of the current native preview.
 rmcp = { workspace = true, optional = true }
@@ -58,6 +61,26 @@ debug = 0
 
 [profile.test]
 debug = 0
+
+# Optimize the JIT compiler, not the unrelated UI or application packages.
+[profile.dev.package.wasmtime]
+opt-level = 2
+[profile.dev.package.wasmtime-environ]
+opt-level = 2
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+[profile.dev.package.cranelift-frontend]
+opt-level = 2
+[profile.dev.package.cranelift-native]
+opt-level = 2
+[profile.dev.package.cranelift-assembler-x64]
+opt-level = 2
+[profile.dev.package.regalloc2]
+opt-level = 2
+[profile.dev.package.pulley-interpreter]
+opt-level = 2
 
 [workspace]
 resolver = "3"
@@ -87,6 +110,7 @@ tempfile = "3"
 base64 = { version = "0.22" }
 png = { version = "0.18" }
 forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"] }
+forge-wasm-host = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "047b3cb82f7ed2468fb508ceacf670e257d87153", default-features = false }
 rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }

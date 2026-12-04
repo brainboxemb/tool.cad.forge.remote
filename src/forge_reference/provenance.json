@@ -1,14 +1,16 @@
 {
-  "schema": 1,
+  "schema": 2,
   "forge": {
     "repository": "brainboxemb/lib.py.cad.forge.DEV",
-    "revision": "b54cb6c0c267fe2c4a6695e985156bc78d1f9f34",
-    "step": "step0077",
+    "revision": "c3458f1360f5f3eaba64eef70535c8489f975e6c",
+    "step": "step0085",
     "package_version": "0.1.0"
   },
-  "build_revision": "0e6dbaaf12150706650bcea272887331b4a07611",
-  "modeling_blob": "cadb7af4ec767ed6ed5ebcdc6ed7032199ac3654",
-  "manifest_blob": "5348adf1c0afd5e4f942aaf83483a739952503c3",
-  "operations": 105,
-  "geometry_types": 8
+  "build_revision": "dbf60613f0931ad05d41e52fb78fc1f47410340a",
+  "build_source_revision": "f3fcb496ff881cf2185fbb9c4841eda9e0feca28",
+  "source_tree": "325727d80c58be90e32e46b7ea1f626f0bdec129",
+  "modeling_blob": "0d2cb952d3c0ca636659bc9f9dd7bf7d32de79de",
+  "manifest_blob": "3b483bd205579a089b5febd18732298cdb1e0dbf",
+  "operations": 112,
+  "geometry_types": 9
 }

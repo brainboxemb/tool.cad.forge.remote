@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from buildctl.validation_package import NAME, CASES, LOCKS, build, digest, verify_worker, verify_pair
+from buildctl.validation_package import NAME, CASES, LOCKS, build, digest, verify_worker, verify_pair, verify_guest
 
 
 class WorkerPackageTests(unittest.TestCase):
@@ -40,6 +40,25 @@ class WorkerPackageTests(unittest.TestCase):
                 evidence.write_text(json.dumps(proof),encoding="utf-8")
                 worker.write_bytes(b"changed")
                 with self.assertRaises(ValueError):verify_pair(root,binary,identity)
+
+    def test_guest_schema_lock_and_bytes_are_exact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            guest = root / "forge_source_input.wasm"
+            guest.write_bytes(b"fixture")
+            identity = {"runtime":{"revision":"a"*40},"forge":{"revision":"b"*40,"step":"step0077"}}
+            expected = {"runtime_revision":"a"*40,"forge_revision":"b"*40,
+                        "forge_step":"step0077","guest_sha256":digest(guest)}
+            manifest = {"schema":2,"guest":guest.name,"identity":expected,"lock_sha256":["d"*64]}
+            self.assertEqual(verify_guest(root,manifest,identity,["d"*64]),(guest,expected))
+            for bad in (dict(manifest,schema=1),dict(manifest,guest="../fixture.wasm"),
+                        dict(manifest,lock_sha256=["e"*64]),
+                        dict(manifest,identity=dict(expected,runtime_revision="0"*40))):
+                with self.assertRaises(ValueError):
+                    verify_guest(root,bad,identity,["d"*64])
+            guest.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                verify_guest(root,manifest,identity,["d"*64])
 
     def test_worker_cache_restores_sources_but_requires_fresh_package(self):
         with tempfile.TemporaryDirectory() as directory:
