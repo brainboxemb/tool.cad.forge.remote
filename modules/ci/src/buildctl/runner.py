@@ -209,6 +209,7 @@ class Build:
         env=dict(os.environ,FORGE_TEST_SOLIDCRAFT_CLI=str(candidates[0].resolve()))
         features = ("--features", "wasm-staging") if system == "Windows" else ()
         if system == "Windows":
+            self._cargo("staging-windows-check", "check", "--no-default-features", *features, "--lib", env=env)
             self._cargo("staging-windows-unit", "test", "--no-default-features", *features, "--lib", env=env)
             self._cargo("staging-windows-contained", "test", "--no-default-features", *features, "--lib",
                         "windows_job_tree_and_pipes", "--", "--ignored", "--test-threads=1", "--nocapture", env=env)
