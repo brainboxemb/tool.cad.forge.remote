@@ -23,7 +23,7 @@ mod process_transport;
 #[cfg(all(target_os="linux",feature="wasm-staging"))]
 pub mod wasm_stage {
     //! Narrow experimental adapter for the shared Wasmtime host.
-    pub use crate::process_transport::solidcraft_stage::{BoxInput,BoxStage,StageFailure};
+    pub use crate::process_transport::solidcraft_stage::{BoxInput,BoxStage,LengthInput,ParametricBoxInput,StageFailure};
 }
 
 #[cfg(feature = "native-runtime")]

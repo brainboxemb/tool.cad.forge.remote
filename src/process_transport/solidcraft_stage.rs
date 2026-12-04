@@ -1,7 +1,7 @@
 //! Narrow real CAD staging adapter for the experimental shared Wasmtime host.
 use super::{Failure,Limits,Peer,current,strict_rpc::{strict_json,strict_json_with_limit}};
 use serde_json::{Value,json};
-use std::{collections::BTreeSet,io::Read,path::Path,time::{Duration,Instant}};
+use std::{collections::{BTreeMap,BTreeSet},io::Read,path::Path,time::{Duration,Instant}};
 
 const HANDSHAKE_FRAME:usize=128*1024;
 const CALLBACK_FRAME:usize=64*1024;
@@ -14,7 +14,7 @@ const RUN:Duration=Duration::from_secs(25);
 const BODY:&str="FixtureBody";
 
 /// Private staging accepts a typed box only; it is not a command proxy.
-#[derive(Clone,Debug)]
+#[derive(Clone,Debug,PartialEq)]
 pub struct BoxInput{
     pub dimensions:[f64;3],
     pub corner:[f64;3],
@@ -25,6 +25,41 @@ impl BoxInput{
         !self.name.is_empty()&&self.name.len()<=64&&self.name.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')
             &&self.dimensions.iter().all(|d|d.is_finite()&&*d>0.0&&*d<=1000.0)
             &&self.corner.iter().zip(self.dimensions).all(|(c,d)|c.is_finite()&&c.abs()<=10000.0&&(c+d).abs()<=10000.0)
+    }
+}
+
+/// Experimental parameter mode uses the same session and keeps symbolic names.
+#[derive(Clone,Debug,PartialEq)]
+pub enum LengthInput{Literal(f64),Reference(String)}
+#[derive(Clone,Debug)]
+pub struct ParametricBoxInput{
+    pub dimensions:[LengthInput;3],
+    pub center:[f64;3],
+    pub expected:BoxInput,
+}
+const MAX_LENGTHS:usize=16;
+const PARAM_REQUESTS:usize=24;
+const PARAM_FRAMES:usize=40;
+const PARAM_INPUT:usize=64*1024;
+
+#[derive(Default)]
+struct Parameters{
+    declared:BTreeMap<String,f64>,
+    model:Option<ParametricBoxInput>,
+}
+
+impl Parameters{
+    fn resolve(&self,input:&ParametricBoxInput)->Option<BoxInput>{
+        let mut dimensions=[0.;3];
+        for (i,d) in input.dimensions.iter().enumerate(){
+            dimensions[i]=match d{
+                LengthInput::Literal(n)=>*n,
+                LengthInput::Reference(name)=>*self.declared.get(name)?,
+            };
+        }
+        let spec=BoxInput{dimensions,corner:std::array::from_fn(|i|input.center[i]-dimensions[i]/2.0),
+            name:input.expected.name.clone()};
+        (spec.valid()&&input.center.iter().all(|n|n.is_finite()&&n.abs()<=10000.0)).then_some(spec)
     }
 }
 
@@ -74,12 +109,33 @@ impl Session{
 
     fn box_body(&mut self,spec:&BoxInput,deadline:Instant)->Result<Value,Failure>{
         let [length,width,height]=spec.dimensions;
-        let value=self.tool("execute",json!({"command":"solid.box","params":{
-            "length":length,"width":width,"height":height,"corner":spec.corner,
-            "body_name":spec.name,"operation":"new"}}),Budget::Callback,deadline)?;
-        if value["created_bodies"]!=json!([spec.name])||
+        self.create_body(json!({"length":length,"width":width,"height":height,"corner":spec.corner,
+            "body_name":spec.name,"operation":"new"}),&spec.name,deadline)
+    }
+
+    fn length(&mut self,name:&str,value:f64,deadline:Instant)->Result<Value,Failure>{
+        let ack=self.tool("execute",json!({"command":"parameters.add","params":{
+            "name":name,"expression":value,"unit":"mm"}}),Budget::Callback,deadline)?;
+        if ack.as_object().is_none_or(|o|o.len()!=4)||ack["name"]!=name||ack["unit"]!="mm"
+            ||!same_length(&ack["value"],value)||!same_length(&ack["display_value"],value){
+            return Err(self.peer.abort(Failure::Protocol));
+        }
+        Ok(ack)
+    }
+
+    fn parametric_body(&mut self,input:&ParametricBoxInput,deadline:Instant)->Result<Value,Failure>{
+        let dimensions=input.dimensions.each_ref().map(|d|match d{
+            LengthInput::Literal(n)=>json!(n),LengthInput::Reference(name)=>json!(name),
+        });
+        self.create_body(json!({"length":dimensions[0],"width":dimensions[1],"height":dimensions[2],
+            "center":input.center,"body_name":input.expected.name,"operation":"new"}),&input.expected.name,deadline)
+    }
+
+    fn create_body(&mut self,params:Value,name:&str,deadline:Instant)->Result<Value,Failure>{
+        let value=self.tool("execute",json!({"command":"solid.box","params":params}),Budget::Callback,deadline)?;
+        if value["created_bodies"]!=json!([name])||
             value["changed_bodies"]!=json!([])||value["removed_bodies"]!=json!([])||
-            value["bodies"]!=json!([spec.name]){
+            value["bodies"]!=json!([name]){
             return Err(self.peer.abort(Failure::Protocol));
         }
         Ok(json!({"created_bodies":value["created_bodies"],"changed_bodies":value["changed_bodies"],
@@ -184,22 +240,63 @@ pub struct BoxStage{
     cli:std::path::PathBuf,
     spec:Option<BoxInput>,
     first:Option<Value>,
+    parameters:Option<Parameters>,
 }
 
 impl BoxStage{
     pub fn start(cli:&Path)->Result<Self,StageFailure>{
+        Self::start_mode(cli,false)
+    }
+
+    /// Explicit experimental mode; never used by the literal publication gate.
+    pub fn start_parametric(cli:&Path)->Result<Self,StageFailure>{
+        Self::start_mode(cli,true)
+    }
+
+    fn start_mode(cli:&Path,parametric:bool)->Result<Self,StageFailure>{
         if !cli.is_absolute()||!cli.is_file(){return Err(StageFailure::Backend);}
         let workspace=tempfile::tempdir().map_err(|_|StageFailure::Backend)?;
         let root=workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
-        let session=Session::start(cli,&root,None,Instant::now()+RUN)?;
-        Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),spec:None,first:None})
+        let deadline=Instant::now()+RUN;
+        let session=if parametric{
+            Session::start_bounded(cli,&root,None,deadline,PARAM_REQUESTS,PARAM_FRAMES,PARAM_INPUT)?
+        }else{Session::start(cli,&root,None,deadline)?};
+        Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),spec:None,first:None,
+            parameters:parametric.then(Parameters::default)})
     }
 
     pub fn create_box(&mut self,spec:BoxInput,remaining:Duration)->Result<Value,StageFailure>{
         if self.spec.is_some(){return Err(StageFailure::Sequence);}
-        if !spec.valid(){return Err(StageFailure::Policy);}
+        if self.parameters.as_ref().is_some_and(|p|!p.declared.is_empty())||!spec.valid(){
+            return Err(StageFailure::Policy);
+        }
         let value=self.session.as_mut().ok_or(StageFailure::Sequence)?.box_body(&spec,Instant::now()+remaining.min(CALL))?;
         self.spec=Some(spec);
+        Ok(value)
+    }
+
+    pub fn add_length(&mut self,name:&str,value:f64,remaining:Duration)->Result<Value,StageFailure>{
+        let p=self.parameters.as_mut().ok_or(StageFailure::Policy)?;
+        if self.spec.is_some(){return Err(StageFailure::Sequence);}
+        if !valid_parameter_name(name)||!valid_length(value)||p.declared.contains_key(name){
+            return Err(StageFailure::Policy);
+        }
+        if p.declared.len()>=MAX_LENGTHS{return Err(StageFailure::Quota);}
+        let ack=self.session.as_mut().ok_or(StageFailure::Sequence)?
+            .length(name,value,Instant::now()+remaining.min(CALL))?;
+        p.declared.insert(name.to_owned(),value);
+        Ok(ack)
+    }
+
+    pub fn create_parametric_box(&mut self,input:ParametricBoxInput,remaining:Duration)->Result<Value,StageFailure>{
+        let p=self.parameters.as_mut().ok_or(StageFailure::Policy)?;
+        if self.spec.is_some(){return Err(StageFailure::Sequence);}
+        let computed=p.resolve(&input).ok_or(StageFailure::Policy)?;
+        if computed!=input.expected{return Err(StageFailure::Policy);}
+        let value=self.session.as_mut().ok_or(StageFailure::Sequence)?
+            .parametric_body(&input,Instant::now()+remaining.min(CALL))?;
+        self.spec=Some(computed);
+        p.model=Some(input);
         Ok(value)
     }
 
@@ -215,6 +312,7 @@ impl BoxStage{
     /// authorize the exact binding with the shared transaction. This experiment
     /// never publishes a CAD document and the private saved file is removed.
     pub fn finish(mut self,deadline:Instant)->Result<Value,StageFailure>{
+        if self.parameters.is_some(){return Err(StageFailure::Policy);}
         let first=self.first.take().ok_or(StageFailure::Sequence)?;
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
         let root=self.workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
@@ -231,12 +329,96 @@ impl BoxStage{
         Ok(json!({"stage":stage,"reopen":reopened,"geometry":second,"saved_bytes":before.len(),"saved_file_unchanged":true}))
     }
 
+    /// Independently reopen and recompute one direct reference in a disposable
+    /// model. Only trusted host-selected numeric changes; no publication permit.
+    pub fn finish_parametric(mut self,deadline:Instant)->Result<Value,StageFailure>{
+        let mut p=self.parameters.take().ok_or(StageFailure::Policy)?;
+        let model=p.model.take().ok_or(StageFailure::Sequence)?;
+        let first=self.first.take().ok_or(StageFailure::Sequence)?;
+        let original=self.spec.as_ref().ok_or(StageFailure::Sequence)?;
+        let selected=model.dimensions.iter().find_map(|d|match d{
+            LengthInput::Reference(name)=>Some(name.clone()),_=>None,
+        }).ok_or(StageFailure::Policy)?;
+        let old=*p.declared.get(&selected).ok_or(StageFailure::Policy)?;
+        // Choose a valid host-only edit, never ask the guest for a new expression.
+        let new=if old<=980.0{old+20.0}else{old-20.0};
+        if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
+        let root=self.workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
+        let path=root.join("fixed-box.sc");
+        let mut session=self.session.take().ok_or(StageFailure::Sequence)?;
+        session.save(&path,deadline)?;
+        let stage=session.finish()?;
+        let saved=read_saved(&path).map_err(|_|StageFailure::Backend)?;
+        let mut reopen=Session::start_bounded(&self.cli,&root,Some(&path),deadline,
+            PARAM_REQUESTS,PARAM_FRAMES,PARAM_INPUT)?;
+        let initial=parameter_rows(&mut reopen,&p,&model,deadline)?;
+        let measured=reopen.measure(original,deadline)?;
+        if measured!=first{return Err(StageFailure::Backend);}
+        p.declared.insert(selected.clone(),new);
+        let after_spec=p.resolve(&model).ok_or(StageFailure::Policy)?;
+        let changes=BTreeMap::from([(selected.clone(),new.to_string())]);
+        let changed=reopen.tool("execute",json!({"command":"parameters.change","params":{
+            "changes":changes}}),Budget::HostOnly,deadline)?;
+        if changed["errors"]!=json!([]){return Err(StageFailure::Backend);}
+        let after=parameter_rows(&mut reopen,&p,&model,deadline)?;
+        for (name,row) in &initial{
+            let next=after.get(name).ok_or(StageFailure::Backend)?;
+            if name==&selected{
+                if next["used_by"]!=row["used_by"]||next["expression"]==row["expression"]{
+                    return Err(StageFailure::Backend);
+                }
+            }else if next!=row{return Err(StageFailure::Backend);}
+        }
+        let recomputed=reopen.measure(&after_spec,deadline)?;
+        let reopened=reopen.finish()?;
+        if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
+        if read_saved(&path).map_err(|_|StageFailure::Backend)?!=saved{return Err(StageFailure::Backend);}
+        Ok(json!({"stage":stage,"reopen":reopened,"geometry":measured,"geometry_after":recomputed,
+            "parameters_before":initial,"parameters_after":after,"changed_parameter":selected,
+            "saved_bytes":saved.len(),"saved_file_unchanged":true,"published":false}))
+    }
+
     /// Negative runs must not save or publish; verify clean child teardown.
     pub fn discard(mut self)->Result<Value,StageFailure>{
         let stage=self.session.take().ok_or(StageFailure::Sequence)?.finish()?;
         if self.workspace.path().join("fixed-box.sc").exists(){return Err(StageFailure::Backend);}
         Ok(json!({"stage":stage,"saved":false,"published":false}))
     }
+}
+
+fn valid_length(value:f64)->bool{value.is_finite()&&value>0.0&&value<=1000.0}
+
+fn valid_parameter_name(name:&str)->bool{
+    let mut bytes=name.bytes();
+    name.len()<=64&&bytes.next().is_some_and(|c|c.is_ascii_alphabetic()||c==b'_')
+        &&bytes.all(|c|c.is_ascii_alphanumeric()||c==b'_')
+}
+
+fn same_length(v:&Value,expected:f64)->bool{
+    v.as_f64().is_some_and(|n|n.is_finite()&&(n-expected).abs()<=1e-9_f64.max(expected.abs()*1e-10))
+}
+
+fn parameter_rows(session:&mut Session,p:&Parameters,model:&ParametricBoxInput,deadline:Instant)
+    ->Result<BTreeMap<String,Value>,StageFailure>{
+    let value=session.tool("execute",json!({"command":"parameters.list","params":{"filter":"all"}}),
+        Budget::HostOnly,deadline)?;
+    let rows=value["parameters"].as_array().ok_or(StageFailure::Backend)?;
+    let mut result=BTreeMap::new();
+    for row in rows.iter().filter(|row|row["source"]=="user"){
+        let name=row["name"].as_str().ok_or(StageFailure::Backend)?;
+        let expected=*p.declared.get(name).ok_or(StageFailure::Backend)?;
+        let referenced=model.dimensions.iter().any(|d|matches!(d,LengthInput::Reference(n) if n==name));
+        if row["unit"]!="mm"||!row.get("error").is_some_and(Value::is_null)
+            ||!same_length(&row["value"],expected)||!same_length(&row["display_value"],expected)
+            ||!row["uses"].as_array().is_some_and(Vec::is_empty)
+            ||!row["expression"].as_str().and_then(|v|v.parse::<f64>().ok()).is_some_and(|n|same_length(&json!(n),expected))
+            ||(referenced&&!row["used_by"].as_array().is_some_and(|a|!a.is_empty())){
+            return Err(StageFailure::Backend);
+        }
+        if result.insert(name.to_owned(),row.clone()).is_some(){return Err(StageFailure::Backend);}
+    }
+    if result.len()!=p.declared.len(){return Err(StageFailure::Backend);}
+    Ok(result)
 }
 
 enum Frame{Notification,Response(Value)}
