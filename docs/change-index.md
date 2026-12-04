@@ -173,3 +173,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Direct linked validation candidate
 
 - [0163-linked-validation.md](changes/0163-linked-validation.md) — issue #163.
+
+## Validation resource observation
+
+- [0222-validation-resource-observation.md](changes/0222-validation-resource-observation.md) — issue #222.
