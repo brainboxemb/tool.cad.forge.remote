@@ -147,28 +147,16 @@ impl Editor {
             Command::Commands => Ok(json!(Command::ALL.map(|c| json!({
                 "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":self.remote_enabled(c),"input_schema":c.schema()
             })))),
-            Command::New | Command::SelectTab | Command::CloseTab => {
-                match command {
-                    Command::New => self.document.new_tab()?,
-                    Command::SelectTab => self.document.select(params["id"].as_u64().ok_or("Missing tab ID")?)?,
-                    Command::CloseTab => self.document.close(params["id"].as_u64().ok_or("Missing tab ID")?)?,
-                    _ => unreachable!(),
-                }
+            Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource => {
+                let result = forge_cad_remote::document_commands::apply(&mut self.document, command, &params)?;
                 self.clear_parameters();
-                Ok(self.document.tab_list())
+                Ok(result)
             }
             Command::Save => {
                 let path = self.document.path().ok_or("Choose Save As for an untitled file")?.to_owned();
                 self.document.save_as(path, true)?;
                 self.output = "Saved local source.".into();
                 Ok(self.document.snapshot())
-            }
-            Command::SetSource => {
-                let source = params["source"].as_str().ok_or("Missing source")?;
-                let revision = params["expected_revision"].as_u64().ok_or("Missing source revision")?;
-                self.document.set_source(source, revision, params["replace_dirty"] == true)?;
-                self.clear_parameters();
-                Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
             }
             Command::Open | Command::SaveAs => {
                 let name = params["path"].as_str().ok_or("Missing path")?;
