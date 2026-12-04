@@ -61,7 +61,8 @@ debug = 0
 
 [workspace]
 resolver = "3"
-members = ["."]
+# The root package is an implicit member. Explicit "." would override nested exclusions.
+members = []
 default-members = ["."]
 # Compatibility checkouts retain independent locks until the qualified
 # shared Runtime Git dependency and generic host migration are complete.
