@@ -32,6 +32,10 @@ cargo build --locked --bin forge-cad-remote
 
 The runtime profile prepares .deps/forge-runtime and frozen sources before Cargo runs. The last Cargo command builds the default native editor; it does not by itself package the Assistant validation worker. Start `target/debug/forge-cad-remote.exe` on Windows or `target/debug/forge-cad-remote` on Linux. For host setup see [user manual](user_manual.md). A failed build is not permission to regenerate the lock. If the prepared runtime differs from the pin, remove .deps/forge-runtime explicitly after ensuring no local work is stored there, then repeat the controller action.
 
+## Experimental Linux WASM Run
+
+Run `python modules/ci/run.py --profile wasm-cad` on Linux with the configured host prerequisites. The action qualifies the shared staged guest, actual private CAD, owner publication and real X11 editor before producing `target/debug/forge-cad-remote` with the explicit `wasm-run-preview` feature. The controller supplies the embedded guest and identity; do not select arbitrary WASM bytes or invoke the feature without these inputs. Check `--wasm-identity-json`, `build/wasm-editor-results.json`, `build/wasm-cad-verification.json` and the real screenshot `build/wasm-editor.png`. This is not a packaged Windows preview or the default native executable. The regular fast and assistant-preview profiles remain unchanged.
+
 ## Standard Cargo workspace
 
 The root application uses the same workspace metadata convention as Forge Runtime. Version, license, edition and MSRV are inherited from root workspace.package; dependency constraints are in workspace.dependencies and Cargo.lock fixes resolution. Keep ordinary incremental builds in target/. The immutable .deps/forge-runtime checkout uses its own consolidated workspace and one lock for the native, guest and host crates. The test-only tests/wasm-cad crate consumes the staged host via an ordinary pinned Cargo Git dependency and has a separate lock; it is excluded from product builds. The temporary trusted native interpreter still requires checkout-local frozen inputs. Do not copy or concatenate locks during ordinary builds.
