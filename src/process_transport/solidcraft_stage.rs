@@ -16,6 +16,8 @@ const SCHEMA_MAX_TOTAL:usize=512*1024;
 const SCHEMA_DEPTH:usize=32;
 const MAX_NOTIFICATIONS:usize=8;
 const CALL:Duration=Duration::from_secs(5);
+// Trusted host persistence only; guest callbacks retain CALL.
+const SAVE_CALL:Duration=Duration::from_secs(15);
 const RUN:Duration=Duration::from_secs(25);
 #[cfg(test)]
 const BODY:&str="FixtureBody";
@@ -36,7 +38,12 @@ impl BoxInput{
 }
 
 #[derive(Clone,Copy)]
-enum Budget{Handshake,Callback,HostOnly,Schema(usize)}
+enum Budget{Handshake,Callback,HostOnly,Schema(usize),Save}
+
+fn bounded_call_deadline(now:Instant,started:Instant,run_deadline:Instant,caller:Instant,budget:Budget)->Instant{
+    let call=if matches!(budget,Budget::Save){SAVE_CALL}else{CALL};
+    (now+call).min(started+RUN).min(run_deadline).min(caller)
+}
 
 /// Host-only reviewed schema data has a separate finite budget. The native
 /// transport still enforces the original 4 KiB input and 64 KiB callback frame.
@@ -67,6 +74,7 @@ struct Session{
     schema_bytes:usize,
     schema_max_frame:usize,
     schema_budget:SchemaBudget,
+    save_ms:Option<u128>,
     notifications:usize,
     run_deadline:Instant,
 }
@@ -95,7 +103,7 @@ impl Session{
             total_out:HANDSHAKE_TOTAL+CALLBACK_TOTAL+CALLBACK_FRAME+schema_budget.total,stderr:64*1024,
             requests,frames,call:CALL,run:RUN,cleanup:Duration::from_secs(3)};
         let mut session=Self{peer:Peer::launch_group(command,limits)?,next:1,
-            handshake_bytes:0,callback_bytes:0,schema_bytes:0,schema_max_frame:0,schema_budget,notifications:0,run_deadline:deadline};
+            handshake_bytes:0,callback_bytes:0,schema_bytes:0,schema_max_frame:0,schema_budget,save_ms:None,notifications:0,run_deadline:deadline};
         let init=session.request("initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},
             "clientInfo":{"name":"Forge fixed staging adapter","version":"1"}}),Budget::Handshake)?;
         if init["protocolVersion"]!="2025-06-18"{return Err(session.peer.abort(Failure::Protocol));}
@@ -131,7 +139,9 @@ impl Session{
 
     fn save(&mut self,path:&Path,deadline:Instant)->Result<(),Failure>{
         let path=path.to_str().ok_or(Failure::Protocol)?;
-        self.tool("save",json!({"path":path,"overwrite":false}),Budget::HostOnly,deadline)?;
+        let started=Instant::now();
+        self.tool("save",json!({"path":path,"overwrite":false}),Budget::Save,deadline)?;
+        self.save_ms=Some(started.elapsed().as_millis());
         Ok(())
     }
 
@@ -150,6 +160,7 @@ impl Session{
         if !self.peer.reaped||!self.peer.joined||!self.peer.cleanup_ok{return Err(Failure::Cleanup);}
         let mut result=json!({"handshake_bytes":self.handshake_bytes,"callback_bytes":self.callback_bytes,
             "notifications":self.notifications,"cleanup_verified":true});
+        if let Some(ms)=self.save_ms{result["save_ms"]=json!(ms);}
         if self.schema_budget.total>0{
             result["schema_bytes"]=json!(self.schema_bytes);
             result["schema_max_frame"]=json!(self.schema_max_frame);
@@ -175,7 +186,7 @@ impl Session{
     }
 
     fn request_until(&mut self,method:&str,params:Value,budget:Budget,deadline:Instant)->Result<Value,Failure>{
-        let deadline=deadline.min(self.deadline());
+        let deadline=bounded_call_deadline(Instant::now(),self.peer.started,self.run_deadline,deadline,budget);
         #[cfg(test)]
         let observed=(Instant::now(),params["arguments"]["command"].as_str()
             .or_else(||params["name"].as_str()).unwrap_or(method).to_owned());
@@ -204,7 +215,7 @@ impl Session{
             let (total,cap)=match budget{
                 Budget::Handshake=>(&mut self.handshake_bytes,HANDSHAKE_TOTAL),
                 Budget::Callback=>(&mut self.callback_bytes,CALLBACK_TOTAL),
-                Budget::HostOnly=>(&mut self.handshake_bytes,HANDSHAKE_TOTAL),
+                Budget::HostOnly|Budget::Save=>(&mut self.handshake_bytes,HANDSHAKE_TOTAL),
                 Budget::Schema(_)=>(&mut self.schema_bytes,self.schema_budget.total),
             };
             *total=total.checked_add(frame.len()+1).ok_or(Failure::TotalQuota)?;
@@ -253,7 +264,7 @@ impl BoxStage{
     pub fn start(cli:&Path)->Result<Self,StageFailure>{
         if !cli.is_absolute()||!cli.is_file(){return Err(StageFailure::Backend);}
         let workspace=tempfile::tempdir().map_err(|_|StageFailure::Backend)?;
-        let root=workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
+        let root=crate::cad_publication::canonical_workspace(workspace.path()).map_err(|_|StageFailure::Backend)?;
         let session=Session::start(cli,&root,None,Instant::now()+RUN)?;
         Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),spec:None,first:None})
     }
@@ -280,7 +291,7 @@ impl BoxStage{
     pub fn finish(mut self,deadline:Instant)->Result<Value,StageFailure>{
         let first=self.first.take().ok_or(StageFailure::Sequence)?;
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
-        let root=self.workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
+        let root=crate::cad_publication::canonical_workspace(self.workspace.path()).map_err(|_|StageFailure::Backend)?;
         let path=root.join("fixed-box.sc");
         let mut session=self.session.take().ok_or(StageFailure::Sequence)?;
         session.save(&path,deadline)?;
@@ -407,6 +418,18 @@ fn read_saved(path:&Path)->std::io::Result<Vec<u8>>{
 }
 
 #[test]
+fn persistence_deadline_never_extends_guest_callbacks_or_owner_deadline(){
+    let start=Instant::now();
+    for budget in [Budget::Handshake,Budget::Callback,Budget::HostOnly,Budget::Schema(100)]{
+        assert_eq!(bounded_call_deadline(start,start,start+RUN,start+RUN,budget),start+CALL);
+    }
+    assert_eq!(bounded_call_deadline(start,start,start+RUN,start+RUN,Budget::Save),start+SAVE_CALL);
+    assert_eq!(bounded_call_deadline(start,start,start+RUN,start+Duration::from_secs(2),Budget::Save),start+Duration::from_secs(2));
+    assert_eq!(bounded_call_deadline(start+Duration::from_secs(20),start,start+RUN,start+RUN,Budget::Save),start+RUN);
+    assert_eq!(bounded_call_deadline(start,start,start+Duration::from_secs(3),start+RUN,Budget::Save),start+Duration::from_secs(3));
+}
+
+#[test]
 fn reviewed_schema_budget_is_separate_from_callback_limits(){
     let budget=SchemaBudget::for_records([57063,14131,32660,11128,9864,5625]).unwrap();
     assert!(budget.frame>CALLBACK_FRAME&&budget.total>HANDSHAKE_TOTAL);
@@ -498,7 +521,7 @@ fn actual_host_parametric_box(){
     let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
     assert!(cli.is_absolute()&&cli.is_file());
     let workspace=tempfile::tempdir().unwrap();
-    let root=workspace.path().canonicalize().unwrap();
+    let root=crate::cad_publication::canonical_workspace(workspace.path()).unwrap();
     let path=root.join("parameter-box.sc");
     let deadline=Instant::now()+RUN;
     let before=BoxInput{dimensions:[60.0,40.0,10.0],corner:[-30.0,-20.0,-5.0],name:BODY.into()};
@@ -561,3 +584,41 @@ mod actual_host_catalog;
 
 #[cfg(test)]
 mod actual_host_csg;
+
+
+#[cfg(all(test,windows,feature="wasm-staging"))]
+#[test]
+#[ignore="requires checksum-qualified actual Windows SolidCraft"]
+fn actual_host_windows_unicode_workspace(){
+    let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
+    let workspace=tempfile::Builder::new().prefix("Forge staging café ").tempdir().unwrap();
+    let root=crate::cad_publication::canonical_workspace(workspace.path()).unwrap();
+    let path=root.join("Box café with spaces.sc");
+    assert!(!root.to_str().unwrap().starts_with(r"\\?\"));
+    let spec=BoxInput{dimensions:[7.,8.,9.],corner:[0.,0.,0.],name:BODY.into()};
+    let deadline=Instant::now()+RUN;
+    let mut stage=Session::start(&cli,&root,None,deadline).unwrap();
+    stage.box_body(&spec,deadline).unwrap();
+    let first=stage.measure(&spec,deadline).unwrap();
+    stage.save(&path,deadline).unwrap();
+    let staged=stage.finish().unwrap();
+    let bytes=read_saved(&path).unwrap();
+    let mut reopened=Session::start(&cli,&root,Some(&path),deadline).unwrap();
+    assert_eq!(first,reopened.measure(&spec,deadline).unwrap());
+    let proof=reopened.finish().unwrap();
+    assert_eq!(read_saved(&path).unwrap(),bytes);
+    // A real native attempt outside the authorized temporary directory must fail.
+    let outside=tempfile::tempdir().unwrap();
+    let external=crate::cad_publication::canonical_workspace(outside.path()).unwrap().join("not-authorized.sc");
+    let deadline=Instant::now()+RUN;
+    let mut denied=Session::start(&cli,&root,None,deadline).unwrap();
+    denied.box_body(&spec,deadline).unwrap();
+    assert!(denied.save(&external,deadline).is_err());
+    assert!(!external.exists());
+    assert!(denied.peer.reaped&&denied.peer.joined&&denied.peer.cleanup_ok);
+    let result=json!({"result":"passed","scope":"Windows private native staging only","geometry":first,
+        "stage":staged,"reopen":proof,"outside_path_denied":true,"saved_file_unchanged":true});
+    std::fs::create_dir_all("build").unwrap();
+    std::fs::write("build/staging-windows-paths.json",result.to_string()).unwrap();
+    println!("{result}");
+}

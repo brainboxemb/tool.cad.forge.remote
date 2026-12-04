@@ -32,7 +32,7 @@ impl NamedStage {
         if !cli.is_absolute() || !cli.is_file() { return Err(StageFailure::Backend); }
         let policy=reviewed_policy(contract,schemas)?;
         let workspace = tempfile::tempdir().map_err(|_|StageFailure::Backend)?;
-        let root = workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
+        let root = crate::cad_publication::canonical_workspace(workspace.path()).map_err(|_|StageFailure::Backend)?;
         let deadline=deadline.min(Instant::now()+RUN);
         let sizes=schemas.keys().map(|name|contract["commands"][name]["bytes"].as_u64()
             .and_then(|n|usize::try_from(n).ok()).ok_or(StageFailure::Policy))
@@ -116,7 +116,7 @@ impl NamedStage {
         let first = self.first.take().ok_or(StageFailure::Sequence)?;
         if measured_names(&first).as_ref() != Some(owned) { return Err(StageFailure::Backend); }
         if Instant::now() >= deadline { return Err(StageFailure::Timeout); }
-        let root = self.workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
+        let root = crate::cad_publication::canonical_workspace(self.workspace.path()).map_err(|_|StageFailure::Backend)?;
         let path = root.join("named-model.sc");
         let mut session = self.session.take().ok_or(StageFailure::Sequence)?;
         let parameters=if self.policy.has_parameters(){

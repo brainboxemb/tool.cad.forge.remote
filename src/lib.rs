@@ -13,7 +13,7 @@ pub mod execution;
 pub mod execution_job;
 // The current native route owns publication; compile and test the common seam
 // independently of the interpreter. Future WASM authorization is separate.
-#[cfg(any(test,feature="native-runtime",all(target_os="linux",feature="wasm-staging")))]
+#[cfg(any(test,feature="native-runtime",all(any(target_os="linux",windows),feature="wasm-staging")))]
 mod cad_publication;
 pub mod file_worker;
 pub mod forge_model;
@@ -30,15 +30,15 @@ pub mod mcp_http_policy;
 pub mod parameters;
 pub mod parameter_state;
 pub mod process;
-#[cfg(any(test,all(target_os="linux",feature="wasm-staging"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
+#[cfg(any(test,all(any(target_os="linux",windows),feature="wasm-staging"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
 mod process_transport;
-#[cfg(all(target_os="linux",feature="wasm-staging"))]
+#[cfg(all(any(target_os="linux",windows),feature="wasm-staging"))]
 pub mod wasm_stage {
     //! Narrow experimental adapter for the shared Wasmtime host.
     pub use crate::process_transport::solidcraft_stage::{BoxInput,BoxStage,NamedStage,VerifiedNamedStage,StageFailure};
 }
 
-#[cfg(all(target_os="linux",feature="wasm-staging"))]
+#[cfg(all(any(target_os="linux",windows),feature="wasm-staging"))]
 pub mod wasm_contract;
 #[cfg(all(target_os="linux",feature="wasm-execution"))]
 pub mod wasm_execution;
