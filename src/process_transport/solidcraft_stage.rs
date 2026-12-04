@@ -466,3 +466,6 @@ fn actual_host_parametric_box(){
 
 #[cfg(test)]
 mod actual_host_catalog;
+
+#[cfg(test)]
+mod actual_host_csg;
