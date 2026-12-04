@@ -22,7 +22,11 @@ def main():
         control = root / "control"
         env = dict(os.environ, SOLIDCRAFT_CONTROL_DIR=str(control),
                    XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
-                   XDG_CACHE_HOME=str(root / "cache"), WINIT_UNIX_BACKEND="x11")
+                   XDG_CACHE_HOME=str(root / "cache"))
+        if sys.platform == "win32":
+            env.update(APPDATA=str(root / "appdata"), LOCALAPPDATA=str(root / "localappdata"))
+        else:
+            env["WINIT_UNIX_BACKEND"] = "x11"
         env.pop("SOLIDCRAFT_CONTROL_TOKEN", None)
         with Path("build/logs/wasm-editor-desktop.log" if editor else "build/logs/wasm-publication-desktop.log").open("w", encoding="utf-8") as log:
             host = subprocess.Popen([str(desktop), "--control", str(port)], env=env,

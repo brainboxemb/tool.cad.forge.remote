@@ -11,7 +11,10 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from x11_controls import click_control
+if sys.platform == "win32":
+    from windows_controls import WindowsControls
+else:
+    from x11_controls import click_control
 
 
 def wait(action, predicate, seconds=60):
@@ -81,14 +84,21 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
                 assert "error" not in response, response
                 return response["result"]
 
+            windows = WindowsControls(process) if sys.platform == "win32" else None
+
             def focus():
+                if windows is not None:
+                    return windows.focus()
                 window = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--pid",
                     str(process.pid), "--name", "^Forge CAD Remote "], text=True).splitlines()[0]
                 subprocess.run(["xdotool", "windowraise", window, "windowfocus", window], check=True)
                 return window
 
             def click(name):
-                click_control(rpc, focus(), name, timeout=20)
+                if windows is not None:
+                    windows.click(rpc, name, timeout=20)
+                else:
+                    click_control(rpc, focus(), name, timeout=20)
 
             def source(value):
                 old = rpc("editor.get_source")

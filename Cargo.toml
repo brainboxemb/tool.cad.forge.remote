@@ -12,7 +12,7 @@ desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
 native-runtime = ["dep:forge-runtime"]
 # Experimental direct Wasmtime consumer adapter, no product execution grant.
 wasm-staging = ["dep:subc-jobobject"]
-# Explicit Linux editor qualification, never part of default packaging.
+# Explicit Linux/Windows editor qualification, never part of default packaging.
 wasm-execution = ["wasm-staging", "dep:forge-wasm-host", "forge-wasm-host/execution"]
 wasm-run-preview = ["desktop", "wasm-execution"]
 # Opt-in direct library candidate; default/fast do not compile Wasmtime.
