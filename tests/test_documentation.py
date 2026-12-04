@@ -67,3 +67,19 @@ class DocumentationTests(unittest.TestCase):
                 if target and not (path.parent / target).exists():
                     missing.append(f"{name}: {link}")
         self.assertFalse(missing, "\n".join(missing))
+
+    def test_portable_manual_links_refer_to_packaged_files_or_repository(self):
+        # The packager flattens docs/preview and the two manuals into the
+        # archive root. Repository-only relative links would break there.
+        packaged = {"README.md", "user_manual.md", "developer_manual.md",
+                    "LICENSE", "NOTICE.md", "CHANGELOG.md", "LICENSES/"}
+        missing = []
+        for name in ("docs/preview/README.md", "docs/preview/assistant.md",
+                     "docs/user_manual.md", "docs/developer_manual.md"):
+            for link in LOCAL_LINK.findall((ROOT / name).read_text(encoding="utf-8")):
+                if "://" in link or link.startswith(("#", "mailto:")):
+                    continue
+                target = link.split("#", 1)[0]
+                if target and target not in packaged:
+                    missing.append(f"{name}: {link}")
+        self.assertFalse(missing, "\n".join(missing))
