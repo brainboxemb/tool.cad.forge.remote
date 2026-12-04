@@ -3,7 +3,7 @@ use crate::{document_io, mcp::MAX_SOURCE};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Document {
     source: String,
     model_name:Option<String>,

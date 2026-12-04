@@ -19,7 +19,7 @@ In Remote selecteer je Native, kies via Browse het volledige pad naar solidcraft
 
 ## Documenten en ForgeScript
 
-New opent een leeg document, Open opent een of meerdere .py-bestanden als tabs. Save bewaart de actieve bron; Save As kiest een bestand voor een nieuw document. Een ster markeert wijzigingen. Bij sluiten van gewijzigde tabs of het hoofdvenster kies je opslaan, verwerpen of annuleren. Open voert nooit automatisch code uit.
+New opent een leeg document, Open opent een of meerdere .py-bestanden als tabs. Save bewaart de actieve bron; Save As kiest een bestand voor een nieuw document. Een ster markeert wijzigingen. Bij sluiten van gewijzigde tabs of het hoofdvenster kies je opslaan, verwerpen of annuleren. Open voert nooit automatisch code uit. Tijdens Open en Save blijft het venster reageren, maar conflicterende wijzigingen en Run zijn tijdelijk geblokkeerd. Bestandskeuzedialogen blijven modaal. Bij Save all and close worden nieuwe bestandsnamen eerst gekozen; Cancel tijdens het opslaan annuleert het sluiten, niet de reeds gestarte schrijfactie. Controleer bij een onzekere fout de bestanden voordat je opnieuw opslaat.
 
 Open het meegeleverde examples/box.py, verbind en klik Run. Verwacht een gesloten box van 20 × 10 × 5 mm (1000 mm³) in een nieuw SolidCraft-tabblad, terwijl het vorige ontwerp behouden blijft. Een succesvolle native Run kan de verbinding behouden; reconnect bij een onzekere fout of gewijzigde CAD-identiteit. De editor vervangt een bestaand CAD-tabblad niet live.
 

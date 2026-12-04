@@ -3,6 +3,7 @@ use crate::{document::Document,forge_model::{ForgeModel,ModelId,ModelSummary,Ori
 use serde_json::{Value,json};
 use std::{path::{Path,PathBuf},collections::HashSet};
 
+#[derive(Clone, PartialEq, Eq)]
 pub struct Workspace {
     tabs: Vec<(u64,Document)>,
     active: usize,
@@ -58,6 +59,9 @@ impl Workspace {
     pub fn can_build(&self) -> bool { self.current().can_build() }
     pub fn ai_origin(&self)->bool{self.current().ai_origin()}
     pub fn mark_ai_origin(&mut self){self.current_mut().mark_ai_origin();}
+    pub fn untitled_dirty_tabs(&self)->Vec<u64>{
+        self.tabs.iter().filter(|(_,doc)|doc.dirty()&&doc.path().is_none()).map(|(id,_)|*id).collect()
+    }
     pub fn any_dirty(&self) -> bool { self.tabs.iter().any(|(_,d)| d.dirty()) }
     pub fn active_id(&self) -> u64 { self.tabs[self.active].0 }
     pub fn snapshot(&self) -> Value {

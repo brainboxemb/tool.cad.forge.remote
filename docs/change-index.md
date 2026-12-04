@@ -101,3 +101,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## CI feedback and timing
 
 - [0173-fast-gate-observability.md](changes/0173-fast-gate-observability.md) — issue #173.
+
+## File operations
+
+- [0114-file-worker.md](changes/0114-file-worker.md) — issue #114.

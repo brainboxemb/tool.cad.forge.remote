@@ -55,6 +55,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Display connection state and Reconnect; retain a verified native connection across successful runs and opening another Python model.
 
 ### Fixed
+- Move local and granted remote file IO off the UI owner thread; retain stale and AI-origin guards (#114).
 - Reject parameter observations from failed or unexpected CAD operation replies; clear stale draft state (#167).
 - Coalesce streaming ACP tool updates by tool ID, preserving title and status across sparse updates instead of exhausting the transcript event budget (#125).
 - Native window close and File > Exit now offer explicit save/discard/cancel for modified tabs; active CAD operations are not abandoned (#21).
