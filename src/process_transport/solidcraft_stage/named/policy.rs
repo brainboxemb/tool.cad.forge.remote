@@ -10,8 +10,11 @@ const MAX_BODIES:usize=8;
 const MAX_DIM:f64=1000.0;
 const MAX_COORD:f64=10000.0;
 
-pub(super) struct Creation{body:String,references:BTreeSet<String>}
-pub(super) enum Admission{Create(Creation),Declare(String,f64),Measure}
+pub(super) struct BodyDelta{
+    created:BTreeSet<String>,changed:BTreeSet<String>,removed:BTreeSet<String>,
+    references:BTreeSet<String>,
+}
+pub(super) enum Admission{Bodies(BodyDelta),Declare(String,f64),Measure}
 
 pub(super) struct StagePolicy{
     commands:Map<String,Value>,
@@ -50,10 +53,15 @@ impl StagePolicy{
             let (name,value)=self.parameters.declaration(params).ok_or(StageFailure::Policy)?;
             return Ok(Admission::Declare(name,value));
         }
-        if self.owned.len()>=MAX_BODIES{return Err(StageFailure::Quota);}
-        let creation=creation(grant,params,&self.parameters).ok_or(StageFailure::Policy)?;
-        if self.owned.contains(&creation.body){return Err(StageFailure::Policy);}
-        Ok(Admission::Create(creation))
+        let delta=if grant["effect"]=="body_mutation"{
+            mutation(grant,params,&self.parameters,&self.owned).ok_or(StageFailure::Policy)?
+        }else{
+            if self.owned.len()>=MAX_BODIES{return Err(StageFailure::Quota);}
+            creation(grant,params,&self.parameters).ok_or(StageFailure::Policy)?
+        };
+        if self.owned.len()+delta.created.len()>MAX_BODIES{return Err(StageFailure::Quota);}
+        if delta.inventory(&self.owned).is_none(){return Err(StageFailure::Policy);}
+        Ok(Admission::Bodies(delta))
     }
 
     /// Check the normalized actual native reply, never a guest claim.
@@ -63,17 +71,16 @@ impl StagePolicy{
         let row=reply.as_object().ok_or(StageFailure::Backend)?;
         match admission{
             Admission::Declare(name,value)=>{self.parameters.confirm(name,value,reply).ok_or(StageFailure::Backend)?;}
-            Admission::Create(Creation{body,references})=>{
-                let mut expected=self.owned.clone();
-                if !expected.insert(body.clone())||expected.len()>MAX_BODIES
-                    ||row.len()!=4||row.get("bodies").and_then(names).as_ref()!=Some(&expected)
-                    ||row.get("created_bodies").and_then(names)!=Some(BTreeSet::from([body]))
-                    ||!row.get("changed_bodies").and_then(names).is_some_and(|s|s.is_empty())
-                    ||!row.get("removed_bodies").and_then(names).is_some_and(|s|s.is_empty()){
+            Admission::Bodies(delta)=>{
+                let expected=delta.inventory(&self.owned).ok_or(StageFailure::Policy)?;
+                if row.len()!=4||row.get("bodies").and_then(names).as_ref()!=Some(&expected)
+                    ||row.get("created_bodies").and_then(names).as_ref()!=Some(&delta.created)
+                    ||row.get("changed_bodies").and_then(names).as_ref()!=Some(&delta.changed)
+                    ||row.get("removed_bodies").and_then(names).as_ref()!=Some(&delta.removed){
                     return Err(StageFailure::Backend);
                 }
                 self.owned=expected;
-                self.parameters.record_references(references);
+                self.parameters.record_references(delta.references);
             }
             Admission::Measure=>{
                 if self.owned.is_empty()||row.len()!=2||row.get("body_count").and_then(Value::as_u64)!=Some(self.owned.len() as u64)
@@ -113,6 +120,12 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
             "create_parameter"=>{
                 if name!="parameters.add"||variants.len()!=1||variants[0]!=serde_json::json!({"name":"identifier","expression":"length","unit":"mm"}){return None;}
             }
+            "body_mutation"=>{
+                if variants.is_empty()||variants.len()>8{return None;}
+                for (i,variant) in variants.iter().enumerate(){
+                    if variants[..i].contains(variant)||!valid_mutation_variant(variant){return None;}
+                }
+            }
             "create_body"=>{
                 if variants.is_empty()||variants.len()>4{return None;}
                 for (i,variant) in variants.iter().enumerate(){
@@ -130,7 +143,21 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
     Some((commands.clone(),measure?))
 }
 
-fn creation(grant:&Value,params:&Map<String,Value>,parameters:&Parameters)->Option<Creation>{
+impl BodyDelta{
+    fn inventory(&self,owned:&BTreeSet<String>)->Option<BTreeSet<String>>{
+        if !self.created.is_disjoint(owned)||!self.changed.is_subset(owned)
+            ||!self.removed.is_subset(owned)||!self.changed.is_disjoint(&self.removed)
+            ||!self.created.is_disjoint(&self.changed)||!self.created.is_disjoint(&self.removed){
+            return None;
+        }
+        let mut next=owned.clone();
+        next.extend(self.created.iter().cloned());
+        for body in &self.removed{next.remove(body);}
+        (!next.is_empty()&&next.len()<=MAX_BODIES).then_some(next)
+    }
+}
+
+fn creation(grant:&Value,params:&Map<String,Value>,parameters:&Parameters)->Option<BodyDelta>{
     if params.get("operation")?.as_str()? != "new"{return None;}
     let body=params.get("body_name")?.as_str()?;
     if !valid_name(body){return None;}
@@ -138,20 +165,79 @@ fn creation(grant:&Value,params:&Map<String,Value>,parameters:&Parameters)->Opti
         let fields=variant.as_object()?;
         if params.len()!=fields.len()+2{continue;}
         let mut references=BTreeSet::new();
-        if fields.iter().all(|(key,kind)|{
-            params.get(key).is_some_and(|v|match kind.as_str(){
-                Some("length")=>v.as_f64().is_some_and(|n|n.is_finite()&&n>0.0&&n<=MAX_DIM),
-                Some("point")=>v.as_array().is_some_and(|p|p.len()==3&&p.iter().all(|v|
-                    v.as_f64().is_some_and(|n|n.is_finite()&&n.abs()<=MAX_COORD))),
-                Some("length_ref")=>parameters.length_ref(v,&mut references).is_some(),
-                Some("point_expr")=>parameters.point_expr(v,&mut references).is_some(),
-                _=>false,
-            })
-        }){
-            return Some(Creation{body:body.to_owned(),references});
+        if fields.iter().all(|(key,kind)|params.get(key).is_some_and(|v|field(kind,v,parameters,&mut references))){
+            return Some(BodyDelta{created:BTreeSet::from([body.to_owned()]),changed:BTreeSet::new(),
+                removed:BTreeSet::new(),references});
         }
     }
     None
+}
+
+// Manifest variants describe native effects, never shape algorithms. The
+// operation-specific control fields are separate from typed argument fields.
+fn valid_mutation_variant(variant:&Value)->bool{
+    let Some(row)=variant.as_object()else{return false;};
+    if row.len()!=3{return false;}
+    if !matches!((variant["transition"].as_str(),variant["operation"].as_str()),
+        (Some("create"),Some("new"))|(Some("change"),Some("join"|"intersect"|"cut"))|(Some("consume"),Some("cut"|"join"|"intersect"))){
+        return false;
+    }
+    let Some(fields)=variant["fields"].as_object()else{return false;};
+    fields.len()<=8&&fields.iter().all(|(key,kind)|valid_name(key)&&
+        !matches!(key.as_str(),"operation"|"body_name"|"targets"|"target"|"tools"|"keep_tools")&&
+        matches!(kind.as_str(),Some("length"|"point"|"length_ref"|"point_expr"|"length_expr"|"axis")))
+}
+
+fn mutation(grant:&Value,params:&Map<String,Value>,parameters:&Parameters,owned:&BTreeSet<String>)->Option<BodyDelta>{
+    let operation=params.get("operation")?.as_str()?;
+    for variant in grant["variants"].as_array()?{
+        if variant["operation"]!=operation{continue;}
+        let fields=variant["fields"].as_object()?;
+        let controls=match variant["transition"].as_str()?{"create"|"change"=>2,"consume"=>4,_=>return None};
+        if params.len()!=fields.len()+controls{continue;}
+        let mut references=BTreeSet::new();
+        if !fields.iter().all(|(key,kind)|params.get(key).is_some_and(|v|field(kind,v,parameters,&mut references))){
+            continue;
+        }
+        let mut delta=BodyDelta{created:BTreeSet::new(),changed:BTreeSet::new(),removed:BTreeSet::new(),references};
+        match variant["transition"].as_str()?{
+            "create"=>{
+                let body=params.get("body_name")?.as_str()?;
+                if !valid_name(body)||owned.contains(body){continue;}
+                delta.created.insert(body.to_owned());
+            }
+            "change"=>{
+                let targets=names(params.get("targets")?)?;
+                // This slice admits one explicit target; no wildcard/all/implicit active selection.
+                if targets.len()!=1||!targets.is_subset(owned){continue;}
+                delta.changed=targets;
+            }
+            "consume"=>{
+                let target=params.get("target")?.as_str()?;
+                let tools=names(params.get("tools")?)?;
+                if params.get("keep_tools")?.as_bool()!=Some(false)||!owned.contains(target)
+                    ||tools.is_empty()||!tools.is_subset(owned)||tools.contains(target){continue;}
+                delta.changed.insert(target.to_owned());
+                delta.removed=tools;
+            }
+            _=>return None,
+        }
+        return Some(delta);
+    }
+    None
+}
+
+fn field(kind:&Value,v:&Value,parameters:&Parameters,references:&mut BTreeSet<String>)->bool{
+    match kind.as_str(){
+        Some("length")=>v.as_f64().is_some_and(|n|n.is_finite()&&n>0.0&&n<=MAX_DIM),
+        Some("point")=>v.as_array().is_some_and(|p|p.len()==3&&p.iter().all(|v|
+            v.as_f64().is_some_and(|n|n.is_finite()&&n.abs()<=MAX_COORD))),
+        Some("length_ref")=>parameters.length_ref(v,references).is_some(),
+        Some("point_expr")=>parameters.point_expr(v,references).is_some(),
+        Some("length_expr")=>parameters.length_expr(v,references).is_some(),
+        Some("axis")=>matches!(v.as_str(),Some("X"|"Y"|"Z")),
+        _=>false,
+    }
 }
 
 fn valid_name(name:&str)->bool{
@@ -186,7 +272,7 @@ mod tests{
         let mut data=manifest();
         data["commands"]["solid.future"]=data["commands"]["solid.sphere"].clone();
         let p=StagePolicy::new(&data).unwrap();
-        assert!(matches!(p.admit("solid.future",&sphere("Round")),Ok(Admission::Create(_))));
+        assert!(matches!(p.admit("solid.future",&sphere("Round")),Ok(Admission::Bodies(_))));
         data["commands"]["solid.future"]["variants"][0]["radius"]=json!("expression");
         assert!(matches!(StagePolicy::new(&data),Err(StageFailure::Policy)));
     }
@@ -230,6 +316,46 @@ mod tests{
         let symbolic=json!({"length":40,"width":30,"height":"height_mm","center":[0,0,"(-(-(height_mm * 0.5)))"],"body_name":"Box","operation":"new"});
         assert!(matches!(p.admit("solid.box",&symbolic),Err(StageFailure::Policy)));
     }
+    #[test]
+    fn generic_body_effects_require_exact_owned_inventory_deltas(){
+        let mut m=manifest();
+        // An arbitrary reviewed native command exercises the policy; no shape dispatch.
+        m["commands"]["solid.future"]=json!({"effect":"body_mutation","blob":"a".repeat(40),"bytes":10,
+            "variants":[{"transition":"create","operation":"new","fields":{"height":"length","axis":"axis"}},
+                {"transition":"change","operation":"intersect","fields":{"height":"length"}},
+                {"transition":"consume","operation":"cut","fields":{}}]});
+        let mut p=StagePolicy::new(&m).unwrap();
+        for body in ["A","B"]{
+            let command=json!({"operation":"new","body_name":body,"height":10,"axis":"X"});
+            let a=p.admit("solid.future",&command).unwrap();
+            let inventory=if body=="A"{vec!["A"]}else{vec!["A","B"]};
+            p.accept(a,&creation_reply(body,&inventory)).unwrap();
+        }
+        let changed=json!({"operation":"intersect","targets":["A"],"height":10});
+        let a=p.admit("solid.future",&changed).unwrap();
+        assert_eq!(p.accept(a,&json!({"created_bodies":[],"changed_bodies":["B"],"removed_bodies":[],"bodies":["A","B"]})),Err(StageFailure::Backend));
+        let a=p.admit("solid.future",&changed).unwrap();
+        p.accept(a,&json!({"created_bodies":[],"changed_bodies":["A"],"removed_bodies":[],"bodies":["A","B"]})).unwrap();
+        for bad in [
+            json!({"operation":"intersect","targets":["*"],"height":10}),
+            json!({"operation":"intersect","targets":["Foreign"],"height":10}),
+            json!({"operation":"intersect","targets":["A","A"],"height":10}),
+            json!({"operation":"cut","target":"A","tools":["A"],"keep_tools":false}),
+            json!({"operation":"cut","target":"A","tools":["B","B"],"keep_tools":false}),
+            json!({"operation":"cut","target":"A","tools":["B"],"keep_tools":true}),
+            json!({"operation":"cut","target":"A","tools":["B"],"keep_tools":false,"document":"foreign"}),
+        ]{
+            assert!(matches!(p.admit("solid.future",&bad),Err(StageFailure::Policy)),"{bad}");
+        }
+        let cut=json!({"operation":"cut","target":"A","tools":["B"],"keep_tools":false});
+        let a=p.admit("solid.future",&cut).unwrap();
+        assert_eq!(p.accept(a,&json!({"created_bodies":[],"changed_bodies":["A"],"removed_bodies":[],"bodies":["A","B"]})),Err(StageFailure::Backend));
+        let a=p.admit("solid.future",&cut).unwrap();
+        p.accept(a,&json!({"created_bodies":[],"changed_bodies":["A"],"removed_bodies":["B"],"bodies":["A"]})).unwrap();
+        assert_eq!(p.bodies(),&BTreeSet::from(["A".into()]));
+        assert!(matches!(p.admit("solid.future",&cut),Err(StageFailure::Policy)));
+    }
+
     #[test]
     fn body_quota_is_local_to_the_transaction(){
         let mut p=policy();

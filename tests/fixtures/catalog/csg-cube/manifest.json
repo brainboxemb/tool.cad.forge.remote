@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "backend_version": "0.54.1",
+  "registry_sha256": "1883398767850a3cfd8c38bae09bff0e0b8bc5ab0efea8e1d418f2f71f79ea57",
+  "reference_revision": "b5633d4c4b6efdb476801b701d3f27d3c0b98a69",
+  "commands": {
+    "solid.box": {
+      "effect": "body_mutation",
+      "blob": "af699cd6ac0cc3cf664edb8a381c2165845ac59b",
+      "bytes": 11128,
+      "variants": [
+        {
+          "transition": "change",
+          "operation": "intersect",
+          "fields": {
+            "length": "length_expr",
+            "width": "length_expr",
+            "height": "length_expr",
+            "center": "point_expr"
+          }
+        }
+      ]
+    },
+    "solid.sphere": {
+      "effect": "body_mutation",
+      "blob": "4f157579a9807d4678c353994e52024f17dd3fed",
+      "bytes": 9864,
+      "variants": [
+        {
+          "transition": "create",
+          "operation": "new",
+          "fields": {
+            "radius": "length_expr",
+            "center": "point_expr"
+          }
+        }
+      ]
+    },
+    "inspect.measure": {
+      "effect": "measure",
+      "blob": "7c28fdfb2c42ae532b48917ca89549a6362745a3",
+      "bytes": 32660,
+      "variants": [
+        {}
+      ]
+    },
+    "parameters.add": {
+      "effect": "create_parameter",
+      "blob": "57fb73276271b4ad2b8a129955b69d163c917780",
+      "bytes": 5625,
+      "variants": [
+        {
+          "name": "identifier",
+          "expression": "length",
+          "unit": "mm"
+        }
+      ]
+    },
+    "solid.cylinder": {
+      "effect": "body_mutation",
+      "blob": "ac06632cf4f1eb60fe2aeabc172902f175636f8d",
+      "bytes": 14131,
+      "variants": [
+        {
+          "transition": "create",
+          "operation": "new",
+          "fields": {
+            "diameter": "length_expr",
+            "height": "length_expr",
+            "base": "point_expr",
+            "axis": "axis"
+          }
+        },
+        {
+          "transition": "change",
+          "operation": "join",
+          "fields": {
+            "diameter": "length_expr",
+            "height": "length_expr",
+            "base": "point_expr",
+            "axis": "axis"
+          }
+        }
+      ]
+    },
+    "solid.combine": {
+      "effect": "body_mutation",
+      "blob": "f7d8ba96b8fb1cd26408232ec6b2275baa2a1160",
+      "bytes": 57063,
+      "variants": [
+        {
+          "transition": "consume",
+          "operation": "cut",
+          "fields": {}
+        }
+      ]
+    }
+  }
+}

@@ -214,6 +214,10 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0239-catalog-simple-box.md](changes/0239-catalog-simple-box.md) — issue #239.
 
+## Generic native body effects
+
+- [0244-generic-body-effects.md](changes/0244-generic-body-effects.md) — issue #244.
+
 ## Generic editor Runtime
 
 - [0237-generic-editor-runtime.md](changes/0237-generic-editor-runtime.md) — issue #237.

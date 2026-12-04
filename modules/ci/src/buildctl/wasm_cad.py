@@ -187,6 +187,16 @@ def test(cli):
         raise ValueError("Expected qualified native CLI")
     host_graph = verify_lock()
     named_reference = verify_named_reference()
+    editor_contract = ROOT / "src/wasm_editor_contract"
+    catalog_contract = ROOT / "tests/fixtures/catalog/simple-box"
+    for filename in ("manifest.json", "parameters.add.json"):
+        if (editor_contract / filename).read_bytes() != (catalog_contract / filename).read_bytes():
+            raise ValueError(f"Editor grant differs from qualified catalog: {filename}")
+    if {p.name for p in editor_contract.iterdir()} != {"manifest.json", "parameters.add.json"}:
+        raise ValueError("Unexpected editor grant inventory")
+    editor_manifest = (editor_contract / "manifest.json").read_bytes()
+    if hashlib.sha1(f"blob {len(editor_manifest)}".encode("ascii") + bytes(1) + editor_manifest).hexdigest() != "37537db8eae89fba410725567cfc0ad40325b754":
+        raise ValueError("Editor manifest differs from reviewed policy")
     before = digest(LOCK)
     # The runner has independently built and qualified the shared module.
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
@@ -316,7 +326,8 @@ def test(cli):
             editor_report, "--editor", timeout=300)
     editor_evidence = json.loads(editor_report.read_text())
     if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [
-            "local-box", "remote-denied", "unsupported-no-publication", "local-recovery"]:
+            "local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
+            "local-catalog-box", "local-catalog-height-variant"]:
         raise ValueError("Incomplete actual editor Run qualification")
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
