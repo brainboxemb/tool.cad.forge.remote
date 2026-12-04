@@ -113,26 +113,30 @@ impl Editor {
         self.parameter_filter = Default::default();
     }
 
-    fn enabled(&self, command: Command) -> bool {
-        let idle = !self.execution.busy() && !self.close_prompt && !self.close_approved && !self.pending_run_confirm;
-        match command {
-            Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle && !self.draft_dirty(),
-            Command::Save | Command::SaveAs => idle,
-            Command::Build => idle && !self.draft_dirty() && self.execution.connected() && self.document.can_build(),
-            Command::Screenshot => !self.capture.busy(),
-            _ => true,
+    fn command_availability(&self) -> forge_cad_remote::commands::Availability {
+        forge_cad_remote::commands::Availability {
+            execution_busy: self.execution.busy(),
+            close_prompt: self.close_prompt,
+            close_approved: self.close_approved,
+            pending_run_confirm: self.pending_run_confirm,
+            parameter_draft_dirty: self.draft_dirty(),
+            connected: self.execution.connected(),
+            can_build: self.document.can_build(),
+            capture_busy: self.capture.busy(),
+            workspace_granted: self.workspace.is_some(),
         }
     }
 
-    fn local_enabled(&self,command:Command)->bool{
-        if self.pending_run_confirm{return false;}
-        if command==Command::Build{
-            !self.execution.busy()&&!self.close_prompt&&!self.close_approved&&self.execution.connected()&&self.document.can_build()
-        }else{self.enabled(command)}
+    fn enabled(&self, command: Command) -> bool {
+        self.command_availability().enabled(command)
+    }
+
+    fn local_enabled(&self, command: Command) -> bool {
+        self.command_availability().local_enabled(command)
     }
 
     fn remote_enabled(&self, command: Command) -> bool {
-        command.remote() && (!matches!(command, Command::Open | Command::SaveAs) || self.workspace.is_some())
+        self.command_availability().remote_enabled(command)
     }
 
     /// The one semantic command path, shared by the GUI and the control transport.
