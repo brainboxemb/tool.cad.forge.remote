@@ -36,6 +36,8 @@ fn respond(data:&Value,provenance:&Value,installed:Option<&Value>,is_index:bool,
     };
     let mut result=json!({"status":status,"forge":forge,"installed_forge":installed,
         "build_revision":provenance["build_revision"],
+        "build_source_revision":provenance["build_source_revision"],
+        "source_tree":provenance["source_tree"],
         "scope":"Qualified upstream modeling contract, not an execution grant or proof of current consumer runtime support."});
     if status=="mismatch"{return Ok(result);}
     let operations=data["operations"].as_array().ok_or("Invalid modeling operations")?;
@@ -106,7 +108,7 @@ fn matches_name(op:&Value,query:&str)->bool{
 mod tests{
     use super::*;
     #[test]
-    fn complete_step0077_contract_is_discoverable_within_response_limit(){
+    fn complete_step0085_contract_is_discoverable_within_response_limit(){
         let d:Value=serde_json::from_str(MODELING).unwrap();
         let p:Value=serde_json::from_str(PROVENANCE).unwrap();
         let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
@@ -138,14 +140,18 @@ mod tests{
         let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
         let i=get(true,"index");
         assert_eq!(i["status"],"matched");
-        assert_eq!(i["operation_count"],105);
-        assert_eq!(i["forge"]["step"],"step0077");
+        assert_eq!(i["operation_count"],112);
+        assert_eq!(i["forge"]["step"],"step0085");
         assert_eq!(i["categories"].as_array().unwrap().len(),11);
         assert!(get(true,"primitives3d")["operations"].as_array().unwrap().iter().any(|o|o["id"]=="primitives3d.box"));
         assert_eq!(get(false,"forge.Box")["operation"]["syntax"],"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)");
         assert_eq!(get(false,"booleans.cut")["operation"]["operators"],json!(["-"]));
         assert_eq!(get(false,"Hole.on")["operation"]["id"],"primitives3d.hole-on");
-        assert_eq!(get(false,"move")["candidates"].as_array().unwrap().len(),4);
+        assert_eq!(get(false,"move")["candidates"].as_array().unwrap().len(),5);
+        assert_eq!(get(false,"PlacedHole.move")["operation"]["id"],"primitives3d.hole-move");
+        assert_eq!(get(false,"forge.Loft")["operation"]["id"],"features.loft");
+        assert_eq!(get(false,"Sketch.revolve")["operation"]["id"],"features.revolve");
+        assert_eq!(get(false,"forge.AxisLine")["geometry_type"]["name"],"AxisLine");
         let operation=&get(false,"Shape.rectangular_pattern")["operation"];
         assert!(operation["examples"].as_array().unwrap().iter().any(|e|e["file"].as_str().unwrap().contains("consumer_plate")&&e.get("expected").is_none()));
         assert_eq!(get(false,"forge.Anchor")["geometry_type"]["name"],"Anchor");

@@ -110,7 +110,7 @@ tempfile = "3"
 base64 = { version = "0.22" }
 png = { version = "0.18" }
 forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"] }
-forge-wasm-host = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "c8a7b0ddb169c85d9a92737101f045a018533f99", default-features = false }
+forge-wasm-host = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "047b3cb82f7ed2468fb508ceacf670e257d87153", default-features = false }
 rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
