@@ -194,6 +194,14 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0231-editor-wasm-run.md](changes/0231-editor-wasm-run.md) — issue #231.
 
+## Diagnostic source navigation
+
+- [0224-diagnostic-navigation.md](changes/0224-diagnostic-navigation.md) — issue #224.
+
+## Validation resource observation
+
+- [0222-validation-resource-observation.md](changes/0222-validation-resource-observation.md) — issue #222.
+
 ## Consumer-owned generic Runtime integration
 
 - [0234-generic-runtime-consumer.md](changes/0234-generic-runtime-consumer.md) — issue #234.

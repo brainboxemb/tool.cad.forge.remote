@@ -103,6 +103,24 @@ impl Editor {
                     self.source_selection=Some((self.document.active_id(),self.document.revision(),range));
                 }
             }
+            if let Some(target)=self.diagnostic_jump.take(){
+                // Resolve again after rendering/possible edits; never navigate a stale tab.
+                if self.enabled(Command::SetSource){
+                    if let Some((start,end))=target.resolve(&self.document){
+                        use egui::text::{CCursor,CCursorRange};
+                        let range=CCursorRange::two(CCursor::new(start),CCursor::new(end));
+                        output.state.cursor.set_char_range(Some(range));
+                        output.state.store(ctx,id);
+                        self.source_selection=Some((self.document.active_id(),self.document.revision(),range));
+                        ctx.memory_mut(|m|m.request_focus(id));
+                        let rect=output.galley.pos_from_cursor(range.primary).translate(output.galley_pos.to_vec2());
+                        ui.scroll_to_rect(rect,Some(egui::Align::Center));
+                        ctx.request_repaint();
+                        // This read-only action consumed TextEditState; do not also edit lines.
+                        return;
+                    }
+                }
+            }
             if line_action.is_some() || region_action.is_some(){
                 use egui::text::{CCursor,CCursorRange};
                 let count=self.document.source().chars().count();
