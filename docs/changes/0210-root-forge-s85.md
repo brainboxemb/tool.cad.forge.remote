@@ -15,3 +15,5 @@ Linked S85 cross-platform 47364568745: Windows passed; Linux 136 feature and 8 a
 ## Linked validation cross-platform checkpoint
 
 Run 47366910156 passed Linux and Windows, including actual ACP after replacing S77 fixture constants with exact pinned contract expectations. The earlier failed run 47364568745 remains recorded; no assertion was weakened. Proceed with actual default assistant-preview on both platforms before restoring fast and merging.
+
+Default assistant-preview 47368511394 passed Linux/Windows. Integrated API browser dev 3578670f passed 47369119318. Reconcile both independently qualified candidates: retain exact locks, generated artifacts, ACP fixture sidecar and browser interaction checks. Run combined default assistant-preview on the reconciled tree before restoring fast.

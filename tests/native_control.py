@@ -215,6 +215,30 @@ def main():
         assert json.loads(about_clipboard) == identity
         click_control("ui.about_close")
         wait_for(lambda:rpc("ui.state"), lambda v:not v["about_open"], 10)
+        # The human reference uses the same pinned contract, never source execution.
+        reference_source=rpc("editor.get_source")
+        click_control("ui.help_menu")
+        wait_for(lambda:rpc("ui.state"),lambda v:any(c["command"]=="ui.reference_open" for c in v["controls"]),10)
+        click_control("ui.reference_open")
+        browser=wait_for(lambda:rpc("ui.state"),lambda v:v["reference_browser"]["open"] and
+                         any(c["command"]=="ui.reference_search" for c in v["controls"]),10)
+        assert browser["reference_browser"]["identity"]["status"]=="matched"
+        assert browser["reference_browser"]["identity"]["forge"]==identity["forge"]
+        click_control("ui.reference_search")
+        subprocess.run(["xdotool","type","Box"],check=True)
+        wait_for(lambda:rpc("ui.state"),lambda v:v["reference_browser"]["query"]=="Box" and
+                 any(c["command"]=="ui.reference_item.primitives3d.box" for c in v["controls"]),10)
+        click_control("ui.reference_item.primitives3d.box")
+        browser=wait_for(lambda:rpc("ui.state"),lambda v:v["reference_browser"]["selected"]=="primitives3d.box" and
+                         any(c["command"]=="ui.reference_copy_syntax" for c in v["controls"]),10)
+        signature=browser["reference_browser"]["syntax"]
+        assert signature.startswith("Box(length, width, height")
+        click_control("ui.reference_copy_syntax")
+        wait_for(clipboard_text,lambda v:v==signature,10)
+        screenshot("native-api-reference.png")
+        click_control("ui.reference_close")
+        wait_for(lambda:rpc("ui.state"),lambda v:not v["reference_browser"]["open"],10)
+        assert rpc("editor.get_source")==reference_source
         # A separate X11 clipboard owner supplies text; paste using real keyboard input.
         saved = rpc("editor.get_source")
         first = rpc("editor.tabs")["active"]

@@ -11,6 +11,7 @@ mod execution_ui;
 mod source_ui;
 mod workbench_ui;
 mod run_history_ui;
+mod reference_ui;
 #[cfg(feature="incoming-mcp")]
 mod incoming_mcp;
 #[cfg(feature="incoming-mcp")]
@@ -43,6 +44,7 @@ struct Editor {
     parameter_filter: forge_cad_remote::parameters::table::Filter,
     output_tab: OutputTab,
     selected_run: Option<forge_cad_remote::forge_run::RunId>,
+    reference: reference_ui::Browser,
     dock_expanded: bool,
     dock_height: f32,
     dock_preferred_height: f32,
@@ -82,6 +84,7 @@ impl Default for Editor {
             parameter_filter: Default::default(),
             output_tab: OutputTab::Output,
             selected_run: None,
+            reference: reference_ui::Browser::default(),
             dock_expanded: true,
             dock_height: 210.0,
             dock_preferred_height: 210.0,
@@ -208,6 +211,7 @@ impl Editor {
                 "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
                 "run_history":run_history_ui::snapshot(&self.document, &self.execution, self.selected_run),
+                "reference_browser":self.reference.snapshot(),
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems", OutputTab::Runs=>"runs" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
