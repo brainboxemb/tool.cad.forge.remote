@@ -34,6 +34,8 @@ actions:
   stub: {needs: [unit]}
   prepare-forge: {needs: [prepare-runtime]}
   prepare-validation: {needs: [prepare-runtime]}
+  prepare-linked-validation: {needs: [prepare-runtime]}
+  linked-validation-acceptance: {needs: []}
   validation-acceptance: {needs: []}
   runtime: {needs: [stub, prepare-forge]}
   worker-build: {needs: [runtime]}
@@ -63,6 +65,8 @@ profiles:
   mcp-win: {actions: [mcp-windows-test], platforms: [linux]}
   validation-cross: {actions: [prepare-validation, mcp-ui-test, validation-acceptance], platforms: [linux, windows], secondary_profile: validation-win, gui: true}
   validation-win: {actions: [prepare-validation, mcp-windows-test, validation-acceptance], platforms: [linux]}
+  linked-validation-cross: {actions: [prepare-linked-validation, mcp-ui-test, linked-validation-acceptance], platforms: [linux, windows], secondary_profile: linked-validation-win, gui: true}
+  linked-validation-win: {actions: [prepare-linked-validation, mcp-windows-test, linked-validation-acceptance], platforms: [linux]}
   fast: {actions: [stub], platforms: [linux]}
   ui: {actions: [ui-test], platforms: [linux], gui: true}
   runtime: {actions: [runtime], platforms: [linux]}
@@ -82,14 +86,14 @@ profiles:
 
 runner:
   native_workers: {linux: 3, windows: 2, macos: 2}
-  rust_actions: [dependency-licenses, wasm-cad-lock, wasm-cad-test, prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  rust_actions: [dependency-licenses, wasm-cad-lock, wasm-cad-test, prepare-validation, prepare-linked-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   rust_workspaces:
     - actions: [wasm-cad-test]
       paths: ["tests/wasm-cad -> ../../.cache/wasm-cad-target"]
   shared_input_cache:
     name: validation-worker-v1
-    actions: [prepare-validation]
+    actions: [prepare-validation, prepare-linked-validation]
     paths: [.cache/validation-worker-targets]
     identity: [shared_runtime.revision, toolchain.rust]
   input_caches:
