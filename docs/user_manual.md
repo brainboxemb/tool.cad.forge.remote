@@ -27,7 +27,7 @@ Open het meegeleverde examples/box.py, verbind en klik Run. Verwacht een geslote
 
 ### Experimentele WASM-uitvoering (Linux ontwikkelbuild)
 
-Alleen een expliciet gebouwde `wasm-run-preview`-variant bevat WASM (experimental). Kies deze lokaal, verbind met de gekwalificeerde SolidCraft 0.54.1 desktop en klik Run. Connect bereidt de gedeelde WASM-module buiten de GUI-thread voor. De gekwalificeerde named subset omvat Box en Sphere; andere opdrachten kunnen worden geweigerd. Een geslaagde Run publiceert een apart CAD-tabblad en registreert de bijbehorende bronrevisie, meting en Communication-log. Bij een geweigerde opdracht wordt niets gepubliceerd en vindt geen native fallback plaats. Reconnect na een fout. Parameterbewerking en externe/Assistant Run zijn in deze modus niet beschikbaar. De normale portable previews bevatten deze modus nog niet; Windows WASM-acceptatie is niet uitgevoerd.
+Alleen een expliciet gebouwde `wasm-run-preview`-variant bevat WASM (experimental). Kies deze lokaal, verbind met de gekwalificeerde SolidCraft 0.54.1 desktop en klik Run. Connect bereidt de publieke gedeelde Runtime en de exact bijbehorende WASM-module buiten de GUI-thread voor. De experimentele CAD-toegang blijft beperkt tot Box en Sphere met letterlijke afmetingen; andere opdrachten worden geweigerd. Een geslaagde Run publiceert een apart CAD-tabblad en registreert de bijbehorende bronrevisie, meting en Communication-log. Bij een geweigerde opdracht wordt niets gepubliceerd en vindt geen native fallback plaats. Reconnect na een fout. Parameterbewerking en externe/Assistant Run zijn in deze modus niet beschikbaar. De normale portable previews bevatten deze modus nog niet; Windows WASM-acceptatie is niet uitgevoerd.
 
 ## Problems en validatie
 
@@ -59,7 +59,7 @@ Runs toont de bewaarde bronuitvoeringen van het actieve document, met run-ID, br
 
 Parameters toont de door SolidCraft bevestigde waarden van een succesvolle Run. Named en Dimensions hebben een filter; onafhankelijke numerieke invoer kan worden aangepast. Pending is nog niet toegepast. Apply maakt een nieuw geverifieerd CAD-tabblad; de bevestigde waarde en oorspronkelijke bron blijven leidend. Formules of andere niet-ondersteunde bewerkingen niet forceren.
 
-Run output toont resultaat en diagnostiek; Copy output kopieert de tekst. Communication toont begrensde MCP-metadata zoals tijd, methode, richting, request-ID en uitkomst. Het is geen volledige pakketcapture. Een aanvraagpoging is nog geen succesvolle uitkomst. Gebruik Copy communication voor diagnose zonder tokens te delen.
+Run output toont resultaat en diagnostiek; Copy output kopieert de tekst. Communication toont begrensde MCP-metadata zoals tijd, methode, richting, request-ID en uitkomst. Het is geen volledige pakketcapture. Een aanvraagpoging is nog geen succesvolle uitkomst. De experimentele WASM-uitvoering toont daarnaast geordende Runtime-events (call-ID, opdrachtnaam, aantallen bytes en uitkomst; geen argumenten of antwoorden). Open Runtime metrics in de Runs-detailweergave voor de werkelijk gemeten uitvoeringstijd, callbacks, bytes, fuel en eventueel de laatste lineaire geheugengrootte. Dat is geen piek-RSS-meting. Python-uitvoer verschijnt als begrensd log na uitvoering, niet als live stdout. Gebruik Copy communication voor diagnose zonder tokens te delen.
 
 ## Probleemoplossing en acceptatie
 

@@ -413,6 +413,10 @@ pub(super) fn qualify_generic(module:&Path,cli:&Path,report:&mut Value)->Result<
     let bytes=std::fs::read(module).map_err(super::string)?;
     let manifest:Value=serde_json::from_slice(&std::fs::read(module.with_file_name("execution-guest.json"))
         .map_err(super::string)?).map_err(super::string)?;
+    let mut wrong=manifest["identity"].clone();wrong["sha256"]=json!("0".repeat(64));
+    if load_runtime(&bytes,&wrong).is_ok(){return Err("Wrong execution guest hash accepted".into());}
+    let mut wrong=manifest["identity"].clone();wrong["abi"]=json!(999);
+    if load_runtime(&bytes,&wrong).is_ok(){return Err("Wrong execution ABI accepted".into());}
     let mut runtime=load_runtime(&bytes,&manifest["identity"])?;
     let (contract,schemas)=forge_cad_remote::wasm_contract::reviewed()?;
     let box_source="from forge import Box\nprint('generic-runtime-output')\nmodel = Box(60,40,10,name='FixtureBody')\n";
