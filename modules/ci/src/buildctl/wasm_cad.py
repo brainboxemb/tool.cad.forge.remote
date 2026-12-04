@@ -70,12 +70,21 @@ def verify_lock():
     upstream = host_identities(metadata(HOST / "Cargo.toml", "--features", "staged-abi"),
                                RUNTIME / "Cargo.lock", None)
     actual = host_identities(metadata(QUALIFICATION / "Cargo.toml"), LOCK, source)
-    if actual != upstream:
-        raise ValueError(f"Shared host graph differs: missing={sorted(upstream - actual)}, extra={sorted(actual - upstream)}")
+    graph = compare_host_graphs(upstream, actual)
     accepted = dependencies(ROOT / "Cargo.lock") | dependencies(RUNTIME / "Cargo.lock")
     extra = {row for row in dependencies(LOCK) if row[2] != source} - accepted
     if extra:
         raise ValueError(f"Unaccepted qualification lock identities: {sorted(extra)}")
+    print(f"Locked host graph: {graph}", flush=True)
+    return graph
+
+
+def compare_host_graphs(upstream, actual):
+    """Admit only qualified identities; workspace feature union can add unused edges."""
+    if not actual or not actual <= upstream:
+        raise ValueError(f"Unaccepted host graph identities: {sorted(actual - upstream)}")
+    return {"actual_packages": len(actual), "workspace_packages": len(upstream),
+            "workspace_only": [list(row) for row in sorted(upstream - actual)]}
 
 
 def host_identities(metadata, lock, source):
@@ -109,7 +118,7 @@ def host_identities(metadata, lock, source):
 def test(cli):
     if not cli.is_absolute() or not cli.is_file():
         raise ValueError("Expected qualified native CLI")
-    verify_lock()
+    host_graph = verify_lock()
     before = digest(LOCK)
     # The runner has independently built and qualified the shared module.
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
@@ -144,6 +153,7 @@ def test(cli):
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
+        "host_graph": host_graph,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
         "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
 

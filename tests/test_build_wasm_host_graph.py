@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from buildctl.wasm_cad import host_identities, HOST_PACKAGE
+from buildctl.wasm_cad import host_identities, HOST_PACKAGE, compare_host_graphs
 
 
 class HostGraphTests(unittest.TestCase):
@@ -40,3 +40,14 @@ class HostGraphTests(unittest.TestCase):
             metadata["packages"][1]["version"] = "2.0.0"
             with self.assertRaises(ValueError):
                 host_identities(metadata, lock, source)
+
+    def test_workspace_feature_union_is_reported_not_forced(self):
+        common = ("dep", "1.0", "registry+fixture", "a"*64)
+        optional = ("optional", "1.0", "registry+fixture", "b"*64)
+        wrong = ("dep", "2.0", "registry+fixture", "c"*64)
+        self.assertEqual(compare_host_graphs({common, optional}, {common}),
+                         {"actual_packages": 1, "workspace_packages": 2,
+                          "workspace_only": [list(optional)]})
+        for graph in ({common, wrong}, set()):
+            with self.assertRaises(ValueError):
+                compare_host_graphs({common, optional}, graph)

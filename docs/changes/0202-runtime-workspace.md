@@ -8,3 +8,9 @@ Acceptance: controller tests, locked native/core builds, full assistant-preview 
 
 ## Initial candidate
 Qualification pending; no claim of success yet.
+
+## Qualification checkpoint
+
+- Exact candidate 62ba1ad5: actual assistant-preview [47339461226](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47339461226) passed Linux and Windows, including actual native/Assistant, schema-2 worker and package. Linux controller 74 tests, Runtime 82 controller tests; new pin cold prepare-validation 377.825s, guest compile 199s, host 129s; ordinary product Rust-cache restored. Actual dependency-licenses [47339713522](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47339713522) passed both OS (48s/104s). No missing declared licensing metadata in those four resolved graphs; not legal approval.
+- First actual wasm-cad [47339693169](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47339693169) passed upstream fixed/dynamic staging and native staging adapter, then the strict equality proof rejected workspace-only rand_core 0.10.1. The old independent host lock and unchanged harness external lock do not contain that optional dependency; unified Runtime getrandom includes it through workspace feature unification. Require actual reachable identities to be an admitted subset of workspace identities and report omitted workspace-only identities; reject new/different external identities, preserve test lock external rows and every real geometry case. Correction ab0431cb on #204; rerun [47341253389](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47341253389) pending at this checkpoint, must pass before merge.
+- Reconcile narrative #206, restore fast. No change to product lock or candidate source/pin outside host graph proof and its tests; no Runtime repo changes. Final fast and actual corrected CAD gate required.
