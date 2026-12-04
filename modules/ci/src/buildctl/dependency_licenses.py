@@ -14,11 +14,11 @@ GRAPHS = (
      ("desktop", "native-runtime"), "host"),
     ("assistant-desktop", "Cargo.toml", "Cargo.lock", "forge-cad-remote",
      ("desktop", "native-runtime", "incoming-mcp"), "host"),
-    ("validation-worker", "experiments/wasmtime-probe/Cargo.toml",
-     "experiments/wasmtime-probe/Cargo.lock", "forge-wasmtime-probe",
+    ("validation-worker", "crates/forge-runtime-host/Cargo.toml",
+     "Cargo.lock", "forge-wasmtime-probe",
      ("validation-worker",), "host"),
-    ("validation-guest", "experiments/wasm-forge-fixtures/Cargo.toml",
-     "experiments/wasm-forge-fixtures/Cargo.lock", "forge-wasm-fixtures",
+    ("validation-guest", "crates/forge-runtime-guest/Cargo.toml",
+     "Cargo.lock", "forge-wasm-fixtures",
      ("source-input",), "wasm32-unknown-unknown"),
 )
 MAX_NOTICE_BYTES = 1024 * 1024
@@ -74,7 +74,7 @@ def collect(root: Path, runtime: Path) -> dict:
         raise ValueError("Runtime checkout differs from committed consumer pin")
 
     # Metadata reads working manifests; bind them and every relevant lock to
-    # their exact committed bytes. The old Runtime is independently locked.
+    # their exact committed bytes. Runtime owns one independently committed workspace lock.
     files = {root / "Cargo.toml": source["workspace"]["members"][0]["manifest_sha256"],
              root / "Cargo.lock": source["workspace"]["lock_sha256"]}
     for path in {"Cargo.toml", "Cargo.lock", "runtime/sources.json",

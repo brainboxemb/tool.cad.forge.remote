@@ -11,12 +11,13 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[4]
 RUNTIME = ROOT / ".deps/forge-runtime"
-HOST = RUNTIME / "experiments/wasmtime-probe"
-GUEST = RUNTIME / "experiments/wasm-forge-fixtures"
+HOST = RUNTIME / "crates/forge-runtime-host"
+HOST_PACKAGE = "forge-wasmtime-probe"
+RUNTIME_URL = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git"
 QUALIFICATION = ROOT / "tests/wasm-cad"
 OUTPUT = ROOT / "build"
 LOCK = QUALIFICATION / "Cargo.lock"
-PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock", HOST / "Cargo.lock", GUEST / "Cargo.lock")
+PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
 
 
 def digest(path):
@@ -36,7 +37,7 @@ def command(*args, env=None, timeout=1500):
 def lock():
     if LOCK.exists():
         raise ValueError("Experimental lock already exists; no implicit refresh")
-    shutil.copyfile(HOST / "Cargo.lock", LOCK)
+    shutil.copyfile(RUNTIME / "Cargo.lock", LOCK)
     for flags in ([],["--locked"]):
         subprocess.run(["cargo","metadata","--manifest-path",str(QUALIFICATION/"Cargo.toml"),
                         "--format-version","1",*flags],cwd=ROOT,check=True,timeout=600,
@@ -51,9 +52,58 @@ def lock():
 
 
 def verify_lock():
-    missing = dependencies(HOST / "Cargo.lock") - dependencies(LOCK)
-    if missing:
-        raise ValueError(f"Shared host lock identities changed: {sorted(missing)}")
+    # The consolidated lock also contains native/guest-only dependencies.
+    # Compare the actual reachable host graph, not the whole upstream workspace.
+    revision = subprocess.check_output(["git", "-C", str(RUNTIME), "rev-parse", "HEAD"],
+                                       text=True, timeout=30).strip()
+    spec = tomllib.loads((QUALIFICATION / "Cargo.toml").read_text(encoding="utf-8"))["dependencies"][HOST_PACKAGE]
+    if spec.get("git") != RUNTIME_URL or spec.get("rev") != revision or "path" in spec:
+        raise ValueError("Host Git dependency differs from the exact Runtime checkout")
+    source = f"git+{RUNTIME_URL}?rev={revision}#{revision}"
+    target = next(line.split(": ", 1)[1] for line in subprocess.check_output(
+        ["rustc", "-vV"], text=True, timeout=30).splitlines() if line.startswith("host: "))
+    def metadata(manifest, *flags):
+        return json.loads(subprocess.check_output(
+            ["cargo", "metadata", "--locked", "--format-version", "1",
+             "--manifest-path", str(manifest), "--filter-platform", target,
+             "--no-default-features", *flags], cwd=ROOT, timeout=600))
+    upstream = host_identities(metadata(HOST / "Cargo.toml", "--features", "staged-abi"),
+                               RUNTIME / "Cargo.lock", None)
+    actual = host_identities(metadata(QUALIFICATION / "Cargo.toml"), LOCK, source)
+    if actual != upstream:
+        raise ValueError(f"Shared host graph differs: missing={sorted(upstream - actual)}, extra={sorted(actual - upstream)}")
+    accepted = dependencies(ROOT / "Cargo.lock") | dependencies(RUNTIME / "Cargo.lock")
+    extra = {row for row in dependencies(LOCK) if row[2] != source} - accepted
+    if extra:
+        raise ValueError(f"Unaccepted qualification lock identities: {sorted(extra)}")
+
+
+def host_identities(metadata, lock, source):
+    """Return exact reachable external host identities, excluding the host itself."""
+    rows = tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
+    locked = {(p["name"], p["version"], p.get("source")): p for p in rows}
+    packages = {p["id"]: p for p in metadata["packages"]}
+    nodes = {p["id"]: p for p in metadata["resolve"]["nodes"]}
+    hosts = [p for p in packages.values() if p["name"] == HOST_PACKAGE]
+    if len(hosts) != 1 or hosts[0].get("source") != source:
+        raise ValueError("Expected exactly one pinned host package")
+    host = hosts[0]
+    pending, seen, identities = [host["id"]], set(), set()
+    while pending:
+        package_id = pending.pop()
+        if package_id in seen:
+            continue
+        seen.add(package_id)
+        p = packages[package_id]
+        key = (p["name"], p["version"], p.get("source"))
+        if key not in locked:
+            raise ValueError(f"Host graph package not present in lock: {key}")
+        if package_id != host["id"]:
+            if not key[2]:
+                raise ValueError(f"Unexpected local dependency of host: {key}")
+            identities.add((*key, locked[key].get("checksum")))
+        pending.extend(dep["pkg"] for dep in nodes[package_id]["deps"])
+    return identities
 
 
 def test(cli):
