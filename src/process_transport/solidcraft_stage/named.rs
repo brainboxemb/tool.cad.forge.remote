@@ -142,10 +142,15 @@ impl VerifiedNamedStage {
     pub(crate) fn publish(self)->Result<crate::execution::BuildOutput,String>{
         let SavedStage{workspace,path,bytes,evidence,version,request}=self.0;
         let request=request.expect("bound stage");
-        let root=crate::cad_publication::canonical_workspace(workspace.path())?;
-        let cli=request.cli().to_str().ok_or("Non-UTF-8 SolidCraft CLI")?;
-        crate::cad_publication::publish_verified_stage(cli,request.port(),request.desktop(),
-            workspace,&root,&path,evidence,&bytes,&version,request.deadline())
+        if !request.begin_publication(){return Err("Staged publication authorization was revoked".into());}
+        let result=(||{
+            let root=crate::cad_publication::canonical_workspace(workspace.path())?;
+            let cli=request.cli().to_str().ok_or("Non-UTF-8 SolidCraft CLI")?;
+            crate::cad_publication::publish_verified_stage(cli,request.port(),request.desktop(),
+                workspace,&root,&path,evidence,&bytes,&version,request.deadline(),&||request.publication_active())
+        })();
+        request.finish_publication();
+        result
     }
 }
 

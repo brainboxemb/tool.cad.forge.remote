@@ -3,9 +3,15 @@
 use super::{Execution,Mode,Pending,Reply,RunId,Work};
 use crate::{forge_model::{ForgeModel,ModelSummary},mcp,
     process_transport::solidcraft_stage::VerifiedNamedStage};
-use std::{path::Path,sync::Arc,time::{Duration,Instant}};
+use std::{path::Path,sync::{Arc,atomic::{AtomicU8,Ordering}},time::{Duration,Instant}};
 
-pub(super) struct StageBinding {
+const STAGING:u8=0;
+const AUTHORIZED:u8=1;
+const PUBLISHING:u8=2;
+const COMPLETED:u8=3;
+const REVOKED:u8=4;
+
+struct StageBinding {
     id:RunId,
     model:ModelSummary,
     source:String,
@@ -13,6 +19,16 @@ pub(super) struct StageBinding {
     port:u16,
     desktop:mcp::Token,
     deadline:Instant,
+    phase:AtomicU8,
+}
+
+/// Owner lifetime revokes any outstanding request or permit. No second job.
+pub(super) struct OwnerStage(Arc<StageBinding>);
+impl OwnerStage {
+    pub(super) fn completed(&self)->bool{self.0.phase.load(Ordering::Acquire)==COMPLETED}
+}
+impl Drop for OwnerStage {
+    fn drop(&mut self){self.0.phase.store(REVOKED,Ordering::Release);}
 }
 
 /// Move-only owner request. It cannot be constructed by a guest or cloned by
@@ -25,6 +41,15 @@ impl StageRequest {
     pub fn deadline(&self)->Instant{self.0.deadline}
     pub(crate) fn desktop(&self)->&mcp::Token{&self.0.desktop}
     pub(crate) fn port(&self)->u16{self.0.port}
+    pub(crate) fn begin_publication(&self)->bool{
+        self.0.phase.compare_exchange(AUTHORIZED,PUBLISHING,Ordering::AcqRel,Ordering::Acquire).is_ok()
+    }
+    pub(crate) fn publication_active(&self)->bool{
+        self.0.phase.load(Ordering::Acquire)==PUBLISHING&&Instant::now()<self.0.deadline
+    }
+    pub(crate) fn finish_publication(&self){
+        let _=self.0.phase.compare_exchange(PUBLISHING,COMPLETED,Ordering::AcqRel,Ordering::Acquire);
+    }
 }
 
 /// A stage authorized once by its exact Run owner. Publication consumes it.
@@ -47,8 +72,8 @@ impl Execution {
         let (id,work)=self.begin_model_run(model)?;
         let Work::Build{cli,port,source,token,..}=work else{unreachable!()};
         let binding=Arc::new(StageBinding{id,model:model.summary.clone(),source,cli,port,
-            desktop:token,deadline:Instant::now()+Duration::from_secs(30)});
-        self.pending_stage=Some(binding.clone());
+            desktop:token,deadline:Instant::now()+Duration::from_secs(30),phase:AtomicU8::new(STAGING)});
+        self.pending_stage=Some(OwnerStage(binding.clone()));
         Ok((id,StageRequest(binding)))
     }
 
@@ -63,12 +88,14 @@ impl Execution {
             let _=self.reject_staging(id,reason);
             return Err(reason.into());
         }
-        self.pending_stage=None;
+        if request.0.phase.compare_exchange(STAGING,AUTHORIZED,Ordering::AcqRel,Ordering::Acquire).is_err(){
+            return Err("Stage is no longer awaiting authorization".into());
+        }
         Ok(AuthorizedPublication(stage))
     }
 
     pub fn reject_staging(&mut self,id:RunId,reason:&str)->Result<String,String>{
-        if !self.pending_stage.as_ref().is_some_and(|binding|binding.id==id){
+        if !self.pending_stage.as_ref().is_some_and(|binding|binding.0.id==id){
             return Err("No matching staged Run".into());
         }
         self.pending_stage=None;
@@ -77,7 +104,7 @@ impl Execution {
 
     fn owns_request(&self,request:&StageRequest)->bool{
         self.pending==Some(Pending::Build)&&self.job_id==request.0.id.0&&
-            self.pending_stage.as_ref().is_some_and(|expected|Arc::ptr_eq(expected,&request.0))
+            self.pending_stage.as_ref().is_some_and(|expected|Arc::ptr_eq(&expected.0,&request.0))
     }
 }
 
@@ -99,6 +126,17 @@ mod tests{
         e.begin_connect().unwrap();
         e.complete(Reply::Connected(Ok(mcp::Token{document_id:"doc".into(),revision:"7".into(),host_build:None}))).unwrap();
         e
+    }
+    #[test]
+    fn dropping_owner_revokes_even_an_authorized_request(){
+        let mut w=Workspace::default();
+        w.set_source("model = Box(1,2,3)",w.revision(),true).unwrap();
+        let mut e=connected();
+        let (_,request)=e.begin_staged_model_run(&w.active_model()).unwrap();
+        request.0.phase.store(AUTHORIZED,Ordering::Release);
+        drop(e);
+        assert!(!request.begin_publication());
+        assert!(!request.publication_active());
     }
     #[test]
     fn exact_owner_source_permission_and_deadline_are_required(){

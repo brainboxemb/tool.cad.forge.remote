@@ -228,9 +228,9 @@ def test(cli):
             QUALIFICATION / "desktop.py", binary, dynamic, cli, desktops[0].resolve(),
             publication_report, timeout=260)
     publication = json.loads(publication_report.read_text())
-    publication_cases = ["source-stale", "permission-revoked", "wrong-owner", "desktop-stale", "publish"]
+    publication_cases = ["source-stale", "permission-revoked", "wrong-owner", "owner-lost", "desktop-stale", "publish"]
     if (publication["result"] != "passed" or [r["case"] for r in publication["cases"]] != publication_cases
-            or [r["published"] for r in publication["cases"]] != [False, False, False, False, True]
+            or [r["published"] for r in publication["cases"]] != [False, False, False, False, False, True]
             or not all(r["original_preserved"] is True for r in publication["cases"])):
         raise ValueError("Incomplete actual desktop publication evidence")
     if digest(LOCK) != before:

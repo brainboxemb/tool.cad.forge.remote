@@ -15,17 +15,20 @@ pub(crate) fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempf
 // after an independently reopened private stage and owner authorization.
 #[cfg(any(test,all(target_os="linux",feature="wasm-staging")))]
 pub(crate) fn publish_verified_stage(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,
-    workspace:&Path,output:&Path,result:Value,bytes:&[u8],version:&str,deadline:std::time::Instant)
+    workspace:&Path,output:&Path,result:Value,bytes:&[u8],version:&str,deadline:std::time::Instant,active:&dyn Fn()->bool)
     ->Result<BuildOutput,String>{
-    publish(cli,port,expected,stage,workspace,output,result,"build",Some(Verification{bytes,version,deadline}))
+    publish(cli,port,expected,stage,workspace,output,result,"build",Some(Verification{bytes,version,deadline,active}))
 }
 
-struct Verification<'a>{bytes:&'a [u8],version:&'a str,deadline:std::time::Instant}
+struct Verification<'a>{bytes:&'a [u8],version:&'a str,deadline:std::time::Instant,active:&'a dyn Fn()->bool}
 
 fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&Path,
     output:&Path,result:Value,operation:&str,verification:Option<Verification<'_>>)
     ->Result<BuildOutput,String>{
     // Capture before the desktop opens the file; never use a mutable path for a later edit.
+    if verification.as_ref().is_some_and(|verified|!(verified.active)()){
+        return Err("Staged publication authorization expired or was revoked".into());
+    }
     let snapshot = if verification.is_none(){capture_snapshot(output)}else{None};
     let mut desktop = Session::desktop(cli, port, Some(workspace), &["execute", "open", "documents"])?;
     if let Some(verified)=&verification{
@@ -41,7 +44,9 @@ fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&
         if !verified_bytes_match(output,verified.bytes){
             return Err("Verified stage bytes changed before publication".into());
         }
-        if std::time::Instant::now()>=verified.deadline{return Err("Staged Run expired before publication".into());}
+        if std::time::Instant::now()>=verified.deadline||!(verified.active)(){
+            return Err("Staged publication authorization expired or was revoked".into());
+        }
     }
     // From here the desktop may have opened the file even if its reply is lost. Keep it.
     let _retained_directory = stage.keep();

@@ -109,7 +109,7 @@ pub struct Execution {
     token: Option<mcp::Token>,
     pending: Option<Pending>,
     #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
-    pending_stage: Option<Arc<staged::StageBinding>>,
+    pending_stage: Option<staged::OwnerStage>,
     job_id: u64,
     runs:History,
     status: &'static str,
@@ -227,9 +227,14 @@ impl Execution {
 
     pub fn complete(&mut self, reply: Reply) -> Result<String, String> {
         #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
-        if self.pending_stage.is_some(){
-            self.worker_lost();
-            return Err("Stage has not been authorized by the Run owner".into());
+        if let Some(stage)=self.pending_stage.take(){
+            if !stage.completed()||!matches!(&reply,Reply::Built(_)){
+                drop(stage);
+                self.worker_lost();
+                return Err("Staged Run has not completed authorized publication".into());
+            }
+            // Dropping the owner guard also prevents any later use.
+            drop(stage);
         }
         match (self.pending, reply) {
             (Some(Pending::Connect), Reply::Connected(result)) => {

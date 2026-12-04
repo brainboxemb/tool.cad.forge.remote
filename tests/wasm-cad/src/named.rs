@@ -148,7 +148,7 @@ pub(super) fn qualify_publication(host:&mut SourcePythonHost,cli:&Path,port:u16,
     if original_measure["body_count"]!=1||original_measure["bodies"][0]["volume_mm3"].as_f64().is_none_or(|v|(v-504.).abs()>0.001){
         return Err("Sentinel geometry mismatch".into());
     }
-    for case in ["source-stale","permission-revoked","wrong-owner","desktop-stale","publish"]{
+    for case in ["source-stale","permission-revoked","wrong-owner","owner-lost","desktop-stale","publish"]{
         let mut workspace=create()?;
         let model=workspace.active_model();
         let mut owner=connect()?;
@@ -189,6 +189,13 @@ pub(super) fn qualify_publication(host:&mut SourcePythonHost,cli:&Path,port:u16,
                 }
                 let _=other.reject_staging(other_id,"fixture cancelled unrelated stage");
                 let _=owner.reject_staging(id,"fixture discarded foreign stage");
+            }
+            "owner-lost"=>{
+                let permit=owner.authorize_staged_publication(verified,&workspace.active_model())?;
+                owner.worker_lost();
+                if !matches!(permit.publish(),Reply::Built(Err(_))){
+                    return Err("Revoked owner permit published".into());
+                }
             }
             "desktop-stale"=>{
                 let permit=owner.authorize_staged_publication(verified,&workspace.active_model())?;
@@ -237,7 +244,7 @@ pub(super) fn qualify_publication(host:&mut SourcePythonHost,cli:&Path,port:u16,
             ||revision()?["revision"]!=original["revision"]||exec("inspect.measure",json!({}))?!=original_measure{
             return Err(format!("{case}: original desktop not preserved"));
         }
-        if ["source-stale","permission-revoked","wrong-owner"].contains(&case)
+        if ["source-stale","permission-revoked","wrong-owner","owner-lost"].contains(&case)
             &&exec("document.list",json!({}))?!=original_tabs{
             return Err(format!("{case}: denied stage opened a tab"));
         }
