@@ -209,3 +209,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Controlled validation adapter comparison
 
 - [0228-validation-comparison.md](changes/0228-validation-comparison.md) — issue #228.
+
+## Actual catalog Simple Box
+
+- [0239-catalog-simple-box.md](changes/0239-catalog-simple-box.md) — issue #239.
