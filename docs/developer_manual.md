@@ -117,3 +117,15 @@ Use the smallest relevant profile. The CI job summary and build/report.json show
 ### Windows private CAD staging qualification
 
 `python modules/ci/run.py --profile staging-host-cross` qualifies the existing private staging adapter on Linux and Windows. Windows enables only `wasm-staging` (not GUI, incoming MCP or WASM execution), reuses the existing contained Job Object and common canonical workspace path rules, then executes actual native geometry/reopen, Unicode/space path and outside-path denial cases. This is a prerequisite, not Windows WASM Run or a portable preview.
+
+### Public Runtime private CAD across platforms
+
+`wasm-cad-cross` retains the full Linux `wasm-cad` gate and additionally runs `wasm-cad-private` on Windows: independent pinned upstream Git consumer proof plus the same 18 real public Runtime private CAD scenarios (literal, Simple Box, CSG), exact geometry, parameters and cleanup. The secondary gate neither enables Windows editor Run nor produces a preview. Both use the committed qualification lock and shared evidence checks.
+
+### Windows experimental editor candidate
+
+`wasm-cad-desktop-cross` adds actual Windows owner publication and local editor Run after the successful same-build private gate, using the same pinned guest and test suite. Windows clicks verify PID, foreground window, client coordinates and DPI; Linux keeps X11. The gate checks close during an active private job, publication refusal and recovery. It does not produce a portable package yet.
+
+### Separate Windows WASM portable preview candidate
+
+After the actual Windows editor gate passes, `wasm-preview-cross` adds the guarded Windows package action. The existing artifact uploader publishes the exact tested executable and manifests, manuals, checksums and qualified examples as a distinct developer preview. This is WASM-only (select WASM (experimental)); ordinary Native/Assistant packaging is untouched. No release or manual acceptance claim.

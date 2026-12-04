@@ -20,6 +20,13 @@ OUTPUT = ROOT / "build"
 LOCK = QUALIFICATION / "Cargo.lock"
 PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
 
+PUBLICATION_CASES = ["source-stale", "permission-revoked", "wrong-owner", "owner-lost", "desktop-stale", "publish",
+                     "job-publish", "job-denied", "job-owner-lost"]
+EDITOR_CASES = ["local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
+                "local-catalog-box", "local-catalog-height-variant", "local-csg-original",
+                "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"]
+WINDOWS_EDITOR_CASES = ["local-close-cancelled-publication", "local-close-recovery"]
+
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -182,82 +189,34 @@ def verify_named_results(actual):
     return expected
 
 
-def test(cli):
-    if not cli.is_absolute() or not cli.is_file():
-        raise ValueError("Expected qualified native CLI")
-    host_graph = verify_lock()
-    named_reference = verify_named_reference()
+def verify_editor_reference():
     editor_contract = ROOT / "src/wasm_editor_contract"
     catalog_contract = ROOT / "tests/fixtures/catalog/simple-box"
-    for filename in ("manifest.json", "parameters.add.json"):
-        if (editor_contract / filename).read_bytes() != (catalog_contract / filename).read_bytes():
-            raise ValueError(f"Editor grant differs from qualified catalog: {filename}")
-    if {p.name for p in editor_contract.iterdir()} != {"manifest.json", "parameters.add.json"}:
+    # Exact union of the already reviewed Simple Box and CSG fixture grants.
+    simple_raw = (catalog_contract / "manifest.json").read_bytes()
+    if hashlib.sha1(f"blob {len(simple_raw)}".encode("ascii") + bytes(1) + simple_raw).hexdigest() != "37537db8eae89fba410725567cfc0ad40325b754":
+        raise ValueError("Simple Box grant differs from reviewed policy")
+    simple = json.loads(simple_raw)
+    csg_folder = ROOT / "tests/fixtures/catalog/csg-cube"
+    csg = json.loads((csg_folder / "manifest.json").read_bytes())
+    expected = json.loads((csg_folder / "manifest.json").read_bytes())
+    for name in ("solid.box", "solid.sphere"):
+        expected["commands"][name]["variants"] = [
+            {"transition": "create", "operation": "new", "fields": fields}
+            for fields in simple["commands"][name]["variants"]
+        ] + csg["commands"][name]["variants"]
+    if json.loads((editor_contract / "manifest.json").read_bytes()) != expected:
+        raise ValueError("Editor grant differs from exact reviewed catalog union")
+    for filename, folder in (("parameters.add.json", catalog_contract),
+                             ("solid.cylinder.json", csg_folder), ("solid.combine.json", csg_folder)):
+        if (editor_contract / filename).read_bytes() != (folder / filename).read_bytes():
+            raise ValueError(f"Editor schema differs from qualified catalog: {filename}")
+    if {p.name for p in editor_contract.iterdir()} != {
+            "manifest.json", "parameters.add.json", "solid.cylinder.json", "solid.combine.json"}:
         raise ValueError("Unexpected editor grant inventory")
-    editor_manifest = (editor_contract / "manifest.json").read_bytes()
-    if hashlib.sha1(f"blob {len(editor_manifest)}".encode("ascii") + bytes(1) + editor_manifest).hexdigest() != "37537db8eae89fba410725567cfc0ad40325b754":
-        raise ValueError("Editor manifest differs from reviewed policy")
-    before = digest(LOCK)
-    # The runner has independently built and qualified the shared module.
-    proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
-    module = RUNTIME / "build/forge_staged_python.wasm"
-    if (proof["result"], proof["wat_cases"], proof["python_cases"], proof["guest_sha256"]) != (
-            "passed", 25, 9, digest(module)):
-        raise ValueError("Shared guest qualification mismatch")
-    if proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]:
-        raise ValueError("Shared guest lock identity mismatch")
-    dynamic = RUNTIME / "build/forge_staged_source.wasm"
-    dynamic_proof = json.loads((RUNTIME / "build/staged-source-verification.json").read_text())
-    if (dynamic_proof["result"] != "passed" or dynamic_proof["guest_sha256"] != digest(dynamic)
-            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]
-            or dynamic_proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]
-            or dynamic_proof.get("named_cases") != ["named-box", "named-sphere", "named-denied",
-                "named-duplicate", "named-foreign-body", "named-malformed-reply", "named-foreign-measure",
-                "named-host-failure", "named-fresh-recovery", "named-mixed", "named-length-mixed",
-                "named-length-bad-ack", "named-length-unknown", "named-length-expression", "named-length-recovery"]
-            or dynamic_proof.get("named_backend_mismatch_denied") is not True
-            or dynamic_proof.get("parameter_cases") != ["direct-reference", "bad-parameter-reply", "unknown-reference",
-                "default-mode-denial", "parameter-fresh-recovery"]
-            or dynamic_proof.get("hole_cases") != ["four-countersinks", "simple-hole", "edge-denied",
-                "overlap-denied", "default-hole-denied", "hole-fresh-recovery"]):
-        raise ValueError("Shared dynamic guest qualification mismatch")
-    # The upstream dynamic qualification built the exact public execution guest.
-    # Require the manifest's full pinned identity and actual module/lock digest.
-    build_identity = json.loads((OUTPUT / "build-identity.json").read_text())
-    identity = json.loads((RUNTIME / "build/execution-guest.json").read_text())
-    if (identity["schema"] != 1 or identity["guest"] != dynamic.name
-            or identity["identity"] != {"runtime_revision": build_identity["runtime"]["revision"],
-                                        "forge_revision": build_identity["forge"]["revision"],
-                                        "sha256": digest(dynamic), "abi": 1}
-            or identity["lock_sha256"] != digest(RUNTIME / "Cargo.lock")):
-        raise ValueError("Public execution guest identity mismatch")
-    identity["forge_step"] = build_identity["forge"]["step"]
-    target = ROOT / ".cache/wasm-cad-target"
-    command("cargo", "build", "--locked", "--manifest-path", QUALIFICATION / "Cargo.toml",
-            env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
-    binary = target / "debug/forge-wasm-cad-qualification"
-    report = OUTPUT / "wasm-cad-results.json"
-    report.unlink(missing_ok=True)
-    command(binary, module, dynamic, cli, report, timeout=180)
-    actual = json.loads(report.read_text())
-    rows = actual["cases"]
-    expected = ["actual-box", "caught-denial", "caught-excess", "syntax-error", "stale-binding", "fresh-recovery",
-                "source-a", "source-b", "source-syntax-error", "source-caught-denial", "source-stale", "source-fresh-recovery",
-                "source-symbolic-unsupported"]
-    if actual["result"] != "passed" or [r["name"] for r in rows] != expected:
-        raise ValueError("Incomplete real CAD gate")
-    if any(r["published"] is not False for r in rows):
-        raise ValueError("Experimental gate must not publish")
-    if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True, False]:
-        raise ValueError("Unexpected authorization")
-    named_cases = verify_named_results(actual)
-    consumer_cases = ["unknown-before-create", "unknown-after-create", "duplicate-body", "fresh-recovery"]
-    consumer_rows = actual["consumer_admission_cases"]
-    if ([r["name"] for r in consumer_rows] != consumer_cases
-            or any(r["published"] is not False for r in consumer_rows)
-            or any(r["native"]["saved"] is not False for r in consumer_rows[:-1])
-            or consumer_rows[-1]["native"]["geometry"]["body_count"] != 1):
-        raise ValueError("Incomplete independent consumer admission evidence")
+
+
+def verify_generic_results(actual):
     generic_cases = ["generic-box", "generic-sphere", "generic-mixed", "generic-caught-denial",
                      "generic-malformed-json", "generic-partial-denial", "generic-fresh-recovery"]
     generic_rows = actual["generic_cases"]
@@ -291,18 +250,190 @@ def test(cli):
             or any(r["native"]["saved"] is not False for r in catalog_rows[2:5])
             or any(r["native"]["saved_file_unchanged"] is not True for r in catalog_rows[:2] + catalog_rows[5:])):
         raise ValueError("Incomplete authored catalog Runtime evidence")
+    csg_folder = ROOT / "tests/fixtures/catalog/csg-cube"
+    for filename, expected_blob in (
+            ("model.py", "258e3ac5051fe4773d5c1395245394b26983a890"),
+            ("solidcraft.json", "3fcf60cc3a2f7022fbba8a205c1012627023579a"),
+            ("measurements.json", "9b782ce543ba9c3a6ae695c6b288d1099ac93996"),
+            ("parameter-verification.json", "a59679fd9ac6b1b813b998bc6a76eee8d1ca795f"),
+            ("manifest.json", "42bf419be1c6b13a85a3338ab2d6b4fa9e03bc31"),
+            ("solid.cylinder.json", "ac06632cf4f1eb60fe2aeabc172902f175636f8d"),
+            ("solid.combine.json", "f7d8ba96b8fb1cd26408232ec6b2275baa2a1160")):
+        raw = (csg_folder / filename).read_bytes()
+        if hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest() != expected_blob:
+            raise ValueError(f"Exact CSG fixture identity changed: {filename}")
+    csg_cases = ["csg-original", "csg-size-variant", "csg-foreign-target", "csg-duplicate-tools", "csg-fresh-recovery"]
+    csg_rows = actual["csg_catalog_cases"]
+    if ([r["name"] for r in csg_rows] != csg_cases
+            or [r["metrics"]["status"] for r in csg_rows] != ["completed", "completed", "denied", "denied", "completed"]
+            or [r["metrics"]["delivered"] for r in csg_rows] != [8, 8, 1, 2, 8]
+            or any(r["published"] is not False or r["native"]["published"] is not False
+                   or r["native"]["stage"]["cleanup_verified"] is not True
+                   or r["metrics"]["sink_failed"] or r["metrics"]["events_dropped"] for r in csg_rows)
+            or any(r["native"]["saved"] is not False for r in csg_rows[2:4])
+            or any(r["native"]["saved_file_unchanged"] is not True for r in csg_rows[:2] + csg_rows[4:])):
+        raise ValueError("Incomplete authored CSG Runtime evidence")
+    return generic_cases, catalog_cases, csg_cases
+
+
+def execution_identity(dynamic):
+    # Bind the actual public execution guest to the exact qualified checkout.
+    # Require the manifest's full pinned identity and actual module/lock digest.
+    build_identity = json.loads((OUTPUT / "build-identity.json").read_text())
+    identity = json.loads((RUNTIME / "build/execution-guest.json").read_text())
+    if (identity["schema"] != 1 or identity["guest"] != dynamic.name
+            or identity["identity"] != {"runtime_revision": build_identity["runtime"]["revision"],
+                                        "forge_revision": build_identity["forge"]["revision"],
+                                        "sha256": digest(dynamic), "abi": 1}
+            or identity["lock_sha256"] != digest(RUNTIME / "Cargo.lock")):
+        raise ValueError("Public execution guest identity mismatch")
+    identity["forge_step"] = build_identity["forge"]["step"]
+    return build_identity, identity
+
+
+def test_generic_private(cli):
+    """Same public Runtime CAD cases as the full Linux gate, without GUI/legacy ABI execution.
+
+    The Runtime's independent public Git consumer gate is built on this platform.
+    No publication, no GUI or portable preview claim. Full Linux gate stays required.
+    """
+    if not cli.is_absolute() or not cli.is_file():
+        raise ValueError("Expected qualified native CLI")
+    host_graph = verify_lock()
+    named_reference = verify_named_reference()
+    verify_editor_reference()
+    before = digest(LOCK)
+    dynamic = RUNTIME / "build/forge_staged_source.wasm"
+    build_identity, identity = execution_identity(dynamic)
+    proof = json.loads((RUNTIME / "build/git-consumer.json").read_text(encoding="utf-8"))
+    execution = json.loads((RUNTIME / "build/execution-consumer.json").read_text(encoding="utf-8"))
+    expected = [
+        ("generic-roundtrip", "completed", 3, 3),
+        ("consumer-denied", "denied", 1, 0),
+        ("malformed-json", "invalid_transport", 0, 0),
+        ("handler-timeout", "timeout", 1, 0),
+        ("late-handler", "timeout", 1, 0),
+        ("large-reply", "limit_exceeded", 1, 0),
+        ("call-quota", "limit_exceeded", 4, 4),
+        ("invalid-source", "invalid_request", 0, 0),
+        ("fresh-recovery", "completed", 3, 3),
+    ]
+    if (proof["result"] != "passed" or proof["runtime_revision"] != identity["identity"]["runtime_revision"]
+            or proof["workspace_lock_sha256"] != identity["lock_sha256"] or proof["execution_cases"] != 9
+            or execution["result"] != "passed" or execution["probe_recovery"] is not True
+            or execution["guest_sha256"] != identity["identity"]["sha256"]
+            or [(r["name"], r["status"], r["dispatched"], r["delivered"])
+                for r in execution["cases"]] != expected):
+        raise ValueError("Independent public Runtime consumer proof mismatch")
+    target = ROOT / ".cache/wasm-cad-target"
+    command("cargo", "build", "--locked", "--manifest-path", QUALIFICATION / "Cargo.toml",
+            env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
+    binary = target / "debug" / ("forge-wasm-cad-qualification.exe" if os.name == "nt" else "forge-wasm-cad-qualification")
+    report = OUTPUT / "wasm-generic-private-results.json"
+    verification = OUTPUT / "wasm-generic-private-verification.json"
+    for path in (report, verification):
+        path.unlink(missing_ok=True)
+    command(binary, "--generic-private", dynamic, cli, report, timeout=300)
+    actual = json.loads(report.read_text(encoding="utf-8"))
+    if actual["result"] != "passed" or actual["scope"] != "public Runtime private CAD; no publication":
+        raise ValueError("Incomplete public Runtime private CAD gate")
+    generic_cases, catalog_cases, csg_cases = verify_generic_results(actual)
+    if digest(LOCK) != before or digest(dynamic) != identity["identity"]["sha256"]:
+        raise ValueError("Qualification changed locked inputs")
+    verification.write_text(json.dumps({
+        "result": "passed", "scope": actual["scope"], "platform": sys.platform,
+        "build_identity": build_identity, "identity": identity, "host_graph": host_graph,
+        "named_reference": named_reference, "runtime_consumer": proof,
+        "generic_cases": generic_cases, "catalog_cases": catalog_cases, "csg_catalog_cases": csg_cases,
+        "report_sha256": digest(report), "consumer_sha256": digest(binary),
+        "experimental_lock_sha256": before, "cli_sha256": digest(cli),
+    }, indent=2), encoding="utf-8")
+
+
+def test(cli):
+    if not cli.is_absolute() or not cli.is_file():
+        raise ValueError("Expected qualified native CLI")
+    host_graph = verify_lock()
+    named_reference = verify_named_reference()
+    verify_editor_reference()
+    before = digest(LOCK)
+    # The runner has independently built and qualified the shared module.
+    proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
+    module = RUNTIME / "build/forge_staged_python.wasm"
+    if (proof["result"], proof["wat_cases"], proof["python_cases"], proof["guest_sha256"]) != (
+            "passed", 25, 9, digest(module)):
+        raise ValueError("Shared guest qualification mismatch")
+    if proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]:
+        raise ValueError("Shared guest lock identity mismatch")
+    dynamic = RUNTIME / "build/forge_staged_source.wasm"
+    dynamic_proof = json.loads((RUNTIME / "build/staged-source-verification.json").read_text())
+    if (dynamic_proof["result"] != "passed" or dynamic_proof["guest_sha256"] != digest(dynamic)
+            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]
+            or dynamic_proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]
+            or dynamic_proof.get("named_cases") != ["named-box", "named-sphere", "named-denied",
+                "named-duplicate", "named-foreign-body", "named-malformed-reply", "named-foreign-measure",
+                "named-host-failure", "named-fresh-recovery", "named-mixed", "named-length-mixed",
+                "named-length-bad-ack", "named-length-unknown", "named-length-expression", "named-length-recovery"]
+            or dynamic_proof.get("named_backend_mismatch_denied") is not True
+            or dynamic_proof.get("parameter_cases") != ["direct-reference", "bad-parameter-reply", "unknown-reference",
+                "default-mode-denial", "parameter-fresh-recovery"]
+            or dynamic_proof.get("hole_cases") != ["four-countersinks", "simple-hole", "edge-denied",
+                "overlap-denied", "default-hole-denied", "hole-fresh-recovery"]):
+        raise ValueError("Shared dynamic guest qualification mismatch")
+    build_identity, identity = execution_identity(dynamic)
+    target = ROOT / ".cache/wasm-cad-target"
+    command("cargo", "build", "--locked", "--manifest-path", QUALIFICATION / "Cargo.toml",
+            env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
+    binary = target / "debug/forge-wasm-cad-qualification"
+    report = OUTPUT / "wasm-cad-results.json"
+    report.unlink(missing_ok=True)
+    command(binary, module, dynamic, cli, report, timeout=180)
+    actual = json.loads(report.read_text())
+    rows = actual["cases"]
+    expected = ["actual-box", "caught-denial", "caught-excess", "syntax-error", "stale-binding", "fresh-recovery",
+                "source-a", "source-b", "source-syntax-error", "source-caught-denial", "source-stale", "source-fresh-recovery",
+                "source-symbolic-unsupported"]
+    if actual["result"] != "passed" or [r["name"] for r in rows] != expected:
+        raise ValueError("Incomplete real CAD gate")
+    if any(r["published"] is not False for r in rows):
+        raise ValueError("Experimental gate must not publish")
+    if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True, False]:
+        raise ValueError("Unexpected authorization")
+    named_cases = verify_named_results(actual)
+    consumer_cases = ["unknown-before-create", "unknown-after-create", "duplicate-body", "fresh-recovery"]
+    consumer_rows = actual["consumer_admission_cases"]
+    if ([r["name"] for r in consumer_rows] != consumer_cases
+            or any(r["published"] is not False for r in consumer_rows)
+            or any(r["native"]["saved"] is not False for r in consumer_rows[:-1])
+            or consumer_rows[-1]["native"]["geometry"]["body_count"] != 1):
+        raise ValueError("Incomplete independent consumer admission evidence")
+    generic_cases, catalog_cases, csg_cases = verify_generic_results(actual)
+    desktop_evidence = qualify_desktop(cli, dynamic, binary, build_identity, identity)
+    if digest(LOCK) != before:
+        raise ValueError("Qualification changed experimental lock")
+    (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
+        "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
+        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases, "catalog_cases": catalog_cases, "csg_catalog_cases": csg_cases,
+        **desktop_evidence,
+        "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
+        "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
+
+
+def qualify_desktop(cli, dynamic, binary, build_identity, identity):
     # Keep private qualification separate from actual desktop publication.
-    desktops = [p for p in (ROOT / ".host").rglob("solidcraft") if p.is_file()]
+    windows = os.name == "nt"
+    desktop_name = "solidcraft.exe" if windows else "solidcraft"
+    desktops = [p for p in (ROOT / ".host").rglob(desktop_name) if p.is_file()]
     if len(desktops) != 1:
         raise ValueError("Expected one checksum-qualified desktop")
     publication_report = OUTPUT / "wasm-publication-results.json"
     publication_report.unlink(missing_ok=True)
-    command("xvfb-run", "-a", "-s", "-screen 0 1280x900x24", sys.executable,
+    launcher = [] if windows else ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24"]
+    command(*launcher, sys.executable,
             QUALIFICATION / "desktop.py", binary, dynamic, cli, desktops[0].resolve(),
             publication_report, timeout=260)
     publication = json.loads(publication_report.read_text())
-    publication_cases = ["source-stale", "permission-revoked", "wrong-owner", "owner-lost", "desktop-stale", "publish",
-                         "job-publish", "job-denied", "job-owner-lost"]
+    publication_cases = PUBLICATION_CASES
     if (publication["result"] != "passed" or [r["case"] for r in publication["cases"]] != publication_cases
             or [r["published"] for r in publication["cases"]] != [False, False, False, False, False, True, True, False, False]
             or not all(r["original_preserved"] is True for r in publication["cases"])):
@@ -315,29 +446,57 @@ def test(cli):
                CARGO_TARGET_DIR=str(ROOT / "target"))
     command("cargo", "build", "--locked", "--no-default-features", "--features",
             "wasm-run-preview", "--bin", "forge-cad-remote", env=env)
-    editor = ROOT / "target/debug/forge-cad-remote"
+    editor = ROOT / "target/debug" / ("forge-cad-remote.exe" if windows else "forge-cad-remote")
     actual_identity = json.loads(subprocess.check_output([str(editor), "--wasm-identity-json"], timeout=10))
     if actual_identity != identity or digest(dynamic) != identity["identity"]["sha256"]:
         raise ValueError("Editor guest identity mismatch")
     editor_report = OUTPUT / "wasm-editor-results.json"
     editor_report.unlink(missing_ok=True)
-    command("xvfb-run", "-a", "-s", "-screen 0 1280x900x24", sys.executable,
+    command(*launcher, sys.executable,
             QUALIFICATION / "desktop.py", editor, dynamic, cli, desktops[0].resolve(),
             editor_report, "--editor", timeout=300)
     editor_evidence = json.loads(editor_report.read_text())
-    if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [
-            "local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
-            "local-catalog-box", "local-catalog-height-variant"]:
+    editor_cases = EDITOR_CASES + (WINDOWS_EDITOR_CASES if windows else [])
+    if editor_evidence["result"] != "passed" or editor_evidence["cases"] != editor_cases:
         raise ValueError("Incomplete actual editor Run qualification")
-    if digest(LOCK) != before:
-        raise ValueError("Qualification changed experimental lock")
-    (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
-        "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
-        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases, "catalog_cases": catalog_cases,
+    return {
         "publication_cases": publication_cases, "publication_report_sha256": digest(publication_report),
         "editor_report_sha256": digest(editor_report), "editor_sha256": digest(editor), "editor_identity": identity,
-        "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
-        "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
+        "editor_cases": editor_cases,
+    }
+
+
+def test_windows_editor(cli):
+    if os.name != "nt":
+        raise ValueError("Windows editor gate requires Windows")
+    before = digest(LOCK)
+    dynamic = RUNTIME / "build/forge_staged_source.wasm"
+    build_identity, identity = execution_identity(dynamic)
+    binary = ROOT / ".cache/wasm-cad-target/debug/forge-wasm-cad-qualification.exe"
+    private_report = OUTPUT / "wasm-generic-private-results.json"
+    private_verification = OUTPUT / "wasm-generic-private-verification.json"
+    proof = json.loads(private_verification.read_text(encoding="utf-8"))
+    actual = json.loads(private_report.read_text(encoding="utf-8"))
+    cases = verify_generic_results(actual)
+    if (proof["result"] != "passed" or proof["platform"] != "win32"
+            or proof["scope"] != "public Runtime private CAD; no publication"
+            or actual["result"] != "passed"
+            or proof["build_identity"] != build_identity or proof["identity"] != identity
+            or proof["consumer_sha256"] != digest(binary) or proof["cli_sha256"] != digest(cli)
+            or proof["experimental_lock_sha256"] != before or proof["report_sha256"] != digest(private_report)
+            or (proof["generic_cases"], proof["catalog_cases"], proof["csg_catalog_cases"]) != cases):
+        raise ValueError("Windows desktop requires the exact successful private CAD gate")
+    report = OUTPUT / "wasm-windows-editor-verification.json"
+    report.unlink(missing_ok=True)
+    evidence = qualify_desktop(cli, dynamic, binary, build_identity, identity)
+    if before != digest(LOCK) or digest(dynamic) != identity["identity"]["sha256"]:
+        raise ValueError("Windows editor changed qualified inputs")
+    report.write_text(json.dumps({
+        "result": "passed", "scope": "actual Windows owner publication and local editor; no package",
+        "build_identity": build_identity, "private_verification_sha256": digest(private_verification),
+        "cli_sha256": digest(cli), "consumer_sha256": digest(binary),
+        "experimental_lock_sha256": before, **evidence,
+    }, indent=2), encoding="utf-8")
 
 
 def main():
@@ -350,8 +509,12 @@ def main():
             lock(refresh=True)
         elif len(sys.argv) == 3 and sys.argv[1] == "test":
             test(Path(sys.argv[2]))
+        elif len(sys.argv) == 3 and sys.argv[1] == "test-generic-private":
+            test_generic_private(Path(sys.argv[2]))
+        elif len(sys.argv) == 3 and sys.argv[1] == "test-windows-editor":
+            test_windows_editor(Path(sys.argv[2]))
         else:
-            raise ValueError("Expected lock, refresh-lock or test <qualified CLI>")
+            raise ValueError("Expected lock, refresh-lock, test, test-generic-private or test-windows-editor <qualified CLI>")
     finally:
         if [digest(p) for p in PROTECTED] != before:
             raise ValueError("Experimental action changed a protected lock")

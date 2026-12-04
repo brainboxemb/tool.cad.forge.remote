@@ -74,3 +74,7 @@ Review the extracted package contains all required notices and texts, both manua
 ## Defect and rollback
 
 Do not overwrite a released asset or change a tag to fix a defect. Preserve affected version, exact checksums and evidence, document limitations and use a new qualified patch release or explicitly withdraw the affected asset. Users should retain the last qualified compatible package and their original scripts/designs. Runtime or CAD compatibility changes require a deliberate new acceptance checkpoint.
+
+### Experimental WASM-only Windows developer preview candidate
+
+The separate `experimental-wasm-preview` manifest is reserved for the exact Windows editor binary that passes the same-run public Runtime private geometry, owner publication and actual native-click GUI gates. It does not replace the ordinary Native/Assistant preview. The packager verifies the executable, embedded guest identity, locked inputs and report hashes, includes the reviewed Simple Box/CSG examples and existing notices/manuals, and uses the same SHA256SUMS inventory. Manual Windows acceptance and the full distribution audit remain open; no public release is authorized. The Native mode is not included in this candidate; explicitly select WASM (experimental).

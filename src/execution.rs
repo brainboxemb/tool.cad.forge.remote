@@ -15,7 +15,7 @@ pub enum Mode {
     #[default]
     Native,
     Plugin,
-    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
     WasmPreview,
 }
 
@@ -23,26 +23,26 @@ impl Mode {
     pub fn name(self) -> &'static str {
         match self {
             Self::Native => "native", Self::Plugin => "plugin",
-            #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
             Self::WasmPreview => "wasm-preview",
         }
     }
     pub const fn choices()->&'static [Self]{
         &[Self::Native,Self::Plugin,
-          #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+          #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
           Self::WasmPreview]
     }
     pub fn from_name(name:&str)->Option<Self>{Self::choices().iter().copied().find(|mode|mode.name()==name)}
     pub fn uses_staged_run(self)->bool{
-        #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+        #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
         { self==Self::WasmPreview }
-        #[cfg(not(all(target_os="linux",feature="wasm-run-preview")))]
+        #[cfg(not(all(any(target_os="linux",windows),feature="wasm-run-preview")))]
         { false }
     }
     pub fn label(self)->&'static str{
         match self{
             Self::Native=>"Native",Self::Plugin=>"Plugin",
-            #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
             Self::WasmPreview=>"WASM (experimental)",
         }
     }
@@ -85,7 +85,7 @@ impl Backend for NativeBackend {
         match mode {
             Mode::Native => native::connect(cli, port),
             Mode::Plugin => mcp::connect(cli, port),
-            #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
             Mode::WasmPreview=>Err("Use the qualified WASM preview backend".into()),
         }
     }
@@ -93,7 +93,7 @@ impl Backend for NativeBackend {
         match mode {
             Mode::Native => native::build(cli, port, source, token),
             Mode::Plugin => mcp::build(cli, port, source, token).map(Into::into),
-            #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
             Mode::WasmPreview=>Err("WASM Run must use the staged owner lifecycle".into()),
         }
     }

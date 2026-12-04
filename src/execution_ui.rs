@@ -3,16 +3,16 @@ use super::Editor;
 use eframe::egui;
 use forge_cad_remote::{communication::Snapshot, execution::Work,
     execution_job::{Event, Job}};
-#[cfg(not(all(target_os="linux",feature="wasm-run-preview")))]
+#[cfg(not(all(any(target_os="linux",windows),feature="wasm-run-preview")))]
 use forge_cad_remote::execution::NativeBackend;
 
 impl Editor {
     pub(super) fn start(&mut self, work: Work, ctx: &egui::Context) -> Result<(), String> {
         if self.pending.is_some() { return Err("A CAD worker is already running".into()); }
         let wake = ctx.clone();
-        #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+        #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
         let backend=self.wasm_backend.clone();
-        #[cfg(not(all(target_os="linux",feature="wasm-run-preview")))]
+        #[cfg(not(all(any(target_os="linux",windows),feature="wasm-run-preview")))]
         let backend=NativeBackend;
         match Job::start(work, backend, move || wake.request_repaint()) {
             Ok(job) => {
@@ -36,7 +36,7 @@ impl Editor {
         self.output_tab=super::OutputTab::Output;
     }
 
-    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
     pub(super) fn start_staged(&mut self,request:forge_cad_remote::execution::StageRequest,ctx:&egui::Context)->Result<(),String>{
         if self.pending.is_some(){self.execution.worker_lost();return Err("A CAD worker is already running".into());}
         let wake=ctx.clone();
@@ -63,7 +63,7 @@ impl Editor {
                 if completed.is_err() { self.parameter_filter = Default::default(); }
                 self.output = completed.unwrap_or_else(|error| error);
             }
-            #[cfg(all(target_os="linux",feature="wasm-staging"))]
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-staging"))]
             Event::StageReady(id,stage,trace)=>{
                 if let Some(trace)=trace{self.set_trace(trace);}
                 let result=if self.close_prompt||self.close_approved||_ctx.input(|i|i.viewport().close_requested()){
@@ -80,7 +80,7 @@ impl Editor {
                     self.output=error;
                 }
             }
-            #[cfg(all(target_os="linux",feature="wasm-staging"))]
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-staging"))]
             Event::StageFailed(id,error,trace)=>{
                 self.pending=None;
                 self.set_trace(trace);
