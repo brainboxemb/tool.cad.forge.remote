@@ -201,3 +201,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Validation resource observation
 
 - [0222-validation-resource-observation.md](changes/0222-validation-resource-observation.md) — issue #222.
+
+## Consumer-owned generic Runtime integration
+
+- [0234-generic-runtime-consumer.md](changes/0234-generic-runtime-consumer.md) — issue #234.

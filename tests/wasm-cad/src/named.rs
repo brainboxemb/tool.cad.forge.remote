@@ -98,6 +98,48 @@ except RuntimeError:
             "native_trace":trace,"native":evidence,"guest":guest,"published":false,"fuel_used":run.fuel_used}));
         println!("Actual named WASM CAD verified: {name}");
     }
+    qualify_consumer_admission(cli,&contract,&schemas,report)?;
+    Ok(())
+}
+
+// Test the actual consumer boundary directly, without the legacy Runtime
+// policy masking rejected calls. No guest or desktop publication is involved.
+fn qualify_consumer_admission(cli:&Path,contract:&Value,schemas:&BTreeMap<String,Value>,
+    report:&mut Value)->Result<(),String>{
+    let box_params=json!({"length":60,"width":40,"height":10,"corner":[-30,-20,-5],
+        "body_name":"FixtureBody","operation":"new"});
+    let remaining=Duration::from_secs(5);
+    report["consumer_admission_cases"]=json!([]);
+    for name in ["unknown-before-create","unknown-after-create","duplicate-body","fresh-recovery"]{
+        let mut stage=NamedStage::start(cli,contract,schemas).map_err(super::debug)?;
+        if name!="unknown-before-create"{
+            stage.call("solid.box",&box_params,remaining).map_err(super::debug)?;
+        }
+        let evidence=if name=="fresh-recovery"{
+            stage.call("inspect.measure",&json!({}),remaining).map_err(super::debug)?;
+            let evidence=stage.finish(Instant::now()+Duration::from_secs(15),
+                &std::collections::BTreeSet::from(["FixtureBody".to_owned()])).map_err(super::debug)?;
+            if evidence["geometry"]["body_count"]!=1||evidence["geometry"]["bodies"][0]["volume_mm3"]
+                .as_f64().is_none_or(|v|(v-24000.).abs()>0.001){
+                return Err("Direct consumer recovery geometry mismatch".into());
+            }
+            evidence
+        }else{
+            let denied=if name=="duplicate-body"{stage.call("solid.box",&box_params,remaining)}
+                else{stage.call("document.open",&json!({}),remaining)};
+            if !matches!(denied,Err(StageFailure::Policy))||
+                !matches!(stage.call("inspect.measure",&json!({}),remaining),Err(StageFailure::Policy)){
+                return Err(format!("{name}: consumer denial was not latched"));
+            }
+            let evidence=stage.discard().map_err(super::debug)?;
+            if evidence["saved"]!=false{return Err("Denied consumer stage saved a document".into());}
+            evidence
+        };
+        if evidence["published"]!=false{return Err("Direct consumer fixture published".into());}
+        report["consumer_admission_cases"].as_array_mut().unwrap().push(json!({
+            "name":name,"native":evidence,"published":false}));
+        println!("Actual direct consumer admission verified: {name}");
+    }
     Ok(())
 }
 

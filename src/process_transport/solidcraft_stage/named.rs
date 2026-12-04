@@ -1,15 +1,19 @@
-//! Test-only named private stage. The shared runtime approves commands;
-//! this transport observes the actual backend and projects only its replies.
+//! Private named CAD transaction. Remote owns admission and actual body identity;
+//! the compatibility runtime independently checks the same scope during migration.
 use super::{Budget, CALL, RUN, Session, StageFailure, read_saved};
 use serde_json::{Value,json};
 use crate::execution::StageRequest;
 use std::{collections::{BTreeMap,BTreeSet},path::{Path,PathBuf},time::{Duration,Instant}};
 
+mod policy;
+use policy::{Admission,StagePolicy};
+
 pub struct NamedStage {
     session: Option<Session>,
     workspace: tempfile::TempDir,
     cli: PathBuf,
-    effects: BTreeMap<String,String>,
+    policy: StagePolicy,
+    failure: Option<StageFailure>,
     version: String,
     reference_registry: String,
     first: Option<Value>,
@@ -20,11 +24,16 @@ impl NamedStage {
     /// Contract and schemas are trusted host inputs from the qualified reference,
     /// not supplied by an authored script. Every selected live schema must match.
     pub fn start(cli: &Path, contract: &Value, schemas: &BTreeMap<String,Value>) -> Result<Self,StageFailure> {
+        Self::start_until(cli,contract,schemas,Instant::now()+RUN)
+    }
+
+    fn start_until(cli:&Path,contract:&Value,schemas:&BTreeMap<String,Value>,deadline:Instant)->Result<Self,StageFailure>{
+        if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
         if !cli.is_absolute() || !cli.is_file() { return Err(StageFailure::Backend); }
-        let effects = reviewed_effects(contract,schemas).ok_or(StageFailure::Policy)?;
+        let policy=reviewed_policy(contract,schemas)?;
         let workspace = tempfile::tempdir().map_err(|_|StageFailure::Backend)?;
         let root = workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
-        let deadline = Instant::now()+RUN;
+        let deadline=deadline.min(Instant::now()+RUN);
         let mut session = Session::start_bounded(cli,&root,None,deadline,24,48,48*1024)?;
         let actual = session.tool("version",json!({}),Budget::HostOnly,deadline)?;
         let version = actual["version"].as_str().ok_or(StageFailure::Backend)?;
@@ -36,7 +45,7 @@ impl NamedStage {
                 "params":{"command":name}}),Budget::HostOnly,deadline)?;
             if !matches_schema(name,&actual,expected) { return Err(StageFailure::Policy); }
         }
-        Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),effects,version:version.to_owned(),
+        Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),policy,failure:None,version:version.to_owned(),
             reference_registry:contract["registry_sha256"].as_str().ok_or(StageFailure::Policy)?.to_owned(),
             first:None,request:None})
     }
@@ -45,7 +54,7 @@ impl NamedStage {
     /// any guest callbacks. The trusted host reads the request source first.
     pub fn start_bound(request:StageRequest,contract:&Value,schemas:&BTreeMap<String,Value>)->Result<Self,StageFailure>{
         if Instant::now()>=request.deadline(){return Err(StageFailure::Timeout);}
-        let mut stage=Self::start(request.cli(),contract,schemas)?;
+        let mut stage=Self::start_until(request.cli(),contract,schemas,request.deadline())?;
         stage.request=Some(request);
         Ok(stage)
     }
@@ -54,25 +63,30 @@ impl NamedStage {
     /// Digest of the pinned reviewed reference; NOT a live registry hash.
     pub fn reference_registry(&self) -> &str { &self.reference_registry }
 
-    /// Called only with a shared-host approved NamedCommand in the qualification
-    /// harness. The local allowlist is derived from the same verified manifest.
+    /// Admit the exact reviewed request before native I/O. This is the
+    /// consumer authority; a generic Runtime callback is not permission.
     pub fn call(&mut self, name: &str, params: &Value, remaining: Duration) -> Result<Value,StageFailure> {
-        if remaining.is_zero() { return Err(StageFailure::Timeout); }
-        if self.first.is_some() { return Err(StageFailure::Sequence); }
-        if !params.is_object() { return Err(StageFailure::Policy); }
-        let effect = self.effects.get(name).ok_or(StageFailure::Policy)?;
-        let deadline = Instant::now()+remaining.min(CALL);
-        let value = self.session.as_mut().ok_or(StageFailure::Sequence)?.tool("execute",
+        if let Some(reason)=self.failure{return Err(reason);}
+        let result=self.call_inner(name,params,remaining);
+        if let Err(reason)=&result{self.failure=Some(*reason);}
+        result
+    }
+
+    fn call_inner(&mut self,name:&str,params:&Value,remaining:Duration)->Result<Value,StageFailure>{
+        if remaining.is_zero(){return Err(StageFailure::Timeout);}
+        let mut deadline=Instant::now()+remaining.min(CALL);
+        if let Some(request)=&self.request{deadline=deadline.min(request.deadline());}
+        if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
+        let admission=self.policy.admit(name,params)?;
+        let terminal=matches!(&admission,Admission::Measure);
+        let value=self.session.as_mut().ok_or(StageFailure::Sequence)?.tool("execute",
             json!({"command":name,"params":params}),Budget::Callback,deadline)?;
-        match effect.as_str() {
-            "create_body" => normalize_creation(&value).ok_or(StageFailure::Backend),
-            "measure" => {
-                let normalized = normalize_measurement(&value).ok_or(StageFailure::Backend)?;
-                self.first = Some(normalized.clone());
-                Ok(normalized)
-            }
-            _ => Err(StageFailure::Policy),
-        }
+        let normalized=if terminal{normalize_measurement(&value)}else{normalize_creation(&value)}
+            .ok_or(StageFailure::Backend)?;
+        if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
+        self.policy.accept(admission,&normalized)?;
+        if terminal{self.first=Some(normalized.clone());}
+        Ok(normalized)
     }
 
     /// Independent reopen evidence only. No desktop publication permit.
@@ -88,6 +102,8 @@ impl NamedStage {
     }
 
     fn verify(mut self, deadline:Instant,owned:&BTreeSet<String>)->Result<SavedStage,StageFailure>{
+        if let Some(reason)=self.failure{return Err(reason);}
+        if !self.policy.finished()||self.policy.bodies()!=owned{return Err(StageFailure::Policy);}
         let first = self.first.take().ok_or(StageFailure::Sequence)?;
         if measured_names(&first).as_ref() != Some(owned) { return Err(StageFailure::Backend); }
         if Instant::now() >= deadline { return Err(StageFailure::Timeout); }
@@ -98,8 +114,7 @@ impl NamedStage {
         let stage = session.finish()?;
         let before = read_saved(&path).map_err(|_|StageFailure::Backend)?;
         let mut reopen = Session::start(&self.cli,&root,Some(&path),deadline)?;
-        let measure_name = self.effects.iter().find(|(_,effect)| effect.as_str()=="measure")
-            .map(|(name,_)|name).ok_or(StageFailure::Policy)?;
+        let measure_name=self.policy.measure_name();
         let raw = reopen.tool("execute",json!({"command":measure_name,"params":{}}),Budget::Callback,deadline)?;
         let second = normalize_measurement(&raw).ok_or(StageFailure::Backend)?;
         let reopened = reopen.finish()?;
@@ -154,18 +169,15 @@ impl VerifiedNamedStage {
     }
 }
 
-fn reviewed_effects(contract:&Value,schemas:&BTreeMap<String,Value>)->Option<BTreeMap<String,String>> {
-    let commands = contract["commands"].as_object()?;
-    if contract["schema"]!=1 || commands.is_empty() || commands.len()>32 || commands.len()!=schemas.len() { return None; }
-    let mut effects = BTreeMap::new();
-    for (name,row) in commands {
-        let effect = row["effect"].as_str()?;
-        if !matches!(effect,"create_body"|"measure") || !matches_schema(name,schemas.get(name)?,schemas.get(name)?) {
-            return None;
-        }
-        effects.insert(name.clone(),effect.to_owned());
+fn reviewed_policy(contract:&Value,schemas:&BTreeMap<String,Value>)->Result<StagePolicy,StageFailure>{
+    let policy=StagePolicy::new(contract)?;
+    let commands=contract["commands"].as_object().ok_or(StageFailure::Policy)?;
+    if commands.len()!=schemas.len(){return Err(StageFailure::Policy);}
+    for name in commands.keys(){
+        let schema=schemas.get(name).ok_or(StageFailure::Policy)?;
+        if !matches_schema(name,schema,schema){return Err(StageFailure::Policy);}
     }
-    (effects.values().filter(|e|e.as_str()=="measure").count()==1).then_some(effects)
+    Ok(policy)
 }
 
 fn matches_schema(name:&str,actual:&Value,expected:&Value)->bool {
@@ -178,7 +190,7 @@ fn normalize_creation(raw:&Value)->Option<Value> {
     for key in ["created_bodies","changed_bodies","removed_bodies","bodies"] {
         let rows = raw[key].as_array()?;
         if rows.len()>8 || rows.iter().any(|row|!row.is_string()) { return None; }
-        // Preserve actual inventories, including duplicates, for shared policy.
+        // Preserve actual inventories, including duplicates, for consumer admission.
         result.insert(key.to_owned(),raw[key].clone());
     }
     Some(Value::Object(result))

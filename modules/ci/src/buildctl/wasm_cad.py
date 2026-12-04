@@ -219,6 +219,13 @@ def test(cli):
     if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True, False]:
         raise ValueError("Unexpected authorization")
     named_cases = verify_named_results(actual)
+    consumer_cases = ["unknown-before-create", "unknown-after-create", "duplicate-body", "fresh-recovery"]
+    consumer_rows = actual["consumer_admission_cases"]
+    if ([r["name"] for r in consumer_rows] != consumer_cases
+            or any(r["published"] is not False for r in consumer_rows)
+            or any(r["native"]["saved"] is not False for r in consumer_rows[:-1])
+            or consumer_rows[-1]["native"]["geometry"]["body_count"] != 1):
+        raise ValueError("Incomplete independent consumer admission evidence")
     # Keep private qualification separate from actual desktop publication.
     desktops = [p for p in (ROOT / ".host").rglob("solidcraft") if p.is_file()]
     if len(desktops) != 1:
@@ -265,7 +272,7 @@ def test(cli):
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
-        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases,
+        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases,
         "publication_cases": publication_cases, "publication_report_sha256": digest(publication_report),
         "editor_report_sha256": digest(editor_report), "editor_sha256": digest(editor), "editor_identity": identity,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
