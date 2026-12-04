@@ -158,6 +158,25 @@ class StructureTests(unittest.TestCase):
         self.assertIn("shared-key: ${{ steps.plan.outputs.rust_cache_lane || steps.plan.outputs.cache_lane }}", action)
         self.assertIn("inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-", action)
 
+    def test_wasm_cad_harness_is_a_test_only_crate(self):
+        config = read_config(Path("build.yml"))
+        root = Path("tests/wasm-cad")
+        manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+        self.assertFalse(manifest["package"]["publish"])
+        self.assertEqual(manifest["dependencies"]["forge-cad-remote"]["path"], "../..")
+        self.assertEqual(manifest["dependencies"]["forge-wasmtime-probe"]["path"],
+                         "../../.deps/forge-runtime/experiments/wasmtime-probe")
+        self.assertTrue((root / "Cargo.lock").is_file())
+        self.assertFalse(Path("experiments").exists())
+        actions = resolve(config["actions"], config["profiles"]["wasm-cad"]["actions"])
+        base = {"profile": "wasm-cad", "actions": actions, "matrix": [],
+                "secondary_profile": "", "cache_lane": "core"}
+        self.assertIn("tests/wasm-cad -> ../../.cache/wasm-cad-target",
+                      runner_plan(Path("."), config, base)["rust_workspaces"])
+        for profile in ("fast", "assistant-preview", "consumer"):
+            actions = resolve(config["actions"], config["profiles"][profile]["actions"])
+            self.assertNotIn("wasm-cad-test", actions)
+
     def test_validation_cache_same_exact_key_across_real_profiles(self):
         config = read_config(Path("build.yml"))
         base = {"profile":"validation-cross","actions":["prepare-validation"],"matrix":[],

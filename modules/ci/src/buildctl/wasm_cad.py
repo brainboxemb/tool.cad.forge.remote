@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parents[4]
 RUNTIME = ROOT / ".deps/forge-runtime"
 HOST = RUNTIME / "experiments/wasmtime-probe"
 GUEST = RUNTIME / "experiments/wasm-forge-fixtures"
-EXPERIMENT = ROOT / "experiments/wasm-cad"
+QUALIFICATION = ROOT / "tests/wasm-cad"
 OUTPUT = ROOT / "build"
-LOCK = EXPERIMENT / "Cargo.lock"
+LOCK = QUALIFICATION / "Cargo.lock"
 PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock", HOST / "Cargo.lock", GUEST / "Cargo.lock")
 
 
@@ -38,7 +38,7 @@ def lock():
         raise ValueError("Experimental lock already exists; no implicit refresh")
     shutil.copyfile(HOST / "Cargo.lock", LOCK)
     for flags in ([],["--locked"]):
-        subprocess.run(["cargo","metadata","--manifest-path",str(EXPERIMENT/"Cargo.toml"),
+        subprocess.run(["cargo","metadata","--manifest-path",str(QUALIFICATION/"Cargo.toml"),
                         "--format-version","1",*flags],cwd=ROOT,check=True,timeout=600,
                        stdout=subprocess.DEVNULL)
     verify_lock()
@@ -73,7 +73,7 @@ def test(cli):
             or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]):
         raise ValueError("Shared dynamic guest qualification mismatch")
     target = ROOT / ".cache/wasm-cad-target"
-    command("cargo", "build", "--locked", "--manifest-path", EXPERIMENT / "Cargo.toml",
+    command("cargo", "build", "--locked", "--manifest-path", QUALIFICATION / "Cargo.toml",
             env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
     binary = target / "debug/forge-wasm-cad-qualification"
     report = OUTPUT / "wasm-cad-results.json"
