@@ -122,6 +122,10 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0181-retire-sdk-probe.md](changes/0181-retire-sdk-probe.md) — issue #181.
 
+## Workbench presentation
+
+- [0186-workbench-presentation.md](changes/0186-workbench-presentation.md) — issue #186.
+
 ## Real WASM/CAD regression harness
 
 - [0184-wasm-regression-harness.md](changes/0184-wasm-regression-harness.md) — issue #184.
