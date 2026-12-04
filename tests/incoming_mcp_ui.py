@@ -30,6 +30,8 @@ def main():
     peer=Path(__file__).parent/"fixtures"/"acp_chat_peer.py"
     adapter.write_text(f"#!{sys.executable}\n"+peer.read_text(encoding="utf-8"),encoding="utf-8")
     adapter.chmod(0o700)
+    from reference_expectations import write_reference_expectations
+    write_reference_expectations(adapter.parent)
     worker_identity=json.loads(subprocess.check_output([sys.argv[1],"--validation-identity-json"],encoding="utf-8",timeout=15))
     if worker_identity is not None:adapter.with_suffix(".validation_enabled").touch()
     copilot=Path(fake.name)/"copilot"
