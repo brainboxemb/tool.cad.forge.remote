@@ -10,6 +10,8 @@ mod file_ui;
 mod execution_ui;
 mod source_ui;
 mod workbench_ui;
+mod run_history_ui;
+mod reference_ui;
 #[cfg(feature="incoming-mcp")]
 mod incoming_mcp;
 #[cfg(feature="incoming-mcp")]
@@ -41,6 +43,8 @@ struct Editor {
     pending_run_confirm: bool,
     parameter_filter: forge_cad_remote::parameters::table::Filter,
     output_tab: OutputTab,
+    selected_run: Option<forge_cad_remote::forge_run::RunId>,
+    reference: reference_ui::Browser,
     dock_expanded: bool,
     dock_height: f32,
     dock_preferred_height: f32,
@@ -62,7 +66,7 @@ struct Editor {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OutputTab { Output, Communication, Parameters, Problems }
+enum OutputTab { Output, Communication, Parameters, Problems, Runs }
 
 impl Default for Editor {
     fn default() -> Self {
@@ -79,6 +83,8 @@ impl Default for Editor {
             pending_run_confirm: false,
             parameter_filter: Default::default(),
             output_tab: OutputTab::Output,
+            selected_run: None,
+            reference: reference_ui::Browser::default(),
             dock_expanded: true,
             dock_height: 210.0,
             dock_preferred_height: 210.0,
@@ -175,7 +181,8 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
-                let (_run_id,work) = self.execution.begin_model_run(&self.document.active_model())?;
+                let (run_id,work) = self.execution.begin_model_run(&self.document.active_model())?;
+                self.selected_run = Some(run_id);
                 self.output = "Running…".into();
                 self.trace.clear(); self.trace_rows=Default::default();
                 self.clear_parameters();
@@ -203,7 +210,9 @@ impl Editor {
                 "parameter_pending":self.parameter_state.draft().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
                 "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
-                "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems" }})),
+                "run_history":run_history_ui::snapshot(&self.document, &self.execution, self.selected_run),
+                "reference_browser":self.reference.snapshot(),
+                "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems", OutputTab::Runs=>"runs" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
             Command::Theme => {

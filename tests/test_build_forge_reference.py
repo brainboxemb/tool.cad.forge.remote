@@ -25,13 +25,17 @@ class ForgeReferenceTests(unittest.TestCase):
             shutil.copyfile(ROOT / ".gitattributes", root / ".gitattributes")
             folder = root / "src/forge_reference"
             folder.mkdir(parents=True)
-            for name in ("modeling.json", "provenance.json"):
+            for name in ("modeling.json", "provenance.json", "manifest.json"):
                 shutil.copyfile(ROOT / "src/forge_reference" / name, folder / name)
             raw = (folder / "modeling.json").read_bytes()
-            git(root, "add", ".gitattributes", REL)
+            manifest_bytes = (folder / "manifest.json").read_bytes()
+            manifest_rel = "src/forge_reference/manifest.json"
+            git(root, "add", ".gitattributes", REL, manifest_rel)
             (folder / "modeling.json").unlink()
-            git(root, "checkout", "--", REL)
+            (folder / "manifest.json").unlink()
+            git(root, "checkout", "--", REL, manifest_rel)
             self.assertEqual((folder / "modeling.json").read_bytes(), raw)
+            self.assertEqual((folder / "manifest.json").read_bytes(), manifest_bytes)
 
             identity = json.loads((folder / "provenance.json").read_text(
                 encoding="utf-8"))["forge"]
@@ -47,5 +51,16 @@ class ForgeReferenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Git blob mismatch"):
                 verify(root, runtime, identity)
             (folder / "modeling.json").write_bytes(raw)
+            (folder / "manifest.json").write_bytes(manifest_bytes + b" ")
+            with self.assertRaisesRegex(ValueError, "manifest Git blob mismatch"):
+                verify(root, runtime, identity)
+            (folder / "manifest.json").write_bytes(manifest_bytes)
             with self.assertRaisesRegex(ValueError, "pinned Forge identity"):
                 verify(root, runtime, {**identity, "step": "step0000"})
+
+            provenance_path = folder / "provenance.json"
+            provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+            provenance["build_source_revision"] = "0" * 40
+            provenance_path.write_text(json.dumps(provenance), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "differs from build provenance"):
+                verify(root, runtime, identity)

@@ -84,6 +84,17 @@ class PlanTests(unittest.TestCase):
         for profile in ("fast","mcp-cross","native"):
             self.assertNotIn("prepare-validation",self.actions(profile))
 
+    def test_linked_validation_profile_is_opt_in(self):
+        for profile in ("linked-validation-cross", "linked-validation-win"):
+            actions = self.actions(profile)
+            self.assertLess(actions.index("prepare-linked-validation"), actions.index("mcp-ui-build"))
+            self.assertLess(actions.index("mcp-ui-build"), actions.index("linked-validation-acceptance"))
+            self.assertNotIn("prepare-validation", actions)
+            self.assertNotIn("host", actions)
+            self.assertNotIn("desktop-native", actions)
+        for profile in ("fast", "mcp-cross", "validation-cross", "assistant-preview", "native"):
+            self.assertNotIn("prepare-linked-validation", self.actions(profile))
+
     def test_staging_host_observation_isolated(self):
         self.assertEqual(self.actions("staging-host-observe"), ["validate", "host", "staging-host-observe"])
         for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):

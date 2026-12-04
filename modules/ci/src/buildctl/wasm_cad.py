@@ -11,12 +11,13 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[4]
 RUNTIME = ROOT / ".deps/forge-runtime"
-HOST = RUNTIME / "experiments/wasmtime-probe"
-GUEST = RUNTIME / "experiments/wasm-forge-fixtures"
+HOST = RUNTIME / "crates/forge-runtime-host"
+HOST_PACKAGE = "forge-wasmtime-probe"
+RUNTIME_URL = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git"
 QUALIFICATION = ROOT / "tests/wasm-cad"
 OUTPUT = ROOT / "build"
 LOCK = QUALIFICATION / "Cargo.lock"
-PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock", HOST / "Cargo.lock", GUEST / "Cargo.lock")
+PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
 
 
 def digest(path):
@@ -33,44 +34,170 @@ def command(*args, env=None, timeout=1500):
     subprocess.run([str(a) for a in args], cwd=ROOT, env=env, check=True, timeout=timeout)
 
 
-def lock():
-    if LOCK.exists():
+def lock(*, refresh=False):
+    if LOCK.exists() and not refresh:
         raise ValueError("Experimental lock already exists; no implicit refresh")
-    shutil.copyfile(HOST / "Cargo.lock", LOCK)
-    for flags in ([],["--locked"]):
-        subprocess.run(["cargo","metadata","--manifest-path",str(QUALIFICATION/"Cargo.toml"),
-                        "--format-version","1",*flags],cwd=ROOT,check=True,timeout=600,
-                       stdout=subprocess.DEVNULL)
-    verify_lock()
-    shutil.copyfile(LOCK, OUTPUT / "wasm-cad-Cargo.lock")
-    encoded = base64.b64encode(LOCK.read_bytes()).decode("ascii")
-    print("WASM_CAD_LOCK_BASE64_BEGIN")
-    for start in range(0, len(encoded), 120):
-        print(encoded[start:start+120])
-    print("WASM_CAD_LOCK_BASE64_END", flush=True)
+    if refresh and not LOCK.is_file():
+        raise ValueError("Explicit refresh requires an existing experimental lock")
+    previous = LOCK.read_bytes() if refresh else None
+    try:
+        # Seed from the qualified upstream lock, never from a manually combined graph.
+        shutil.copyfile(RUNTIME / "Cargo.lock", LOCK)
+        for flags in ([],["--locked"]):
+            subprocess.run(["cargo","metadata","--manifest-path",str(QUALIFICATION/"Cargo.toml"),
+                            "--format-version","1",*flags],cwd=ROOT,check=True,timeout=600,
+                           stdout=subprocess.DEVNULL)
+        verify_lock()
+        shutil.copyfile(LOCK, OUTPUT / "wasm-cad-Cargo.lock")
+        encoded = base64.b64encode(LOCK.read_bytes()).decode("ascii")
+        print("WASM_CAD_LOCK_BASE64_BEGIN")
+        for start in range(0, len(encoded), 120):
+            print(encoded[start:start+120])
+        print("WASM_CAD_LOCK_BASE64_END", flush=True)
+    except BaseException:
+        if previous is None:
+            LOCK.unlink(missing_ok=True)
+        else:
+            LOCK.write_bytes(previous)
+        raise
 
 
 def verify_lock():
-    missing = dependencies(HOST / "Cargo.lock") - dependencies(LOCK)
-    if missing:
-        raise ValueError(f"Shared host lock identities changed: {sorted(missing)}")
+    # The consolidated lock also contains native/guest-only dependencies.
+    # Compare the actual reachable host graph, not the whole upstream workspace.
+    revision = subprocess.check_output(["git", "-C", str(RUNTIME), "rev-parse", "HEAD"],
+                                       text=True, timeout=30).strip()
+    spec = tomllib.loads((QUALIFICATION / "Cargo.toml").read_text(encoding="utf-8"))["dependencies"][HOST_PACKAGE]
+    if spec.get("git") != RUNTIME_URL or spec.get("rev") != revision or "path" in spec:
+        raise ValueError("Host Git dependency differs from the exact Runtime checkout")
+    source = f"git+{RUNTIME_URL}?rev={revision}#{revision}"
+    target = next(line.split(": ", 1)[1] for line in subprocess.check_output(
+        ["rustc", "-vV"], text=True, timeout=30).splitlines() if line.startswith("host: "))
+    def metadata(manifest, *flags):
+        return json.loads(subprocess.check_output(
+            ["cargo", "metadata", "--locked", "--format-version", "1",
+             "--manifest-path", str(manifest), "--filter-platform", target,
+             "--no-default-features", *flags], cwd=ROOT, timeout=600))
+    upstream = host_identities(metadata(HOST / "Cargo.toml", "--features", "staged-abi"),
+                               RUNTIME / "Cargo.lock", None)
+    actual = host_identities(metadata(QUALIFICATION / "Cargo.toml"), LOCK, source)
+    graph = compare_host_graphs(upstream, actual)
+    accepted = dependencies(ROOT / "Cargo.lock") | dependencies(RUNTIME / "Cargo.lock")
+    extra = {row for row in dependencies(LOCK) if row[2] != source} - accepted
+    if extra:
+        raise ValueError(f"Unaccepted qualification lock identities: {sorted(extra)}")
+    print(f"Locked host graph: {graph}", flush=True)
+    return graph
+
+
+def compare_host_graphs(upstream, actual):
+    """Admit only qualified identities; workspace feature union can add unused edges."""
+    if not actual or not actual <= upstream:
+        raise ValueError(f"Unaccepted host graph identities: {sorted(actual - upstream)}")
+    return {"actual_packages": len(actual), "workspace_packages": len(upstream),
+            "workspace_only": [list(row) for row in sorted(upstream - actual)]}
+
+
+def host_identities(metadata, lock, source):
+    """Return exact reachable external host identities, excluding the host itself."""
+    rows = tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
+    locked = {(p["name"], p["version"], p.get("source")): p for p in rows}
+    packages = {p["id"]: p for p in metadata["packages"]}
+    nodes = {p["id"]: p for p in metadata["resolve"]["nodes"]}
+    hosts = [p for p in packages.values() if p["name"] == HOST_PACKAGE]
+    if len(hosts) != 1 or hosts[0].get("source") != source:
+        raise ValueError("Expected exactly one pinned host package")
+    host = hosts[0]
+    pending, seen, identities = [host["id"]], set(), set()
+    while pending:
+        package_id = pending.pop()
+        if package_id in seen:
+            continue
+        seen.add(package_id)
+        p = packages[package_id]
+        key = (p["name"], p["version"], p.get("source"))
+        if key not in locked:
+            raise ValueError(f"Host graph package not present in lock: {key}")
+        if package_id != host["id"]:
+            if not key[2]:
+                raise ValueError(f"Unexpected local dependency of host: {key}")
+            identities.add((*key, locked[key].get("checksum")))
+        pending.extend(dep["pkg"] for dep in nodes[package_id]["deps"])
+    return identities
+
+
+def verify_named_reference():
+    """Exact upstream manifest and record bytes, independently from live checks."""
+    folder = QUALIFICATION / "fixtures/named"
+    upstream = HOST / "contracts/solidcraft-0.54.1.json"
+    if (folder / "manifest.json").read_bytes() != upstream.read_bytes():
+        raise ValueError("Named manifest differs from pinned Runtime")
+    manifest = json.loads(upstream.read_text(encoding="utf-8"))
+    expected = {"manifest.json"}
+    for name, row in manifest["commands"].items():
+        filename = name + ".json"
+        expected.add(filename)
+        raw = (folder / filename).read_bytes()
+        blob = hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest()
+        if len(raw) != row["bytes"] or blob != row["blob"]:
+            raise ValueError(f"Named schema record differs from reviewed blob: {name}")
+    if {p.name for p in folder.iterdir()} != expected:
+        raise ValueError("Unexpected named reference inventory")
+    return {"reference_revision": manifest["reference_revision"],
+            "reviewed_registry_sha256": manifest["registry_sha256"],
+            "manifest_sha256": digest(upstream),
+            "records": {name: row["blob"] for name, row in manifest["commands"].items()}}
+
+
+def verify_named_results(actual):
+    expected = ["named-box", "named-sphere", "named-mixed", "named-denied", "named-duplicate",
+                "named-partial-denial", "named-foreign-body", "named-malformed-reply",
+                "named-foreign-measure", "named-peer-error", "named-fresh-recovery"]
+    rows = actual["named_cases"]
+    if [r["name"] for r in rows] != expected:
+        raise ValueError("Incomplete real named CAD gate")
+    for row in rows:
+        native = row["native"]
+        if (row["published"] is not False or native["published"] is not False
+                or native["backend"]["live_selected_schemas_matched"] is not True
+                or native["stage"]["cleanup_verified"] is not True):
+            raise ValueError("Named stage evidence incomplete")
+        if row["finished"]:
+            if (row["failure"] is not None or native["saved_file_unchanged"] is not True
+                    or native["reopen"]["cleanup_verified"] is not True or native["saved_bytes"] <= 0):
+                raise ValueError("Named reopen evidence incomplete")
+        elif native["saved"] is not False:
+            raise ValueError("Denied named run saved a model")
+    return expected
 
 
 def test(cli):
     if not cli.is_absolute() or not cli.is_file():
         raise ValueError("Expected qualified native CLI")
-    verify_lock()
+    host_graph = verify_lock()
+    named_reference = verify_named_reference()
     before = digest(LOCK)
     # The runner has independently built and qualified the shared module.
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
     module = RUNTIME / "build/forge_staged_python.wasm"
     if (proof["result"], proof["wat_cases"], proof["python_cases"], proof["guest_sha256"]) != (
-            "passed", 18, 9, digest(module)):
+            "passed", 25, 9, digest(module)):
         raise ValueError("Shared guest qualification mismatch")
+    if proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]:
+        raise ValueError("Shared guest lock identity mismatch")
     dynamic = RUNTIME / "build/forge_staged_source.wasm"
     dynamic_proof = json.loads((RUNTIME / "build/staged-source-verification.json").read_text())
     if (dynamic_proof["result"] != "passed" or dynamic_proof["guest_sha256"] != digest(dynamic)
-            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]):
+            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]
+            or dynamic_proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]
+            or dynamic_proof.get("named_cases") != ["named-box", "named-sphere", "named-denied",
+                "named-duplicate", "named-foreign-body", "named-malformed-reply", "named-foreign-measure",
+                "named-host-failure", "named-fresh-recovery", "named-mixed"]
+            or dynamic_proof.get("named_backend_mismatch_denied") is not True
+            or dynamic_proof.get("parameter_cases") != ["direct-reference", "bad-parameter-reply", "unknown-reference",
+                "default-mode-denial", "parameter-fresh-recovery"]
+            or dynamic_proof.get("hole_cases") != ["four-countersinks", "simple-hole", "edge-denied",
+                "overlap-denied", "default-hole-denied", "hole-fresh-recovery"]):
         raise ValueError("Shared dynamic guest qualification mismatch")
     target = ROOT / ".cache/wasm-cad-target"
     command("cargo", "build", "--locked", "--manifest-path", QUALIFICATION / "Cargo.toml",
@@ -90,10 +217,12 @@ def test(cli):
         raise ValueError("Experimental gate must not publish")
     if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True, False]:
         raise ValueError("Unexpected authorization")
+    named_cases = verify_named_results(actual)
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
+        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
         "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
 
@@ -104,10 +233,12 @@ def main():
     try:
         if sys.argv[1:] == ["lock"]:
             lock()
+        elif sys.argv[1:] == ["refresh-lock"]:
+            lock(refresh=True)
         elif len(sys.argv) == 3 and sys.argv[1] == "test":
             test(Path(sys.argv[2]))
         else:
-            raise ValueError("Expected lock or test <qualified CLI>")
+            raise ValueError("Expected lock, refresh-lock or test <qualified CLI>")
     finally:
         if [digest(p) for p in PROTECTED] != before:
             raise ValueError("Experimental action changed a protected lock")

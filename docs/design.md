@@ -33,12 +33,14 @@ Main document window (egui)
 | `file_worker.rs`, `file_ui.rs` | Internal asynchronous file transaction and thin owner/UI adapter; compare complete original Workspace before committing. |
 | `execution_job.rs`, `execution_ui.rs` | Internal bounded asynchronous CAD work and live/final trace; injected backend and wake, no GUI in job. |
 | `execution.rs`, `forge_run.rs`, `parameters.rs`, `parameter_state.rs` | Asynchronous run coordination, immutable run history, accepted parameter observations and revision-bound drafts. |
+| `run_history.rs`, `run_history_ui.rs` | Borrowed active-model run projection and read-only document Runs panel, including aggregate comparison with the preceding retained run; only the selected run ID is UI state. No inferred geometry equivalence or body correspondence. |
 | `validation.rs`, `validation_worker.rs` | Debounced syntax and explicit semantic checks; current process adapter and strict diagnostic contract. |
 | `assistant.rs` and children | ACP conversation, discovery, process lifecycle, session-scoped model authorization. |
 | `model_access.rs`, `mcp_bridge.rs`, `mcp_server.rs`, `incoming_mcp.rs` | Owner-dispatched MCP model tools, scoped access and revocation. |
 | `forge_reference.rs` | Exact upstream Forge DEV modeling contract and provenance; not a new registry. |
 | `control_transport.rs`, `control.rs` | Headless bounded local JSON-RPC transport and thin GUI wake adapter. |
-| `mcp.rs`, `native.rs`, `process_transport/` | Outgoing SolidCraft commands, native session, staging and bounded transport. |
+| `mcp.rs`, `native.rs`, `process_transport/` | Outgoing SolidCraft commands, native interpreter worker, staging and bounded transport. |
+| `cad_publication.rs` | Shared host-owned exact desktop binding, staged file publication, immutable snapshots and verified observations; no interpreter dependency. Current caller is trusted native only. |
 | `main.rs`, `source_ui.rs`, `workbench_ui.rs`, other `*_ui.rs`, `theme.rs` | Composition/shared dispatch, source editor and frame/owner-loop presentation, respectively. Refactor large mixed responsibilities without creating additional model state. |
 
 ## Model and window ownership

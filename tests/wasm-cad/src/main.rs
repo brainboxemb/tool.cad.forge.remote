@@ -1,4 +1,5 @@
 //! Direct Rust consumer: actual shared Wasmtime guest -> typed CAD adapter.
+mod named;
 use forge_cad_remote::wasm_stage::{BoxInput,BoxStage,StageFailure};
 use forge_wasmtime_probe::{staging::{FixedPythonHost,SourcePythonHost,StagePeer},staged_box::{DesktopBinding,Failure,ReopenedBox,StageCommand}};
 use serde_json::{Value,json};
@@ -12,6 +13,9 @@ impl StagePeer for RealPeer{
                 dimensions:[spec.length,spec.width,spec.height],corner:spec.corner,name:spec.body_name,
             },remaining),
             StageCommand::Measure=>self.stage.measure(remaining),
+            // This regression retains the deliberately Box-only capability.
+            // New typed operations require their own real CAD acceptance.
+            StageCommand::AddLength(_) | StageCommand::ParametricBox(_) | StageCommand::Hole(_) => return Err(Failure::Policy),
         }.map_err(|error|match error{
             StageFailure::Timeout=>Failure::Timeout,StageFailure::Quota=>Failure::Quota,
             StageFailure::Sequence=>Failure::Sequence,StageFailure::Policy=>Failure::Policy,_=>Failure::Host,
@@ -24,7 +28,7 @@ fn main(){
     let args:Vec<_>=std::env::args_os().skip(1).collect();
     assert_eq!(args.len(),4,"fixed module, dynamic module, CLI, evidence path");
     let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
-        let mut report=json!({"result":"failed","scope":"real shared fixed and dynamic WASM guests and private CAD staging; no desktop publication","cases":[]});
+        let mut report=json!({"result":"failed","scope":"real shared fixed, dynamic and named WASM guests and private CAD staging; no desktop publication","cases":[]});
         let result=qualify(Path::new(&args[0]),Path::new(&args[2]),&mut report)
             .and_then(|_|qualify_source(Path::new(&args[1]),Path::new(&args[2]),&mut report));
         if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
@@ -153,7 +157,8 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         "authorized":false,"published":false,"native":evidence,"fuel_used":run.fuel_used}));
     println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {}",
         state.attempts,state.peer_calls,state.delivered);
-    Ok(())
+    named::qualify(&mut host,cli,report)
+
 }
 
 fn observed(value:&Value)->Result<ReopenedBox,String>{

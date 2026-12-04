@@ -49,6 +49,12 @@ class ReleaseInventoryTests(unittest.TestCase):
                 '[package]\nname="forge-cad-remote"\nversion="99.0.0"\nlicense="MIT"\n'):
             with self.assertRaises(ValueError):
                 describe(REVISION, lambda p: manifest.encode() if p == "Cargo.toml" else read(p))
+        manifest = read("tests/wasm-cad/Cargo.toml")
+        lock = read("tests/wasm-cad/Cargo.lock")
+        revision = baseline["runtime"]["revision"].encode()
+        for path, data in (("tests/wasm-cad/Cargo.toml", manifest), ("tests/wasm-cad/Cargo.lock", lock)):
+            with self.assertRaises(ValueError):
+                describe(REVISION, lambda p: data.replace(revision, b"0"*40) if p == path else read(p))
         original = read("ci.yml")
         with self.assertRaises(ValueError):
             describe(REVISION, lambda p: original.replace(

@@ -45,6 +45,8 @@ def main():
         peer=Path(__file__).parent/"fixtures"/"acp_chat_peer.py"
         adapter.write_text(f"#!{sys.executable}\n"+peer.read_text(encoding="utf-8"),encoding="utf-8")
         adapter.chmod(0o700)
+        from reference_expectations import write_reference_expectations
+        write_reference_expectations(adapter.parent)
         adapter.with_suffix(".expected_cwd").write_text(str(Path(sys.argv[1]).resolve().parent),encoding="utf-8")
         env["PATH"]=str(agent_dir)+os.pathsep+env.get("PATH","")
         env.update(FORGE_REMOTE_CLI=str(cli), FORGE_REMOTE_CAD_PORT=str(cad_port),
@@ -213,6 +215,30 @@ def main():
         assert json.loads(about_clipboard) == identity
         click_control("ui.about_close")
         wait_for(lambda:rpc("ui.state"), lambda v:not v["about_open"], 10)
+        # The human reference uses the same pinned contract, never source execution.
+        reference_source=rpc("editor.get_source")
+        click_control("ui.help_menu")
+        wait_for(lambda:rpc("ui.state"),lambda v:any(c["command"]=="ui.reference_open" for c in v["controls"]),10)
+        click_control("ui.reference_open")
+        browser=wait_for(lambda:rpc("ui.state"),lambda v:v["reference_browser"]["open"] and
+                         any(c["command"]=="ui.reference_search" for c in v["controls"]),10)
+        assert browser["reference_browser"]["identity"]["status"]=="matched"
+        assert browser["reference_browser"]["identity"]["forge"]==identity["forge"]
+        click_control("ui.reference_search")
+        subprocess.run(["xdotool","type","Box"],check=True)
+        wait_for(lambda:rpc("ui.state"),lambda v:v["reference_browser"]["query"]=="Box" and
+                 any(c["command"]=="ui.reference_item.primitives3d.box" for c in v["controls"]),10)
+        click_control("ui.reference_item.primitives3d.box")
+        browser=wait_for(lambda:rpc("ui.state"),lambda v:v["reference_browser"]["selected"]=="primitives3d.box" and
+                         any(c["command"]=="ui.reference_copy_syntax" for c in v["controls"]),10)
+        signature=browser["reference_browser"]["syntax"]
+        assert signature.startswith("Box(length, width, height")
+        click_control("ui.reference_copy_syntax")
+        wait_for(clipboard_text,lambda v:v==signature,10)
+        screenshot("native-api-reference.png")
+        click_control("ui.reference_close")
+        wait_for(lambda:rpc("ui.state"),lambda v:not v["reference_browser"]["open"],10)
+        assert rpc("editor.get_source")==reference_source
         # A separate X11 clipboard owner supplies text; paste using real keyboard input.
         saved = rpc("editor.get_source")
         first = rpc("editor.tabs")["active"]
@@ -591,6 +617,34 @@ def main():
             assert abs(cad("engine.execute",{"command":"inspect.measure","params":{}})["bodies"][0]["volume_mm3"]-30780)<.001
             cad("engine.execute",{"command":"document.activate","params":{"document_id":edited_design["document_id"]}})
             assert abs(cad("engine.execute",{"command":"inspect.measure","params":{}})["bodies"][0]["volume_mm3"]-56980)<.001
+            # The actual document panel reads immutable source runs, never
+            # the differently sized live CAD tab or another model's run.
+            before_history = cad("document.revision")
+            click_control("ui.runs_tab")
+            history = wait_for(lambda:rpc("ui.state"),lambda v:v["output_tab"]=="runs",10)["run_history"]
+            assert [row["run_id"] for row in history["runs"]] == ["run-4","run-2"], history
+            assert history["selected"]["run_id"] == "run-4"
+            assert all(row["current_revision"] for row in history["runs"])
+            comparison = history["comparison"]
+            assert comparison["selected_run_id"]=="run-4" and comparison["previous_run_id"]=="run-2", comparison
+            assert comparison["body_count"]=={"previous":1,"selected":1,"delta":0}
+            volumes = comparison["volume_mm3"]
+            assert abs(volumes["previous"]-30780)<.001 and abs(volumes["selected"]-30780)<.001
+            assert abs(volumes["delta"])<.001 and cad("document.revision")==before_history
+            click_control("ui.run_history_picker")
+            wait_for(lambda:rpc("ui.state"),lambda v:any(c["command"]=="ui.run_history_select.run-2" for c in v["controls"]),10)
+            click_control("ui.run_history_select.run-2")
+            historical = wait_for(lambda:rpc("ui.state"),lambda v:v["run_history"]["selected"]["run_id"]=="run-2",10)["run_history"]["selected"]
+            assert historical["current_revision"] and historical["state"]=="succeeded"
+            assert rpc("ui.state")["run_history"]["comparison"] is None
+            assert historical["measurement"]["state"]=="available"
+            assert abs(historical["measurement"]["measurement"]["bodies"][0]["volume_mm3"]-30780)<.001
+            assert any(row["name"]=="width_mm" and row["value"]==60 for row in historical["parameters"]["parameters"])
+            assert cad("document.revision")==before_history and rpc("editor.get_source")==source_before
+            evidence["document_run_history"]={"selected":historical,"live_volume_mm3":56980,
+                "comparison":comparison,
+                "other_model_excluded":True,"cad_unchanged":True,
+                "screenshot":screenshot("native-run-history.png")}
             if rpc("ui.state")["incoming_mcp"] is not None:
                 # The live CAD tab has width 80 and volume 56980. Neither retained
                 # source run may accidentally observe that live document.
@@ -634,6 +688,28 @@ def main():
             assert failed["state"] == "unknown_or_failed", failed
             assert rpc("connection.status")["host_build"] is None
             assert cad("document.revision") == after, "Invalid source changed the desktop design"
+            click_control("ui.runs_tab")
+            failed_history = wait_for(lambda:rpc("ui.state"),lambda v:v["output_tab"]=="runs",10)["run_history"]
+            assert [row["run_id"] for row in failed_history["runs"]]==["run-5","run-4","run-2"]
+            assert failed_history["selected"]["run_id"]=="run-5"
+            assert failed_history["selected"]["state"]=="unknown_or_failed"
+            assert failed_history["selected"]["current_revision"]
+            assert failed_history["selected"]["measurement"]["state"]=="unavailable"
+            assert failed_history["selected"]["measurement"]["measurement"] is None
+            assert failed_history["comparison"]["state"]=="unavailable"
+            assert failed_history["comparison"]["previous_run_id"]=="run-4"
+            assert failed_history["comparison"]["volume_mm3"] is None
+            assert all(not row["current_revision"] for row in failed_history["runs"][1:])
+            click_control("ui.run_history_picker")
+            wait_for(lambda:rpc("ui.state"),lambda v:any(c["command"]=="ui.run_history_select.run-2" for c in v["controls"]),10)
+            click_control("ui.run_history_select.run-2")
+            older = wait_for(lambda:rpc("ui.state"),lambda v:v["run_history"]["selected"]["run_id"]=="run-2",10)["run_history"]["selected"]
+            assert not older["current_revision"]
+            assert older["measurement"]==historical["measurement"]
+            assert cad("document.revision")==after
+            evidence["document_run_history"]["older_revision"]=older
+            evidence["document_run_history"]["failed_measurement_unavailable"]=True
+            evidence["document_run_history"]["older_screenshot"]=screenshot("native-run-history-older.png")
             cad("engine.execute", {"command":"document.activate","params":{"document_id":initial["document_id"]}})
             preserved = cad("engine.execute", {"command":"inspect.measure","params":{}})
             assert preserved["body_count"] == 1 and abs(preserved["bodies"][0]["volume_mm3"] - 504) < .001

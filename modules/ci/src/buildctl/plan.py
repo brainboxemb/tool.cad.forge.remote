@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from .configuration import read_config
 
-ACTIONS = frozenset("validate release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
+ACTIONS = frozenset("validate release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance prepare-linked-validation linked-validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
 PLATFORMS = ("linux", "windows", "macos")
 
 
@@ -53,6 +53,12 @@ def load_config(path):
                 raise ValueError(f"Validation worker requires paired application gate: {name}")
             if "package-assistant-preview" in selected and selected.index("validation-acceptance")>selected.index("package-assistant-preview"):
                 raise ValueError(f"Validation acceptance must precede packaging: {name}")
+        if "prepare-linked-validation" in selected or "linked-validation-acceptance" in selected:
+            required = ("prepare-linked-validation", "mcp-ui-build", "linked-validation-acceptance")
+            if (not all(a in selected for a in required)
+                    or [selected.index(a) for a in required] != sorted(selected.index(a) for a in required)
+                    or "prepare-validation" in selected or "package-assistant-preview" in selected):
+                raise ValueError(f"Linked validation requires its independent application gate: {name}")
         platforms = profile["platforms"]
         if not platforms or platforms[0] != "linux" or len(set(platforms)) != len(platforms) or not set(platforms) <= set(PLATFORMS):
             raise ValueError(f"Invalid platform list: {name}")

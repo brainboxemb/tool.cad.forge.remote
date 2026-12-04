@@ -34,7 +34,7 @@ The runtime profile prepares .deps/forge-runtime and frozen sources before Cargo
 
 ## Standard Cargo workspace
 
-The root application uses the same workspace metadata convention as Forge Runtime. Version, license, edition and MSRV are inherited from root workspace.package; dependency constraints are in workspace.dependencies and Cargo.lock fixes resolution. Keep ordinary incremental builds in target/. The legacy tests/wasm-cad crate and immutable .deps/forge-runtime checkout still have separate locks; they are excluded explicitly until the shared host dependency migration is qualified. Do not copy or concatenate their locks.
+The root application uses the same workspace metadata convention as Forge Runtime. Version, license, edition and MSRV are inherited from root workspace.package; dependency constraints are in workspace.dependencies and Cargo.lock fixes resolution. Keep ordinary incremental builds in target/. The immutable .deps/forge-runtime checkout uses its own consolidated workspace and one lock for the native, guest and host crates. The test-only tests/wasm-cad crate consumes the staged host via an ordinary pinned Cargo Git dependency and has a separate lock; it is excluded from product builds. The temporary trusted native interpreter still requires checkout-local frozen inputs. Do not copy or concatenate locks during ordinary builds.
 
 After preparing the pinned runtime once, ordinary core and desktop iterations can use standard Cargo commands:
 
@@ -55,6 +55,7 @@ The controller remains responsible for verified source/guest preparation, actual
 | mcp-win | Windows-capable MCP/Assistant feature units and process tests | Matching platform |
 | runtime | Embedded runtime/Forge, no CAD | Frozen sources, interpreter |
 | validation-cross / validation-win | Actual worker, revisioned model grant and validation; no real CAD | WASM toolchain; Linux GUI or Windows secondary gate |
+| linked-validation-cross / linked-validation-win | Opt-in direct Cargo host integration, embedded guest, actual isolated validation without sibling executable | WASM toolchain, Linux GUI or Windows process gates; candidate only |
 | native | Standalone worker + real CLI geometry and independent reopen | SolidCraft |
 | staging-host-adapter / wasm-cad | Experimental bounded adapter and synthetic/real staging gates | Linux, pinned CAD/runtime |
 | full / platform | Native full Linux GUI / platform-native package | Real CAD; Linux display for full |

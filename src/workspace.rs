@@ -28,6 +28,7 @@ impl Workspace {
         Some(snapshot(id.0,doc))
     }
     pub fn active_model(&self)->ForgeModel{snapshot(self.active_id(),self.current())}
+    pub fn active_summary(&self)->ModelSummary{summary(self.active_id(),self.current())}
 
     /// In-memory creation; no tab selection, file I/O or implicit execution.
     /// Callers must enforce the session permission policy before invoking this operation.

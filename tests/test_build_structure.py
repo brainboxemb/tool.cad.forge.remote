@@ -29,9 +29,6 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(workspace["default-members"], ["."])
         self.assertEqual(set(workspace["exclude"]), {
             ".deps/forge-runtime", "tests/wasm-cad",
-            ".deps/forge-runtime/experiments/wasm-bootstrap",
-            ".deps/forge-runtime/experiments/wasm-forge-fixtures",
-            ".deps/forge-runtime/experiments/wasmtime-probe",
         })
         for key in ("version", "license", "edition", "rust-version", "publish"):
             self.assertEqual(manifest["package"][key], {"workspace": True})
@@ -53,6 +50,13 @@ class StructureTests(unittest.TestCase):
             if isinstance(value, dict):
                 self.assertNotIn("optional", value, name)
         self.assertEqual(workspace["dependencies"]["forge-runtime"]["path"], ".deps/forge-runtime")
+        host = workspace["dependencies"]["forge-wasm-host"]
+        self.assertEqual(host["package"], "forge-wasmtime-probe")
+        self.assertEqual(host["git"], "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git")
+        config = read_config(Path("build.yml"))
+        self.assertEqual(host["rev"], config["shared_runtime"]["revision"])
+        self.assertEqual(manifest["features"]["linked-validation"], ["incoming-mcp", "dep:forge-wasm-host"])
+        self.assertNotIn("linked-validation", manifest["features"]["default"])
 
     def test_native_editor_enables_os_clipboard(self):
         manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
@@ -195,6 +199,7 @@ class StructureTests(unittest.TestCase):
             "dependency-licenses-platform": "dependency-metadata", "ui": "ui-desktop-v1",
             "mcp-ui": "ui-mcp-v1", "mcp-cross": "ui-mcp-v1", "mcp-win": "ui-mcp-v1",
             "validation-cross": "ui-mcp-v1", "validation-win": "ui-mcp-v1",
+            "linked-validation-cross": "ui-mcp-linked-v1", "linked-validation-win": "ui-mcp-linked-v1",
             "runtime": "runtime", "native": "runtime",
             "consumer": "full-native-v1", "consumer-native": "full-native-v1",
             "full": "full-native-v1", "platform": "full-native-v1",
@@ -223,8 +228,14 @@ class StructureTests(unittest.TestCase):
         manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
         self.assertFalse(manifest["package"]["publish"])
         self.assertEqual(manifest["dependencies"]["forge-cad-remote"]["path"], "../..")
-        self.assertEqual(manifest["dependencies"]["forge-wasmtime-probe"]["path"],
-                         "../../.deps/forge-runtime/experiments/wasmtime-probe")
+        spec = manifest["dependencies"]["forge-wasmtime-probe"]
+        self.assertEqual(spec["git"], "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git")
+        self.assertEqual(spec["rev"], config["shared_runtime"]["revision"])
+        self.assertNotIn("path", spec)
+        lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
+        hosts = [p for p in lock["package"] if p["name"] == "forge-wasmtime-probe"]
+        self.assertEqual(len(hosts), 1)
+        self.assertEqual(hosts[0]["source"], f"git+{spec['git']}?rev={spec['rev']}#{spec['rev']}")
         self.assertTrue((root / "Cargo.lock").is_file())
         self.assertFalse(Path("experiments").exists())
         actions = resolve(config["actions"], config["profiles"]["wasm-cad"]["actions"])

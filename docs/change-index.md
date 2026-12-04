@@ -153,3 +153,35 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Portable package checksums
 
 - [0196-portable-checksums.md](changes/0196-portable-checksums.md) — issue #196.
+
+## Consolidated Runtime workspace
+
+- [0202-runtime-workspace.md](changes/0202-runtime-workspace.md) — issue #202.
+
+## Document run history
+
+- [0208-run-history.md](changes/0208-run-history.md) — issue #208.
+
+## Shared CAD publication
+
+- [0211-shared-cad-publication.md](changes/0211-shared-cad-publication.md) — issue #211.
+
+## Retained run comparison
+
+- [0214-run-comparison.md](changes/0214-run-comparison.md) — issue #214.
+
+## Direct linked validation candidate
+
+- [0163-linked-validation.md](changes/0163-linked-validation.md) — issue #163.
+
+## Human-facing Forge API reference
+
+- [0219-reference-browser.md](changes/0219-reference-browser.md) — issue #219.
+
+## Root-layout Forge snapshot and modeling reference
+
+- [0210-root-forge-s85.md](changes/0210-root-forge-s85.md) — issue #210.
+
+## Actual named WASM CAD stage
+
+- [0217-named-cad-stage.md](changes/0217-named-cad-stage.md) — issue #217.

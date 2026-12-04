@@ -2,3 +2,7 @@
 * text=auto eol=lf
 # The generated contract must match its upstream Git blob on every checkout.
 /src/forge_reference/modeling.json -text
+/src/forge_reference/manifest.json -text
+
+# Exact upstream reviewed schema records (Git blob identity).
+/tests/wasm-cad/fixtures/named/*.json -text

@@ -86,16 +86,20 @@ class Build:
             print(encoded[start:start+120])
         print("MCP_PRODUCT_LOCK_BASE64_END")
 
+    def _mcp_features(self):
+        return "incoming-mcp,linked-validation" if "prepare-linked-validation" in self.actions else "incoming-mcp"
+
     def mcp_ui_build(self):
-        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--lib")
-        self._cargo("mcp-ui-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
-        self._cargo("mcp-ui-build", "build", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
+        features = self._mcp_features()
+        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", features, "--lib")
+        self._cargo("mcp-ui-unit", "test", "--no-default-features", "--features", features, "--bin", "forge-cad-remote")
+        self._cargo("mcp-ui-build", "build", "--no-default-features", "--features", features, "--bin", "forge-cad-remote")
 
     def mcp_windows_test(self):
         if platform.system() != "Windows":
             raise ValueError("Windows ACP gate requires Windows")
         env=dict(os.environ,FORGE_TEST_PYTHON=sys.executable)
-        self._cargo("mcp-windows-acp", "test", "--no-default-features", "--features", "incoming-mcp", "--lib", "windows_tests", "--", "--ignored", "--test-threads=1", "--nocapture", env=env)
+        self._cargo("mcp-windows-acp", "test", "--no-default-features", "--features", self._mcp_features(), "--lib", "windows_tests", "--", "--ignored", "--test-threads=1", "--nocapture", env=env)
         self.assistant_native_windows_test()
 
     def assistant_native_windows_test(self):
@@ -141,6 +145,15 @@ class Build:
         self.validation_identity = validation_package.build(ROOT, self.runtime_path, self.identity, self._command)
         self.report["validation_identity"] = self.validation_identity
 
+    def prepare_linked_validation(self):
+        self.validation_identity, self.validation_guest = validation_package.build_guest(
+            ROOT, self.runtime_path, self.identity, self._command)
+        self.report["validation_identity"] = self.validation_identity
+
+    def linked_validation_acceptance(self):
+        self.report["linked_validation_acceptance"] = validation_package.qualify_linked(
+            ROOT, self._executable("forge-cad-remote"), self.identity)
+
     def validation_acceptance(self):
         self.report["validation_acceptance"] = validation_package.qualify(ROOT, self._executable("forge-cad-remote"), self.identity)
 
@@ -176,7 +189,9 @@ class Build:
                     "process_transport::solidcraft_stage::actual_host","--","--ignored","--nocapture",env=env)
 
     def wasm_cad_lock(self):
-        self._command("wasm-cad-lock", sys.executable, "-m", "buildctl.wasm_cad", "lock")
+        # Explicit maintenance profile; normal gates always consume the committed lock.
+        action = "refresh-lock" if (ROOT / "tests/wasm-cad/Cargo.lock").exists() else "lock"
+        self._command("wasm-cad-lock", sys.executable, "-m", "buildctl.wasm_cad", action)
 
     def wasm_cad_test(self):
         if platform.system() != "Linux":
@@ -283,6 +298,9 @@ class Build:
         env = dict(os.environ if env is None else env)
         env.setdefault("FORGE_TEST_PYTHON", sys.executable)
         env.pop("FORGE_REMOTE_VALIDATION_IDENTITY", None)
+        env.pop("FORGE_REMOTE_VALIDATION_GUEST", None)
+        if getattr(self,"validation_guest",None):
+            env["FORGE_REMOTE_VALIDATION_GUEST"] = str(self.validation_guest)
         if getattr(self,"validation_identity",None):
             env["FORGE_REMOTE_VALIDATION_IDENTITY"] = json.dumps(self.validation_identity,separators=(",",":"))
         env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
