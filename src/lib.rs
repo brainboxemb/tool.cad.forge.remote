@@ -18,6 +18,7 @@ mod forge_reference;
 pub mod mcp_proposal;
 pub mod mcp_http_policy;
 pub mod parameters;
+pub mod parameter_state;
 pub mod process;
 #[cfg(any(test,all(target_os="linux",feature="wasm-staging"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
 mod process_transport;
