@@ -134,7 +134,14 @@ impl Session{
 
     fn request_until(&mut self,method:&str,params:Value,budget:Budget,deadline:Instant)->Result<Value,Failure>{
         let deadline=deadline.min(self.deadline());
-        match self.request_inner(method,params,budget,deadline){
+        #[cfg(test)]
+        let observed=(Instant::now(),params["arguments"]["command"].as_str()
+            .or_else(||params["name"].as_str()).unwrap_or(method).to_owned());
+        let result=self.request_inner(method,params,budget,deadline);
+        #[cfg(test)]
+        eprintln!("Actual staging exchange: method={method} command={} elapsed_ms={} outcome={:?}",
+            observed.1,observed.0.elapsed().as_millis(),result.as_ref().map(|_|()));
+        match result{
             Ok(value)=>Ok(value),Err(reason)=>Err(self.peer.abort(reason)),
         }
     }
