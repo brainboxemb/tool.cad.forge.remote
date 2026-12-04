@@ -45,6 +45,10 @@ De Assistant staat standaard naast het document. Sleep de scheidingsrand voor de
 
 Stel een vraag of beschrijf een model; Ctrl+Enter verstuurt wanneer de sessie gereed is. De Assistant kan de geïnstalleerde Forge API opzoeken en geautoriseerde bron in het geheugen aanpassen. Dit is geen automatische bestandsschrijf- of CAD-Run-toestemming. Bekijk wijzigingen en Problems. Disconnect trekt modeltoegang in. Echte provider- en Windows/multi-monitoracceptatie zijn nog afzonderlijke controles.
 
+## Forge API-reference
+
+Open Help > Forge API reference om in de meegeleverde, versiegebonden Forge-modeling API te zoeken. Zoek op naam, operation-ID, categorie of signature, selecteer een operatie of geometry type en bekijk parameters en voorbeelden. Copy signature kopieert alleen tekst naar het klembord; het voert geen model uit en wijzigt geen broncode. Bij een afwijkende geïnstalleerde Forge-versie wordt de reference niet aangeboden. Een snapshot-only reference betekent dat de build-identiteit onbekend is.
+
 ## Runs, Parameters, Output en Communication
 
 Runs toont de bewaarde bronuitvoeringen van het actieve document, met run-ID, bronrevisie, status en duur. Kies een oudere uitvoering om het begrensde log, beschikbare geverifieerde geometrie en parameters van die uitvoering te bekijken. Een oudere bronrevisie wordt gemarkeerd; Pending of Unavailable is geen meting. Bij een eerdere bewaarde uitvoering van hetzelfde model toont Runs het verschil in aantal bodies en, uitsluitend bij gesloten bodies met beschikbare metingen, de som van volumes in mm³. Dit is geen test op geometrische gelijkheid en gebruikt nooit de actuele CAD-tab. De lijst is alleen-lezen en vraagt het huidige SolidCraft-tabblad niet opnieuw op. Er worden maximaal 32 bronuitvoeringen in deze sessie bewaard; losse parameterbewerkingen zijn geen nieuwe bronuitvoering.

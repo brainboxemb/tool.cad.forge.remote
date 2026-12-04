@@ -17,3 +17,5 @@ paired and linked acceptance gates.
 Fast run 47368390423 passed. Select the existing paired validation acceptance profile for the first real measurement, then the existing linked validation profile for comparison. No new profile is needed.
 
 Paired validation cross-platform 47368791836 passed. Select the existing linked validation profile for the corresponding real measurement; report measurements as diagnostics, not containment. Both acceptance reports remain archived.
+
+Reconciled with qualified API-browser dev. Earlier linked selection had no recorded workflow; rerun it on this head. Emit the already archived identity-bound resource report as one machine-readable CI log line as well, so paired/linked results can be inspected without downloading a ZIP. No change to measured process or acceptance thresholds. Requalify paired after linked to obtain a directly comparable logged observation.

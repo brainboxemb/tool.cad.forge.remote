@@ -182,6 +182,10 @@ def qualify_linked(root: Path, binary: Path, identity: dict) -> dict:
                  binary_bytes=binary.stat().st_size, self_test_seconds=elapsed,
                  resource_observation=resources)
     (root / "build/linked-validation-acceptance.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+    print("VALIDATION_RESOURCES " + json.dumps({"adapter": "linked", "identity": proof["identity"],
+          "binary_bytes": proof["binary_bytes"], "worker_bytes": proof.get("worker_bytes"),
+          "self_test_seconds": proof["self_test_seconds"], "resource_observation": proof["resource_observation"]},
+          sort_keys=True), flush=True)
     return proof
 
 
@@ -209,6 +213,10 @@ def qualify(root: Path, binary: Path, identity: dict) -> dict:
     proof["worker_bytes"] = (binary.parent / NAME).stat().st_size
     proof["build_identity"] = identity
     (root / "build/validation-acceptance.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+    print("VALIDATION_RESOURCES " + json.dumps({"adapter": "paired", "identity": proof["identity"],
+          "binary_bytes": proof["binary_bytes"], "worker_bytes": proof.get("worker_bytes"),
+          "self_test_seconds": proof["self_test_seconds"], "resource_observation": proof["resource_observation"]},
+          sort_keys=True), flush=True)
     return proof
 
 
