@@ -39,7 +39,7 @@ Main document window (egui)
 | `forge_reference.rs` | Exact upstream Forge DEV modeling contract and provenance; not a new registry. |
 | `control_transport.rs`, `control.rs` | Headless bounded local JSON-RPC transport and thin GUI wake adapter. |
 | `mcp.rs`, `native.rs`, `process_transport/` | Outgoing SolidCraft commands, native session, staging and bounded transport. |
-| `main.rs`, `*_ui.rs`, `theme.rs` | Native UI, composition and owner-loop coordination. Refactor large mixed responsibilities without creating additional model state. |
+| `main.rs`, `source_ui.rs`, `workbench_ui.rs`, other `*_ui.rs`, `theme.rs` | Composition/shared dispatch, source editor and frame/owner-loop presentation, respectively. Refactor large mixed responsibilities without creating additional model state. |
 
 ## Model and window ownership
 
