@@ -71,6 +71,10 @@ On 2026-12-04 the following legacy paths were renamed. All original document bod
 | `headless-document-commands.md` | [0159-headless-document-commands.md](changes/0159-headless-document-commands.md) | Source heading #159 |
 | `headless-command-availability.md` | [0161-headless-command-availability.md](changes/0161-headless-command-availability.md) | Source heading #161 |
 
+## Release preparation
+
+- [0169-release-contract.md](changes/0169-release-contract.md) — issue #169.
+
 ## Previously numbered documents
 
 - [0001-native-editor.md](changes/0001-native-editor.md)
