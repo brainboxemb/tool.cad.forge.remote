@@ -70,8 +70,10 @@ def qualify_mcp(server,path):
     tools={t["name"] for t in call("tools/list")["tools"]}
     if tools=={"model_list","model_create","model_read","model_update","model_validate","run_list","run_read","run_parameters","run_measure","api_index","api_lookup"}:
         index=tool("api_index",{"category":"index"})
-        assert index["status"]=="matched" and index["forge"]["step"]=="step0077"
-        assert index["operation_count"]==105 and len(index["categories"])==11
+        expected=json.loads((path.parent/"reference-expected.json").read_text(encoding="utf-8"))
+        assert index["status"]=="matched" and index["forge"]==expected["forge"], (index["forge"],expected["forge"])
+        assert index["operation_count"]==expected["operation_count"]
+        assert index["categories"]==expected["categories"] and index["geometry_types"]==expected["geometry_types"]
         category=tool("api_index",{"category":"primitives3d"})
         assert any(row["id"]=="primitives3d.box" for row in category["operations"])
         box=tool("api_lookup",{"name":"forge.Box"})
@@ -91,7 +93,13 @@ def qualify_mcp(server,path):
         shell=tool("api_lookup",{"name":"Shape.shell"})
         assert shell["operation"]["id"]=="features.shell"
         ambiguous=tool("api_lookup",{"name":"move"})
-        assert ambiguous["status"]=="ambiguous" and len(ambiguous["candidates"])==4
+        assert ambiguous["status"]=="ambiguous"
+        assert sorted(row["id"] for row in ambiguous["candidates"])==expected["move_candidates"]
+        for operation in expected["extra_operations"]:
+            observed=tool("api_lookup",{"name":operation["id"]})
+            assert observed["operation"]["id"]==operation["id"] and observed["operation"]["syntax"]==operation["syntax"]
+        if "AxisLine" in expected["geometry_types"]:
+            assert tool("api_lookup",{"name":"forge.AxisLine"})["geometry_type"]["name"]=="AxisLine"
         for invalid in ("forge.box","Shape.cut","../private"):
             call("tools/call",{"name":"api_lookup","arguments":{"name":invalid}},"api_lookup",denied=True)
         models=tool("model_list")["models"]

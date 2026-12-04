@@ -1,7 +1,12 @@
 """Verify the exact reachable host graph in an independent Cargo Git consumer."""
 from pathlib import Path
+from contextlib import redirect_stdout
+import io
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from buildctl import wasm_cad
 
 from buildctl.wasm_cad import host_identities, HOST_PACKAGE, compare_host_graphs
 
@@ -51,3 +56,42 @@ class HostGraphTests(unittest.TestCase):
         for graph in ({common, wrong}, set()):
             with self.assertRaises(ValueError):
                 compare_host_graphs({common, optional}, graph)
+
+    def test_explicit_lock_refresh_uses_qualified_seed_and_rolls_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / "runtime"
+            qualification = root / "qualification"
+            output = root / "output"
+            for folder in (runtime, qualification, output):
+                folder.mkdir()
+            (runtime / "Cargo.lock").write_bytes(b"qualified upstream")
+            lock = qualification / "Cargo.lock"
+            lock.write_bytes(b"previous candidate")
+            with patch.multiple(wasm_cad, ROOT=root, RUNTIME=runtime,
+                                QUALIFICATION=qualification, OUTPUT=output, LOCK=lock), \
+                    patch.object(wasm_cad.subprocess, "run") as cargo, \
+                    patch.object(wasm_cad, "verify_lock") as verify, \
+                    redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(ValueError, "no implicit refresh"):
+                    wasm_cad.lock()
+                self.assertEqual(lock.read_bytes(), b"previous candidate")
+                cargo.assert_not_called()
+
+                def resolve(*args, **kwargs):
+                    if "--locked" in args[0]:
+                        self.assertEqual(lock.read_bytes(), b"generated")
+                    else:
+                        self.assertEqual(lock.read_bytes(), b"qualified upstream")
+                        lock.write_bytes(b"generated")
+                cargo.side_effect = resolve
+                verify.side_effect = ValueError("unqualified graph")
+                with self.assertRaisesRegex(ValueError, "unqualified graph"):
+                    wasm_cad.lock(refresh=True)
+                self.assertEqual(lock.read_bytes(), b"previous candidate")
+                self.assertFalse((output / "wasm-cad-Cargo.lock").exists())
+                verify.side_effect = None
+                wasm_cad.lock(refresh=True)
+                self.assertEqual(lock.read_bytes(), b"generated")
+                self.assertEqual((output / "wasm-cad-Cargo.lock").read_bytes(), b"generated")
+                self.assertEqual((runtime / "Cargo.lock").read_bytes(), b"qualified upstream")
