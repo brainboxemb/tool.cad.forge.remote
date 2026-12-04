@@ -176,7 +176,9 @@ class Build:
                     "process_transport::solidcraft_stage::actual_host","--","--ignored","--nocapture",env=env)
 
     def wasm_cad_lock(self):
-        self._command("wasm-cad-lock", sys.executable, "-m", "buildctl.wasm_cad", "lock")
+        # Explicit maintenance profile; normal gates always consume the committed lock.
+        action = "refresh-lock" if (ROOT / "tests/wasm-cad/Cargo.lock").exists() else "lock"
+        self._command("wasm-cad-lock", sys.executable, "-m", "buildctl.wasm_cad", action)
 
     def wasm_cad_test(self):
         if platform.system() != "Linux":

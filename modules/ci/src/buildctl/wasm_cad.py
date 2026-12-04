@@ -34,21 +34,32 @@ def command(*args, env=None, timeout=1500):
     subprocess.run([str(a) for a in args], cwd=ROOT, env=env, check=True, timeout=timeout)
 
 
-def lock():
-    if LOCK.exists():
+def lock(*, refresh=False):
+    if LOCK.exists() and not refresh:
         raise ValueError("Experimental lock already exists; no implicit refresh")
-    shutil.copyfile(RUNTIME / "Cargo.lock", LOCK)
-    for flags in ([],["--locked"]):
-        subprocess.run(["cargo","metadata","--manifest-path",str(QUALIFICATION/"Cargo.toml"),
-                        "--format-version","1",*flags],cwd=ROOT,check=True,timeout=600,
-                       stdout=subprocess.DEVNULL)
-    verify_lock()
-    shutil.copyfile(LOCK, OUTPUT / "wasm-cad-Cargo.lock")
-    encoded = base64.b64encode(LOCK.read_bytes()).decode("ascii")
-    print("WASM_CAD_LOCK_BASE64_BEGIN")
-    for start in range(0, len(encoded), 120):
-        print(encoded[start:start+120])
-    print("WASM_CAD_LOCK_BASE64_END", flush=True)
+    if refresh and not LOCK.is_file():
+        raise ValueError("Explicit refresh requires an existing experimental lock")
+    previous = LOCK.read_bytes() if refresh else None
+    try:
+        # Seed from the qualified upstream lock, never from a manually combined graph.
+        shutil.copyfile(RUNTIME / "Cargo.lock", LOCK)
+        for flags in ([],["--locked"]):
+            subprocess.run(["cargo","metadata","--manifest-path",str(QUALIFICATION/"Cargo.toml"),
+                            "--format-version","1",*flags],cwd=ROOT,check=True,timeout=600,
+                           stdout=subprocess.DEVNULL)
+        verify_lock()
+        shutil.copyfile(LOCK, OUTPUT / "wasm-cad-Cargo.lock")
+        encoded = base64.b64encode(LOCK.read_bytes()).decode("ascii")
+        print("WASM_CAD_LOCK_BASE64_BEGIN")
+        for start in range(0, len(encoded), 120):
+            print(encoded[start:start+120])
+        print("WASM_CAD_LOCK_BASE64_END", flush=True)
+    except BaseException:
+        if previous is None:
+            LOCK.unlink(missing_ok=True)
+        else:
+            LOCK.write_bytes(previous)
+        raise
 
 
 def verify_lock():
@@ -171,10 +182,12 @@ def main():
     try:
         if sys.argv[1:] == ["lock"]:
             lock()
+        elif sys.argv[1:] == ["refresh-lock"]:
+            lock(refresh=True)
         elif len(sys.argv) == 3 and sys.argv[1] == "test":
             test(Path(sys.argv[2]))
         else:
-            raise ValueError("Expected lock or test <qualified CLI>")
+            raise ValueError("Expected lock, refresh-lock or test <qualified CLI>")
     finally:
         if [digest(p) for p in PROTECTED] != before:
             raise ValueError("Experimental action changed a protected lock")
