@@ -38,7 +38,6 @@ def verify_worker(root: Path, manifest: dict, identity: dict, lock_hashes=None) 
     return expected
 
 
-
 def verify_identity(manifest: dict, identity: dict) -> dict:
     expected = manifest.get("identity", {})
     if (not isinstance(expected, dict) or set(expected) !=
@@ -160,7 +159,9 @@ def verify_linked_lock(root: Path, runtime: Path, revision: str):
 
 def qualify_linked(root: Path, binary: Path, identity: dict) -> dict:
     manifest = json.loads((root / "build/validation-guest.json").read_text(encoding="utf-8"))
-    expected = verify_identity(manifest, identity)
+    runtime = root / ".deps/forge-runtime"
+    _, expected = verify_guest(runtime / "build", manifest, identity,
+                               [digest(runtime / name) for name in LOCKS])
     # Copy only the actual linked binary into a new private directory. No
     # installed sibling executable, guest file, or system Python is supplied.
     with tempfile.TemporaryDirectory() as directory:
@@ -183,7 +184,6 @@ def qualify_linked(root: Path, binary: Path, identity: dict) -> dict:
                  binary_bytes=binary.stat().st_size, self_test_seconds=round(elapsed, 3))
     (root / "build/linked-validation-acceptance.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
     return proof
-
 
 
 def embedded_identity(binary: Path) -> dict:

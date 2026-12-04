@@ -55,6 +55,7 @@ The controller remains responsible for verified source/guest preparation, actual
 | mcp-win | Windows-capable MCP/Assistant feature units and process tests | Matching platform |
 | runtime | Embedded runtime/Forge, no CAD | Frozen sources, interpreter |
 | validation-cross / validation-win | Actual worker, revisioned model grant and validation; no real CAD | WASM toolchain; Linux GUI or Windows secondary gate |
+| linked-validation-cross / linked-validation-win | Opt-in direct Cargo host integration, embedded guest, actual isolated validation without sibling executable | WASM toolchain, Linux GUI or Windows process gates; candidate only |
 | native | Standalone worker + real CLI geometry and independent reopen | SolidCraft |
 | staging-host-adapter / wasm-cad | Experimental bounded adapter and synthetic/real staging gates | Linux, pinned CAD/runtime |
 | full / platform | Native full Linux GUI / platform-native package | Real CAD; Linux display for full |
