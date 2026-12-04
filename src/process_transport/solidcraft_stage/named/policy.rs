@@ -224,6 +224,13 @@ mod tests{
         assert!(matches!(p.admit("solid.sphere",&sphere("Other")),Err(StageFailure::Sequence)));
     }
     #[test]
+    fn unchanged_literal_manifest_still_denies_parameter_authority(){
+        let p=policy();
+        assert!(matches!(p.admit("parameters.add",&json!({"name":"height_mm","unit":"mm","expression":10})),Err(StageFailure::Policy)));
+        let symbolic=json!({"length":40,"width":30,"height":"height_mm","center":[0,0,"(-(-(height_mm * 0.5)))"],"body_name":"Box","operation":"new"});
+        assert!(matches!(p.admit("solid.box",&symbolic),Err(StageFailure::Policy)));
+    }
+    #[test]
     fn body_quota_is_local_to_the_transaction(){
         let mut p=policy();
         for i in 0..MAX_BODIES{

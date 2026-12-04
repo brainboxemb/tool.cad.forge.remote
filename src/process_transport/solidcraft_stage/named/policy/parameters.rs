@@ -163,6 +163,21 @@ mod tests{
         assert!(expression(&format!("height_mm{}"," ".repeat(128)),&values).is_none());
     }
     #[test]
+    fn declaration_scope_is_literal_positive_mm_only(){
+        let p=Parameters::default();
+        for bad in [
+            json!({"name":"height_mm","unit":"deg","expression":10}),
+            json!({"name":"height_mm","unit":"mm","expression":"10"}),
+            json!({"name":"height_mm","unit":"mm","expression":0}),
+            json!({"name":"height_mm","unit":"mm","expression":1001}),
+            json!({"name":"height","unit":"mm","expression":10}),
+            json!({"name":"1height_mm","unit":"mm","expression":10}),
+            json!({"name":"height_mm","unit":"mm","expression":10,"comment":"extra"}),
+        ]{
+            assert!(p.declaration(bad.as_object().unwrap()).is_none(),"{bad}");
+        }
+    }
+    #[test]
     fn only_confirmed_lengths_and_actual_rows(){
         let mut p=Parameters::default();
         let args=json!({"name":"height_mm","expression":10.,"unit":"mm"});
