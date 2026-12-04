@@ -1,0 +1,166 @@
+//! Experimental two-phase use of the existing Execution owner. No product Run
+//! switch or Assistant authorization. Only the trusted host receives this request.
+use super::{Execution,Mode,Pending,Reply,RunId,Work};
+use crate::{forge_model::{ForgeModel,ModelSummary},mcp,
+    process_transport::solidcraft_stage::VerifiedNamedStage};
+use std::{path::Path,sync::{Arc,atomic::{AtomicU8,Ordering}},time::{Duration,Instant}};
+
+const STAGING:u8=0;
+const AUTHORIZED:u8=1;
+const PUBLISHING:u8=2;
+const COMPLETED:u8=3;
+const REVOKED:u8=4;
+
+struct StageBinding {
+    id:RunId,
+    model:ModelSummary,
+    source:String,
+    cli:String,
+    port:u16,
+    desktop:mcp::Token,
+    deadline:Instant,
+    phase:AtomicU8,
+}
+
+/// Owner lifetime revokes any outstanding request or permit. No second job.
+pub(super) struct OwnerStage(Arc<StageBinding>);
+impl OwnerStage {
+    pub(super) fn completed(&self)->bool{self.0.phase.load(Ordering::Acquire)==COMPLETED}
+}
+impl Drop for OwnerStage {
+    fn drop(&mut self){self.0.phase.store(REVOKED,Ordering::Release);}
+}
+
+/// Move-only owner request. It cannot be constructed by a guest or cloned by
+/// the consumer. Its shared identity is private to the Execution controller.
+pub struct StageRequest(Arc<StageBinding>);
+
+impl StageRequest {
+    pub fn source(&self)->&str{&self.0.source}
+    pub fn cli(&self)->&Path{Path::new(&self.0.cli)}
+    pub fn deadline(&self)->Instant{self.0.deadline}
+    pub(crate) fn desktop(&self)->&mcp::Token{&self.0.desktop}
+    pub(crate) fn port(&self)->u16{self.0.port}
+    pub(crate) fn begin_publication(&self)->bool{
+        self.0.phase.compare_exchange(AUTHORIZED,PUBLISHING,Ordering::AcqRel,Ordering::Acquire).is_ok()
+    }
+    pub(crate) fn publication_active(&self)->bool{
+        self.0.phase.load(Ordering::Acquire)==PUBLISHING&&Instant::now()<self.0.deadline
+    }
+    pub(crate) fn finish_publication(&self){
+        let _=self.0.phase.compare_exchange(PUBLISHING,COMPLETED,Ordering::AcqRel,Ordering::Acquire);
+    }
+}
+
+/// A stage authorized once by its exact Run owner. Publication consumes it.
+pub struct AuthorizedPublication(VerifiedNamedStage);
+impl AuthorizedPublication {
+    pub fn publish(self)->Reply{Reply::Built(self.0.publish())}
+}
+
+/// Actual experimental connect uses the existing desktop MCP session.
+pub fn observe_staged_desktop(cli:&str,port:u16)->Result<mcp::Token,String>{
+    let mut session=mcp::Session::desktop(cli,port,None,&["execute","version"])?;
+    let mut token=session.native_token()?;
+    token.host_build=Some(session.app_build().ok_or("Missing actual desktop version")?);
+    Ok(token)
+}
+
+impl Execution {
+    pub fn begin_staged_model_run(&mut self,model:&ForgeModel)->Result<(RunId,StageRequest),String>{
+        if self.mode!=Mode::Native{return Err("Experimental staging requires the native CAD connection".into());}
+        let (id,work)=self.begin_model_run(model)?;
+        let Work::Build{cli,port,source,token,..}=work else{unreachable!()};
+        let binding=Arc::new(StageBinding{id,model:model.summary.clone(),source,cli,port,
+            desktop:token,deadline:Instant::now()+Duration::from_secs(30),phase:AtomicU8::new(STAGING)});
+        self.pending_stage=Some(OwnerStage(binding.clone()));
+        Ok((id,StageRequest(binding)))
+    }
+
+    /// The owner is still busy: neither editor nor other CAD work may interleave.
+    /// No final reply is accepted until this stage is authorized or rejected.
+    pub fn authorize_staged_publication(&mut self,stage:VerifiedNamedStage,
+                                      current:&ForgeModel)->Result<AuthorizedPublication,String>{
+        let request=stage.request();
+        if !self.owns_request(request){return Err("Stage belongs to a different or completed Run".into());}
+        if let Err(reason)=check_current(&request.0,current,Instant::now()){
+            let id=request.0.id;
+            let _=self.reject_staging(id,reason);
+            return Err(reason.into());
+        }
+        if request.0.phase.compare_exchange(STAGING,AUTHORIZED,Ordering::AcqRel,Ordering::Acquire).is_err(){
+            return Err("Stage is no longer awaiting authorization".into());
+        }
+        Ok(AuthorizedPublication(stage))
+    }
+
+    pub fn reject_staging(&mut self,id:RunId,reason:&str)->Result<String,String>{
+        if !self.pending_stage.as_ref().is_some_and(|binding|binding.0.id==id){
+            return Err("No matching staged Run".into());
+        }
+        self.pending_stage=None;
+        self.complete(Reply::Built(Err(reason.into())))
+    }
+
+    fn owns_request(&self,request:&StageRequest)->bool{
+        self.pending==Some(Pending::Build)&&self.job_id==request.0.id.0&&
+            self.pending_stage.as_ref().is_some_and(|expected|Arc::ptr_eq(&expected.0,&request.0))
+    }
+}
+
+fn check_current(binding:&StageBinding,current:&ForgeModel,now:Instant)->Result<(),&'static str>{
+    if now>=binding.deadline{return Err("Staged Run expired before authorization");}
+    if !current.can_run(){return Err("Local Run permission no longer available");}
+    if current.summary!=binding.model||current.source!=binding.source{
+        return Err("Source changed before staged publication");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use crate::{forge_model::Origin,workspace::Workspace,forge_run::RunState};
+    fn connected()->Execution{
+        let mut e=Execution::default();
+        e.begin_connect().unwrap();
+        e.complete(Reply::Connected(Ok(mcp::Token{document_id:"doc".into(),revision:"7".into(),host_build:None}))).unwrap();
+        e
+    }
+    #[test]
+    fn dropping_owner_revokes_even_an_authorized_request(){
+        let mut w=Workspace::default();
+        w.set_source("model = Box(1,2,3)",w.revision(),true).unwrap();
+        let mut e=connected();
+        let (_,request)=e.begin_staged_model_run(&w.active_model()).unwrap();
+        request.0.phase.store(AUTHORIZED,Ordering::Release);
+        drop(e);
+        assert!(!request.begin_publication());
+        assert!(!request.publication_active());
+    }
+    #[test]
+    fn exact_owner_source_permission_and_deadline_are_required(){
+        let mut w=Workspace::default();
+        w.set_source("from forge import Box\nmodel = Box(1,2,3)",w.revision(),true).unwrap();
+        let model=w.active_model();
+        let mut e=connected();
+        let mut other=connected();
+        let (id,request)=e.begin_staged_model_run(&model).unwrap();
+        let (_,foreign)=other.begin_staged_model_run(&model).unwrap();
+        assert!(e.busy()&&e.owns_request(&request)&&!e.owns_request(&foreign));
+        assert_eq!(e.model_run(id).unwrap().state,RunState::Running);
+        assert!(e.begin_model_run(&model).is_err());
+        assert!(check_current(&request.0,&model,Instant::now()).is_ok());
+        assert!(check_current(&request.0,&model,request.deadline()).is_err());
+        let mut altered=model.clone();altered.source.push_str("\n# different");
+        assert!(check_current(&request.0,&altered,Instant::now()).is_err());
+        w.update_model(model.summary.id,model.summary.revision,"model = Box(2,3,4)",Origin::Assistant).unwrap();
+        assert!(check_current(&request.0,&w.active_model(),Instant::now()).is_err());
+        assert!(e.reject_staging(id,"denied fixture").is_err());
+        assert!(!e.busy()&&!e.owns_request(&request));
+        assert_eq!(e.model_run(id).unwrap().state,RunState::UnknownOrFailed);
+        assert!(e.reject_staging(id,"replay").is_err());
+        assert!(other.complete(Reply::Built(Ok(serde_json::json!({"unverified":true}).into()))).is_err());
+        assert!(!other.busy());
+    }
+}

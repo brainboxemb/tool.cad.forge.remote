@@ -3,6 +3,10 @@ use crate::{mcp, native,forge_model::{ForgeModel,ModelId},forge_run::{ForgeRun,H
 use serde_json::{Value, json};
 use crate::parameters::{Binding, Draft};
 use std::sync::Arc;
+#[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+mod staged;
+#[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+pub use staged::{StageRequest,AuthorizedPublication,observe_staged_desktop};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -104,6 +108,8 @@ pub struct Execution {
     port: u16,
     token: Option<mcp::Token>,
     pending: Option<Pending>,
+    #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+    pending_stage: Option<staged::OwnerStage>,
     job_id: u64,
     runs:History,
     status: &'static str,
@@ -114,7 +120,9 @@ pub struct Execution {
 impl Default for Execution {
     fn default() -> Self {
         Self { mode: Mode::Native, cli: "solidcraft-cli".into(), port: DEFAULT_CAD_PORT, token: None,
-               pending: None, job_id: 0, runs:History::default(), status: "idle", result: None, snapshot: None }
+               pending: None, job_id: 0, runs:History::default(), status: "idle", result: None, snapshot: None,
+               #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+               pending_stage:None }
     }
 }
 
@@ -218,6 +226,16 @@ impl Execution {
     }
 
     pub fn complete(&mut self, reply: Reply) -> Result<String, String> {
+        #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+        if let Some(stage)=self.pending_stage.take(){
+            if !stage.completed()||!matches!(&reply,Reply::Built(_)){
+                drop(stage);
+                self.worker_lost();
+                return Err("Staged Run has not completed authorized publication".into());
+            }
+            // Dropping the owner guard also prevents any later use.
+            drop(stage);
+        }
         match (self.pending, reply) {
             (Some(Pending::Connect), Reply::Connected(result)) => {
                 self.pending = None;
@@ -277,6 +295,8 @@ impl Execution {
         }
     }
     pub fn worker_lost(&mut self) {
+        #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+        { self.pending_stage=None; }
         if self.pending.take() == Some(Pending::Build) {
             self.runs.lost(RunId(self.job_id));
             self.status = "unknown_or_failed";

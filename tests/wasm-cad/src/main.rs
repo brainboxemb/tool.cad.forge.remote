@@ -26,6 +26,23 @@ impl StagePeer for RealPeer{
 
 fn main(){
     let args:Vec<_>=std::env::args_os().skip(1).collect();
+    if args.first().and_then(|v|v.to_str())==Some("--publication"){
+        assert_eq!(args.len(),5,"--publication dynamic module CLI port evidence path");
+        let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
+            let mut report=json!({"result":"failed","scope":"experimental owner-authorized named WASM desktop publication","cases":[]});
+            let result=(||->Result<(),String>{
+                let port=args[3].to_str().ok_or("Non-UTF-8 port")?.parse::<u16>().map_err(string)?;
+                let bytes=fs::read(Path::new(&args[1])).map_err(string)?;
+                let mut host=SourcePythonHost::new(&bytes)?;
+                named::qualify_publication(&mut host,Path::new(&args[2]),port,&mut report)
+            })();
+            if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
+            fs::write(Path::new(&args[4]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+            result
+        }).unwrap().join().unwrap();
+        if let Err(error)=result{eprintln!("{error}");std::process::exit(1);}
+        return;
+    }
     assert_eq!(args.len(),4,"fixed module, dynamic module, CLI, evidence path");
     let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
         let mut report=json!({"result":"failed","scope":"real shared fixed, dynamic and named WASM guests and private CAD staging; no desktop publication","cases":[]});
