@@ -90,6 +90,30 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(jobs["result"]["name"], "ci")
         self.assertEqual(jobs["result"]["if"], "always()")
         self.assertEqual(jobs["qualify"]["strategy"]["fail-fast"], False)
+        self.assertEqual(workflow["concurrency"], {
+            "group": "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+            "cancel-in-progress": True,
+        })
+        self.assertEqual(jobs["verify"]["concurrency"], {
+            "group": "ci-verify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ needs.plan.outputs.profile == 'plan' && 'narrative' || 'build' }}",
+            "cancel-in-progress": True,
+        })
+        self.assertEqual(jobs["qualify"]["concurrency"], {
+            "group": "ci-qualify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ matrix.os }}",
+            "cancel-in-progress": True,
+        })
+
+    def test_standard_rust_cache_keeps_only_successful_dependencies(self):
+        action = yaml.safe_load(Path(".github/actions/build/action.yml").read_text(encoding="utf-8"))
+        step = next(s for s in action["runs"]["steps"] if
+                    s.get("uses", "").startswith("Swatinem/rust-cache@"))
+        settings = step["with"]
+        self.assertEqual(settings["cache-workspace-crates"], "false")
+        self.assertEqual(settings["cache-bin"], "false")
+        self.assertEqual(settings["cache-on-failure"], "false")
+        self.assertEqual(settings["shared-key"],
+                         "${{ steps.plan.outputs.rust_cache_lane || steps.plan.outputs.cache_lane }}")
+        self.assertEqual(settings["workspaces"], "${{ steps.plan.outputs.rust_workspaces }}")
 
     def test_cache_paths_and_workspaces_are_action_scoped(self):
         config = read_config(Path("build.yml"))
