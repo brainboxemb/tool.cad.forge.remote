@@ -45,12 +45,16 @@ def build(root: Path, runtime: Path, identity: dict, command) -> dict:
         shutil.rmtree(package)
     locks = [digest(runtime / name) for name in LOCKS]
     # The pinned runtime's own controller owns compilation and actual acceptance.
-    # Cache only Cargo targets and restore into the immutable checkout after Git.
+    # Cache Cargo targets and content-addressed source blobs, never qualification reports.
     cache = root / ".cache/validation-worker-targets" / identity["runtime"]["revision"]
     cache.mkdir(parents=True, exist_ok=True)
     local = runtime / ".cache"
     local.mkdir(exist_ok=True)
     names = ("wasm-forge-target", "wasmtime-probe-target")
+    source_cache = cache / "python-sources"
+    source_local = local / "python-sources"
+    if source_cache.is_dir():
+        shutil.copytree(source_cache, source_local, dirs_exist_ok=True)
     try:
         for name in names:
             if (cache / name).is_dir() and not (local / name).exists():
@@ -70,6 +74,8 @@ def build(root: Path, runtime: Path, identity: dict, command) -> dict:
         output.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         return worker_identity
     finally:
+        if source_local.is_dir():
+            shutil.copytree(source_local, source_cache, dirs_exist_ok=True)
         for name in names:
             if (local / name).is_dir():
                 if (cache / name).exists():

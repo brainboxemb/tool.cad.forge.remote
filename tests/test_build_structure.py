@@ -53,6 +53,8 @@ class StructureTests(unittest.TestCase):
         plan = runner_plan(Path("."), config, base)
         self.assertFalse(plan["rust_enabled"])
         self.assertEqual(plan["cache_paths"], [])
+        self.assertEqual(plan["shared_input_paths"], [])
+        self.assertEqual(plan["shared_input_key"], "")
         self.assertEqual(plan["artifact_paths"], [])
         self.assertIn("build/", plan["evidence_paths"])
         with tempfile.TemporaryDirectory() as directory:
@@ -82,3 +84,48 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(plan["rust_workspaces"], [". -> target"])
         self.assertEqual(plan["cache_paths"], [])
         self.assertIn(config["extended_profile"], config["profiles"])
+
+    def test_shared_input_cache_exact_identity_independent_of_lane(self):
+        config = read_config(Path("build.yml"))
+        config["runner"]["shared_input_cache"] = {
+            "name": "worker-test-v1", "actions": ["prepare-validation-test"],
+            "paths": [".cache/test-worker"], "identity": ["toolchain.rust"],
+        }
+        base = {"profile":"test","actions":["prepare-validation-test"],"matrix":[],
+                "secondary_profile":"","cache_lane":"ui"}
+        a = runner_plan(Path("."), config, base)
+        b = runner_plan(Path("."), config, {**base, "cache_lane":"full"})
+        self.assertEqual(a["shared_input_paths"], [".cache/test-worker"])
+        self.assertEqual(a["shared_input_key"], b["shared_input_key"])
+        self.assertEqual(len(a["shared_input_key"]), 64)
+        self.assertNotIn(".cache/test-worker", a["cache_paths"])
+        config["toolchain"]["rust"] = "different-version"
+        c = runner_plan(Path("."), config, base)
+        self.assertNotEqual(a["shared_input_key"], c["shared_input_key"])
+        no_action = runner_plan(Path("."), config, {**base,"actions":["validate"]})
+        self.assertEqual(no_action["shared_input_key"], "")
+        self.assertEqual(no_action["shared_input_paths"], [])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "outputs"
+            write_outputs(output, a)
+            self.assertIn("shared_input_key=" + a["shared_input_key"], output.read_text())
+            self.assertIn("shared_input_paths<<END_PATHS\n.cache/test-worker", output.read_text())
+        config["runner"]["input_caches"].append(
+            {"actions":["prepare-validation-test"],"paths":[".cache/test-worker"]})
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            runner_plan(Path("."), config, base)
+
+    def test_validation_cache_same_exact_key_across_real_profiles(self):
+        config = read_config(Path("build.yml"))
+        base = {"profile":"validation-cross","actions":["prepare-validation"],"matrix":[],
+                "secondary_profile":"","cache_lane":"ui"}
+        ui = runner_plan(Path("."), config, base)
+        full = runner_plan(Path("."), config, {**base,"profile":"assistant-preview",
+                                              "cache_lane":"full","actions":["prepare-validation","prepare-forge","host"]})
+        self.assertEqual(ui["shared_input_key"],full["shared_input_key"])
+        self.assertEqual(ui["shared_input_paths"],[".cache/validation-worker-targets"])
+        self.assertEqual(full["shared_input_paths"],ui["shared_input_paths"])
+        self.assertNotIn(".cache/validation-worker-targets",full["cache_paths"])
+        config["shared_runtime"]["revision"] = "0"*40
+        changed = runner_plan(Path("."),config,base)
+        self.assertNotEqual(changed["shared_input_key"],ui["shared_input_key"])

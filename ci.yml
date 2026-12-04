@@ -86,9 +86,12 @@ runner:
   rust_workspaces:
     - actions: [wasm-cad-test]
       paths: ["experiments/wasm-cad -> ../../.cache/wasm-cad-target"]
+  shared_input_cache:
+    name: validation-worker-v1
+    actions: [prepare-validation]
+    paths: [.cache/validation-worker-targets]
+    identity: [shared_runtime.revision, toolchain.rust]
   input_caches:
-    - actions: [prepare-validation]
-      paths: [.cache/validation-worker-targets]
     - actions: [prepare-forge]
       paths: [.cache/shared-runtime]
     - actions: [host]

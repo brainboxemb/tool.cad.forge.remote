@@ -56,6 +56,11 @@ runs:
         key: inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-${{ steps.plan.outputs.input_key }}
         restore-keys: |
           inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-
+    - if: steps.plan.outputs.shared_input_paths != ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.plan.outputs.shared_input_paths }}
+        key: shared-inputs-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.shared_input_key }}
     - name: Prepare configured runner dependencies
       shell: bash
       env:
