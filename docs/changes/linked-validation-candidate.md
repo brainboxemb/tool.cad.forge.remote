@@ -1,0 +1,7 @@
+# Direct linked validation candidate (#163)
+
+Refs #157, Runtime #73/#78/#81. An opt-in `linked-validation` feature links the existing shared Wasmtime library into the actual application, using the same zero-import guest and ValidationService scheduler. No change to default preview until actual linked acceptance and resource/process containment comparison. The existing worker remains a baseline, not a second modeling implementation.
+
+Initial explicit lock-bootstrap uses the existing product dependency refresh profile on a candidate-only qualified runtime revision containing the reusable service (b149c3a7). Compare all prior product and qualified Wasmtime registry identities; review any resolution changes before accepting. No silent upgrades, release, or dev pin change. Ordinary fast builds must remain free of Wasmtime compilation. Optimize only the selected Wasmtime/JIT dependency packages in dev; verify startup cost rather than assume it matches the old worker.
+
+Next: embed the common guest using Runtime #81's guest-only preparation, reuse the existing decoder, scheduler and Assistant grant tests, and exercise the actual linked Remote binary without a sibling executable. Preserve all prior source cases and independent GUI gates. No CAD or publication authorization. Native Wasmtime crash/abort/host exhaustion containment still requires a design decision before making the candidate default.
