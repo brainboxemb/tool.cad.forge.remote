@@ -20,3 +20,5 @@ Run 47377050902 passed all six actual self-tests, using the identical Step0085 g
 Linked eliminates the worker executable and child process but is not faster or smaller in this measured workload. These are fresh-process self-tests on one Linux runner, not desktop responsiveness or native crash containment. Do not select the default solely from these measurements. Keep #157 open for the packaging/failure-containment decision. Restore fast; reconcile parent #223 and current dev before integration.
 
 Reconciled independent Problems navigation #225 without changing the comparison or measurement implementation. Previous actual controlled comparison 47377050902 remains the measurement evidence. Default remains fast and the paired worker is unchanged.
+
+Reconciled independent consumer-owned CAD admission #235, no change to the comparison implementation. Earlier reconciled fast 47395147186 passed; final fast and integrated normal preview required.
