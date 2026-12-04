@@ -72,6 +72,11 @@ def check_lock(root: Path, runtime: Path) -> str:
     matches = [p for p in packages if p["name"] == "forge-runtime"]
     if len(matches) != 1 or "source" in matches[0]:
         raise ValueError("Expected exactly one local pinned forge-runtime dependency")
+    hosts = [p for p in packages if p["name"] == "forge-wasmtime-probe"]
+    revision = _git(runtime, "rev-parse", "HEAD")
+    expected = f"git+https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git?rev={revision}#{revision}"
+    if len(hosts) != 1 or hosts[0].get("source") != expected:
+        raise ValueError("Expected exactly one pinned optional Git host dependency")
     if any(p["name"] == "rustpython" for p in packages):
         raise ValueError("Obsolete application-local RustPython integration")
     return hashlib.sha256(lock.read_bytes()).hexdigest()
