@@ -13,9 +13,9 @@ Updated 2026-12-04. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AG
 ## Next actions (in order)
 
 1. Documentation baseline #166 merged (`5a8b2492`), fast [47307494423](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47307494423) green: canonical design, manuals, historical archive, 64 byte-identical renames and all 74 numbered documents indexed. Continue #165 with [release readiness](release.md) and actual module boundaries. No new portable artifact from this documentation gate.
-2. #172 headless control transport and #168 headless parameter state merged. Native consumer 47308023027 (Linux/Windows), MCP UI 47309082054/47309382035 and final fast 47309715555/47311041400 green. Continue small independent module refactors. #173/#174 corrects documentation-test discovery and adds measured subprocess timings. Keep fast as default; inspect actual compile/cache costs without dropping coverage.
+2. #172 headless control transport and #168 headless parameter state merged. Native consumer 47308023027 (Linux/Windows), MCP UI 47309082054/47309382035 and final fast 47309715555/47311041400 green. Continue small independent module refactors. #174 corrected documentation-test discovery and added measured subprocess timings. #115 file IO now has qualified Linux/Windows mcp-cross evidence and a final fast gate. #176 tests separate native/Assistant Rust cache lanes; warm measurement pending. Keep fast as default; inspect actual compile/cache costs without dropping coverage.
 3. Runtime #83 is separately owned work. Resume Remote #164 only after a cleaned, independently qualified runtime library is available. Current draft contains candidate lock and adapter changes; CI has failed at planning, so no successful linked build yet.
-4. Reconcile open experimental branches #154/#156 (typed fixture staging) and #115/#117 (file transactions/live communication) against accepted dev and target design before further integration. No stale branch merge or grant expansion.
+4. Reconcile open experimental branches #154/#156 (typed fixture staging) and #117 (native live communication) against accepted dev and target design before further integration. No stale branch merge or grant expansion.
 5. Produce a new exact integrated Linux/Windows preview only after its full gate; manual acceptance and release are separate.
 
 ## Guardrails
