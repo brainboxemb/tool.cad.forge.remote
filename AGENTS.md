@@ -10,6 +10,12 @@
 - Follow the Forge/CAD library pattern: root ci.yml is durable configuration (branches, roots, actions, profiles, runner prerequisites, cache and evidence). Root build.yml only selects the desired profile. Do not select by PR title. Workflow dispatch may explicitly override selection. Default build.yml is fast; Linux first and qualify other platforms only at meaningful checkpoints.
 - Keep .github/workflows/ci.yml and .github/actions/build/action.yml identical between Runtime and Remote. Generic workflow supports configured Linux-first CI and independent explicitly selected runners; action resolves/setup/cache/run/publish only. Project-specific implementation belongs under modules/ci/src/buildctl, not inline shell. Run python modules/ci/run.py --dry-run or --profile fast. Keep public functions first, private helpers below.
 
+## Module boundaries and independent tests
+
+- Prefer ordinary modules and a shared Rust runtime library; keep the application composition root thin. Do not introduce a DLL, executable, protocol or separate process merely for code organization or asynchronous work. Process isolation must answer a demonstrated containment requirement; document and qualify it before changing the boundary.
+- Keep model/document state, run orchestration, validation scheduling and permission checks independent of egui, provider login, runtime VM and real CAD wherever possible. Use injected adapters and focused module tests; retain actual GUI/CAD integration gates. Avoid creating a crate per small module or duplicating a service for the Assistant.
+- Do not use reduced fixture inventories, fake successful adapters or cached evidence as substitutes for required qualification. Compile shared dependencies once per compatible target; prefer existing targeted profiles over extra CI jobs.
+
 ## Autonomous continuation
 
 - Work through as many approved steps as possible in each work session. Do not stop merely to report progress or ask for approval already given. Inspect CI results, diagnose failures, implement and test fixes, update documentation and proceed to the next gate whenever evidence permits.
