@@ -9,6 +9,7 @@ pub mod editor_comments;
 pub mod editor_regions;
 pub mod document_io;
 pub mod execution;
+pub mod file_worker;
 pub mod forge_model;
 pub mod forge_run;
 pub mod mcp;

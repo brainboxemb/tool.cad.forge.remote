@@ -102,6 +102,10 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0173-fast-gate-observability.md](changes/0173-fast-gate-observability.md) — issue #173.
 
+## File operations
+
+- [0114-file-worker.md](changes/0114-file-worker.md) — issue #114.
+
 ## Rust cache lanes
 
 - [0175-feature-cache-lanes.md](changes/0175-feature-cache-lanes.md) — issue #175.

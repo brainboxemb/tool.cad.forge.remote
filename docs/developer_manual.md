@@ -90,3 +90,7 @@ Read AGENTS, current handoff/design/plan and applicable change. Work from dev in
 ### Development build timing
 
 Use the smallest relevant profile. The CI job summary and build/report.json show per-action and subprocess timings; build/runner-setup.json measures provisioning separately. Subprocess durations are included in action totals. Compare identical profile/target, source and cache state before interpreting a change. The fast gate includes controller and documentation checks, headless core and explicit MCP stub tests, not GUI, interpreter or CAD. See [measured reference](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/changes/0173-fast-gate-observability.md). Do not use reduced coverage to claim equivalent qualification.
+
+### File transaction boundary
+
+`file_worker` is a headless internal thread module, not a second executable. `file_ui` owns deferred command replies and close intent. Unit tests: `cargo test --locked --no-default-features --lib file_worker::tests`; `mcp-cross` covers the actual UI/control and Windows process/window regressions. A stale completion is rejected against the entire original Workspace; disk writes already performed are not rolled back. Do not retry an uncertain control result automatically.
