@@ -58,6 +58,9 @@ class Build:
         self._command("build-plan-tests", sys.executable, "-m", "unittest", "discover",
                       "-s", "tests", "-p", "test_build_*.py")
 
+    def dependency_licenses(self):
+        self._command("dependency-licenses", sys.executable, "-m", "buildctl.dependency_licenses")
+
     def release_inventory(self):
         self._command("release-inventory", sys.executable, "-m", "buildctl.release_inventory")
 

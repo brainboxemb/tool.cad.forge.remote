@@ -23,6 +23,7 @@ shared_runtime:
 actions:
   validate: {needs: []}
   release-inventory: {needs: [validate]}
+  dependency-licenses: {needs: [dependencies]}
   mcp-dependency-refresh: {needs: [prepare-runtime]}
   mcp-ui-build: {needs: [stub]}
   mcp-ui-test: {needs: [mcp-ui-build]}
@@ -54,6 +55,8 @@ actions:
 profiles:
   plan: {actions: [validate], platforms: [linux]}
   release-inventory: {actions: [release-inventory], platforms: [linux]}
+  dependency-licenses: {actions: [dependency-licenses], platforms: [linux, windows], secondary_profile: dependency-licenses-platform}
+  dependency-licenses-platform: {actions: [dependency-licenses], platforms: [linux]}
   mcp-dependency-refresh: {actions: [mcp-dependency-refresh], platforms: [linux]}
   mcp-ui: {actions: [mcp-ui-test], platforms: [linux], gui: true}
   mcp-cross: {actions: [mcp-ui-test], platforms: [linux, windows], secondary_profile: mcp-win, gui: true}
@@ -79,7 +82,7 @@ profiles:
 
 runner:
   native_workers: {linux: 3, windows: 2, macos: 2}
-  rust_actions: [wasm-cad-lock, wasm-cad-test, prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  rust_actions: [dependency-licenses, wasm-cad-lock, wasm-cad-test, prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   rust_workspaces:
     - actions: [wasm-cad-test]
