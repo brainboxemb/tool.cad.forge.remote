@@ -1,0 +1,5 @@
+# Change 0191 — Resolved dependency license inventory
+
+Refs #191/#179/#169 and Runtime #95. Match Runtime's dependency-licenses profile, report schema and graph/notice helpers (reference Runtime 85d79123). Collect locked actual Cargo metadata for the native and Assistant desktop graph and the old separately locked validation host/guest. Bind Remote and Runtime manifests/locks to exact committed bytes before/after; use the existing pinned checkout path. Record each feature/target, package identity, declared license and bounded notice hashes; report missing metadata, no legal or publication approval. No compile, source freezing, CAD or test-only distribution claims.
+
+Acceptance: independent unit tests for graph scope, exact lock and bounded notice paths; actual metadata on Linux and Windows, unchanged product/worker locks and Runtime pin, no heavy build, restore fast. Keep separate standard Cargo metadata cache lane, no new custom cache. Replace the old worker graphs with the qualified shared library/guest identity during migration; do not treat these historical graphs as current after repin.

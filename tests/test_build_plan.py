@@ -17,6 +17,14 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.actions("fast"), ["validate", "prepare-runtime", "dependencies", "unit", "stub"])
         self.assertEqual(self.config["profiles"]["fast"]["platforms"], ["linux"])
 
+    def test_dependency_license_inventory_uses_metadata_not_builds(self):
+        for profile in ("dependency-licenses", "dependency-licenses-platform"):
+            self.assertEqual(self.actions(profile),
+                             ["validate", "prepare-runtime", "dependencies", "dependency-licenses"])
+        self.assertEqual(self.config["profiles"]["dependency-licenses"]["platforms"],
+                         ["linux", "windows"])
+        self.assertNotIn("dependency-licenses", self.actions("fast"))
+
     def test_release_inventory_is_python_only(self):
         self.assertEqual(self.actions("release-inventory"), ["validate", "release-inventory"])
         self.assertFalse(set(self.actions("release-inventory")).intersection(

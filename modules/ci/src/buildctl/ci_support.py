@@ -61,6 +61,8 @@ def rust_cache_lane(actions) -> str:
     Cargo fingerprints still validate every dependency; no cached test evidence.
     """
     actions = set(actions)
+    if "dependency-licenses" in actions:
+        return "dependency-metadata"
     if "desktop-build" in actions:
         return "full" if assistant_desktop(actions) else "full-native-v1"
     if "mcp-ui-build" in actions:
