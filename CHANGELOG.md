@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Runs panel compares body counts and measured closed-body volume sums against the preceding retained source run, without inspecting the live CAD document (#214).
 - Document Runs panel: inspect retained source revisions, run status, logs and verified historical body/parameter snapshots without querying the active CAD document (#208).
 - Portable preview includes standard SHA256SUMS for all packaged files, verified against the qualified binaries and complete package inventory (#196).
 - Upgrade the shared runtime and its exact generated modeling contract together to Forge DEV Step0077; all 105 public modeling operations discoverable (#134).

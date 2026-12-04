@@ -52,6 +52,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, execution: &Execution,
         ui.colored_label(ui.visuals().warn_fg_color, code);
     }
     show_measurement(ui, &run.measurement_json());
+    show_comparison(ui, &view.comparison_to_previous(run.id));
     show_parameters(ui, &run.parameters_json());
     ui.separator();
     ui.horizontal(|ui| {
@@ -93,6 +94,34 @@ fn show_measurement(ui: &mut egui::Ui, snapshot: &Value) {
     } else {
         ui.label(observation_state(snapshot));
     }
+}
+
+fn show_comparison(ui: &mut egui::Ui, comparison: &Value) {
+    ui.strong("Compared with previous retained run");
+    if comparison.is_null() {
+        ui.label("No preceding retained source run.");
+        return;
+    }
+    ui.label(format!("{} (r{}) → {} (r{})",
+        comparison["previous_run_id"].as_str().unwrap_or("?"), comparison["previous_revision"],
+        comparison["selected_run_id"].as_str().unwrap_or("?"), comparison["selected_revision"]));
+    if comparison["state"] != "available" {
+        ui.label(observation_state(comparison));
+        return;
+    }
+    let count = &comparison["body_count"];
+    if let Some(delta) = count["delta"].as_i64() {
+        ui.label(format!("Bodies: {} → {} ({delta:+})", count["previous"], count["selected"]));
+    }
+    let volume = &comparison["volume_mm3"];
+    if let (Some(old), Some(new), Some(delta)) = (
+        volume["previous"].as_f64(), volume["selected"].as_f64(), volume["delta"].as_f64(),
+    ) {
+        ui.label(format!("Sum of closed-body volumes: {old:.3} → {new:.3} mm³ ({delta:+.3} mm³)"));
+    } else {
+        ui.label("Closed-body volume comparison unavailable.");
+    }
+    ui.label("Summary differences only; not a geometry-equivalence test.");
 }
 
 fn show_parameters(ui: &mut egui::Ui, snapshot: &Value) {

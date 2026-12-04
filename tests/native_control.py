@@ -599,16 +599,24 @@ def main():
             assert [row["run_id"] for row in history["runs"]] == ["run-4","run-2"], history
             assert history["selected"]["run_id"] == "run-4"
             assert all(row["current_revision"] for row in history["runs"])
+            comparison = history["comparison"]
+            assert comparison["selected_run_id"]=="run-4" and comparison["previous_run_id"]=="run-2", comparison
+            assert comparison["body_count"]=={"previous":1,"selected":1,"delta":0}
+            volumes = comparison["volume_mm3"]
+            assert abs(volumes["previous"]-30780)<.001 and abs(volumes["selected"]-30780)<.001
+            assert abs(volumes["delta"])<.001 and cad("document.revision")==before_history
             click_control("ui.run_history_picker")
             wait_for(lambda:rpc("ui.state"),lambda v:any(c["command"]=="ui.run_history_select.run-2" for c in v["controls"]),10)
             click_control("ui.run_history_select.run-2")
             historical = wait_for(lambda:rpc("ui.state"),lambda v:v["run_history"]["selected"]["run_id"]=="run-2",10)["run_history"]["selected"]
             assert historical["current_revision"] and historical["state"]=="succeeded"
+            assert rpc("ui.state")["run_history"]["comparison"] is None
             assert historical["measurement"]["state"]=="available"
             assert abs(historical["measurement"]["measurement"]["bodies"][0]["volume_mm3"]-30780)<.001
             assert any(row["name"]=="width_mm" and row["value"]==60 for row in historical["parameters"]["parameters"])
             assert cad("document.revision")==before_history and rpc("editor.get_source")==source_before
             evidence["document_run_history"]={"selected":historical,"live_volume_mm3":56980,
+                "comparison":comparison,
                 "other_model_excluded":True,"cad_unchanged":True,
                 "screenshot":screenshot("native-run-history.png")}
             if rpc("ui.state")["incoming_mcp"] is not None:
@@ -662,6 +670,9 @@ def main():
             assert failed_history["selected"]["current_revision"]
             assert failed_history["selected"]["measurement"]["state"]=="unavailable"
             assert failed_history["selected"]["measurement"]["measurement"] is None
+            assert failed_history["comparison"]["state"]=="unavailable"
+            assert failed_history["comparison"]["previous_run_id"]=="run-4"
+            assert failed_history["comparison"]["volume_mm3"] is None
             assert all(not row["current_revision"] for row in failed_history["runs"][1:])
             click_control("ui.run_history_picker")
             wait_for(lambda:rpc("ui.state"),lambda v:any(c["command"]=="ui.run_history_select.run-2" for c in v["controls"]),10)
