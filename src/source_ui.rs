@@ -116,6 +116,8 @@ impl Editor {
                         let rect=output.galley.pos_from_cursor(range.primary).translate(output.galley_pos.to_vec2());
                         ui.scroll_to_rect(rect,Some(egui::Align::Center));
                         ctx.request_repaint();
+                        // This read-only action consumed TextEditState; do not also edit lines.
+                        return;
                     }
                 }
             }
