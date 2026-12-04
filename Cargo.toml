@@ -12,6 +12,8 @@ desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
 native-runtime = ["dep:forge-runtime"]
 # Experimental direct Wasmtime consumer adapter, no product execution grant.
 wasm-staging = []
+# Opt-in library integration; ordinary fast/headless tests do not compile Wasmtime.
+linked-validation = ["incoming-mcp", "dep:forge-wasm-host"]
 
 incoming-mcp = ["desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom", "dep:subc-jobobject"]
 
@@ -33,6 +35,7 @@ tempfile = "3"
 base64 = { version = "0.22", optional = true }
 png = { version = "0.18", optional = true }
 forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"], optional = true }
+forge-wasm-host = { package = "forge-wasmtime-probe", path = ".deps/forge-runtime/experiments/wasmtime-probe", optional = true }
 
 # Opt-in incoming read-only server; never part of the current native preview.
 rmcp = { version = "=3.12.1", optional = true, default-features = false, features = ["server", "transport-streamable-http-server"] }
@@ -58,3 +61,24 @@ debug = 0
 
 [profile.test]
 debug = 0
+
+# Wasmtime JIT compilation of the frozen RustPython guest needs optimized compiler code.
+# Keep unrelated application and UI dependencies at the normal dev settings.
+[profile.dev.package.wasmtime]
+opt-level = 2
+[profile.dev.package.wasmtime-environ]
+opt-level = 2
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+[profile.dev.package.cranelift-frontend]
+opt-level = 2
+[profile.dev.package.cranelift-native]
+opt-level = 2
+[profile.dev.package.cranelift-assembler-x64]
+opt-level = 2
+[profile.dev.package.regalloc2]
+opt-level = 2
+[profile.dev.package.pulley-interpreter]
+opt-level = 2
