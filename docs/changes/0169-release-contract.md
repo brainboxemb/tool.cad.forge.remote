@@ -1,0 +1,3 @@
+# Release contract (#169)
+
+Refs #165. GitHub Releases inventory verified empty, existing preview packager and notices inspected. Document current exact packaging checks, independent version/compatibility identities, release approvals and full dependency/embedded-source distribution inventory requirements in [release.md](../release.md). Distinguish existing checks from planned inventory and asset checksum work. No new version, release, tag, packaging behavior, dependency or runtime pin change. Fast documentation/controller gate; actual local/integrated release qualification and license inventory remain open.

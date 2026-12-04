@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "forge": {
+    "repository": "brainboxemb/lib.py.cad.forge.DEV",
+    "revision": "b54cb6c0c267fe2c4a6695e985156bc78d1f9f34",
+    "step": "step0077",
+    "package_version": "0.1.0"
+  },
+  "build_revision": "0e6dbaaf12150706650bcea272887331b4a07611",
+  "modeling_blob": "cadb7af4ec767ed6ed5ebcdc6ed7032199ac3654",
+  "manifest_blob": "5348adf1c0afd5e4f942aaf83483a739952503c3",
+  "operations": 105,
+  "geometry_types": 8
+}

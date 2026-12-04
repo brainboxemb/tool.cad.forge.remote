@@ -1,0 +1,5 @@
+# Independent workbench palettes (#82)
+
+Maintainer approved independent design 2026-12-03. Replace earlier SolidCraft-referenced semantic RGB values with original graphite and daylight workbench palettes. Cool neutral hierarchy, teal actions, distinguishable green/amber/red status. No logo, icon, asset, layout, control or runtime change. Retain historical attribution. WCAG-style contrast target 4.5:1 for text, secondary text, link, status and action combinations checked in unit tests. Linux UI-only gate captures both rendered themes and runs existing editor controls; no native geometry or Windows claim. No new preview.
+
+2026-12-03 — #82 Linux UI gate 47111722676, job 144271934586, exact head a587afafc873dc242b281b20db22c8e9ce3fe0d5 PASS: 27 controller, 68 core, six explicit stdio, four GUI units including both palette tests and actual editor control acceptance; captured native-editor.png and native-editor-dark.png, artifact 15722481626. Reconcile MIT license #83, preserve source attribution, restore fast. No native geometry, Windows visual/manual qualification or new preview.

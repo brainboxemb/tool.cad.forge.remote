@@ -1,0 +1,17 @@
+# Change 0193 — Shared standard cache and CI scheduling
+
+Refs #193/#179/#175; Runtime #104 Change0056. Adopt the exact common workflow/action from Runtime candidate `7d84b1081679b8eda6e0ff0d7d3c786de29fe1d7`, whose fast gate 47328883067 passed. Runtime observed an incomplete exact cache saved on cancellation; do not save failed/canceled Rust builds or workspace crates/Cargo-installed binaries. Use ordinary rust-cache settings only, retain existing compatible keys, feature lanes, verified sources/guest input caches and every existing test gate.
+
+Separate workflow concurrency for pull requests (same PR supersedes stale work) from push jobs. After planning, narrative and build verification on dev have separate groups, and secondary platform jobs have per-platform groups. A documentation-only push must not cancel an in-flight heavy integration. Required aggregate ci remains; narrative success is not new binary evidence.
+
+Acceptance: identical shared YAML blobs, direct structure assertions, actual fast, coordinate #104 acceptance and exercise actual code-change integration plus a narrative push while the integration is in flight. Inspect cache restore/save time and actual compiler work; no speed guarantee or deleted tests. No Runtime pin, dependencies, lock, product or release change.
+
+## Implementation checkpoint
+
+Exact shared YAML parity against Runtime #104 candidate, both fast gates passed. Remote #194 merged at `206adc60` after [47329814124](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47329814124). Integrated dev [47330168468](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47330168468) started; this follow-up narrative-only change is intentionally separate and does not qualify a new binary. Record actual overlap and outcomes before closing #193.
+
+## Actual scheduling and cache observations
+
+Narrative push [47330790464](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47330790464) completed while integrated dev [47330168468](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47330168468) continued; both platform gates passed after retrying the unchanged Windows job. #195 merged narrative only, no binary claim. Shared workflow, build workflow and composite action blobs match Runtime dev.
+
+Cache logs show a concrete timing/key difference: Linux dev job 145036974304 started 12:00:26 with key suffix 38443b6e and uploaded 782,174,931 bytes at 12:08:36; workspace PR job 145034253907 started 12:05:32 with suffix 12c283b9 before that dev save, and uploaded 780,259,544 bytes at 12:15:18. Windows dev retry 145036971623 and workspace PR 145034254291 likewise overlap with different exact keys (1726a13c vs 534883ba); PR uploaded 886,831,433 bytes. Final workspace fast 145051536822 uploaded 245,961,225 bytes to its core key. Ordinary input and worker caches hit. These are cache misses with successful saves, not evidence that rust-cache cannot save. GitHub [cache scope rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache) also prevent sharing PR-merge-ref caches with sibling PRs. Current cache usage/evictions unavailable through connector, so do not claim a unique root cause for all earlier misses. Measure a subsequent trusted dev cache restore after the new manifest is integrated; no prefix reset, custom cache, or reduced qualification.

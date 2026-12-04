@@ -1,0 +1,65 @@
+# Gebruikershandleiding — Forge CAD Remote
+
+Deze handleiding beschrijft de huidige ontwikkelpreview. Er is nog geen stabiele release. Zie de [actuele overdracht in de repository](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/handoff.md) voor de laatst gekwalificeerde artifact; het manifest bij jouw ZIP bepaalt welke mogelijkheden en versies die build werkelijk bevat.
+
+## Downloaden en starten
+
+1. Open de geslaagde [CI-run](https://github.com/brainboxemb/tool.cad.forge.remote/actions) uit de overdracht en kies de complete preview voor jouw platform (Assistant-preview voor de Assistant en validatie) (GitHub-aanmelding kan vereist zijn).
+2. Pak de ZIP volledig uit. Bij status `experimental-assistant-preview` in manifest.json: laat `forge-cad-remote.exe` en `forge-validation-worker.exe` bij elkaar staan op Windows; de Linux-bestanden hebben geen .exe. De gewone `experimental-native-preview` heeft geen Assistant of afzonderlijke validator. Meng geen builds. De validator is geen aparte app die je zelf moet starten.
+3. Controleer manifest.json: platform, exacte revisies, SolidCraft-versie en hashes. De meegeleverde handleidingen, voorbeelden, changelog en licenties horen bij de build.
+4. Start Forge CAD Remote. Linux: maak het bestand zo nodig uitvoerbaar. Je hoeft geen Rust, systeem-Python of Forge-plugin te installeren voor een complete portable preview.
+
+Gebruik op Windows desgewenst `Get-FileHash .\forge-cad-remote.exe -Algorithm SHA256` en controleer bij de Assistant-preview ook de workerhash tegen de bijbehorende manifestinformatie. De handmatige Windows-acceptatie is nog niet volledig vastgesteld.
+
+## SolidCraft verbinden
+
+Installeer SolidCraft 0.54.1 en de bijbehorende CLI. Activeer in SolidCraft Preferences → Assistant → Agents through MCP de lokale verbinding en controleer de werkelijke poort. Standaard is 27878. Alternatief: start SolidCraft met `--control 27878`.
+
+In Remote selecteer je Native, kies via Browse het volledige pad naar solidcraft-cli en de actieve poort, en klik Connect. Gebruik dezelfde OS-gebruiker voor tokenbestand-discovery. Werk eerst met een niet-kritisch CAD-document. Bewaar bestaand werk voordat je een model uitvoert.
+
+## Documenten en ForgeScript
+
+New opent een leeg document, Open opent een of meerdere .py-bestanden als tabs. Save bewaart de actieve bron; Save As kiest een bestand voor een nieuw document. Een ster markeert wijzigingen. Bij sluiten van gewijzigde tabs of het hoofdvenster kies je opslaan, verwerpen of annuleren. Open voert nooit automatisch code uit. Tijdens Open en Save blijft het venster reageren, maar conflicterende wijzigingen en Run zijn tijdelijk geblokkeerd. Bestandskeuzedialogen blijven modaal. Bij Save all and close worden nieuwe bestandsnamen eerst gekozen; Cancel tijdens het opslaan annuleert het sluiten, niet de reeds gestarte schrijfactie. Controleer bij een onzekere fout de bestanden voordat je opnieuw opslaat.
+
+Open het meegeleverde examples/box.py, verbind en klik Run. Verwacht een gesloten box van 20 × 10 × 5 mm (1000 mm³) in een nieuw SolidCraft-tabblad, terwijl het vorige ontwerp behouden blijft. Een succesvolle native Run kan de verbinding behouden; reconnect bij een onzekere fout of gewijzigde CAD-identiteit. De editor vervangt een bestaand CAD-tabblad niet live.
+
+**Native Run is uitsluitend bedoeld voor vertrouwde lokale Python-bron.** Het is geen sandbox. AI-origin Run en generieke WASM CAD-uitvoering zijn nog niet beschikbaar als gekwalificeerde productfunctie. Modelvalidatie is geen toestemming om te bouwen.
+
+## Problems en validatie
+
+In de Assistant-preview wordt syntax na een wijziging automatisch gecontroleerd. Open Problems via de statusregel. Klik Validate model voor een afzonderlijke controle van Forge-semantiek en IR in de geïsoleerde WASM-validator.
+
+- Syntax valid betekent alleen geldige Python-syntax.
+- Model valid betekent dat de Forge-modeldefinitie is gevalideerd; het bewijst geen CAD-geometrie.
+- Problems toont foutcode, melding en beschikbare regel/kolom.
+- Validation unavailable is geen succes of modelprobleem: controleer de complete, bij elkaar horende previewbestanden.
+- Resultaten horen bij de huidige bronrevisie. Een wijziging maakt de vorige uitkomst verouderd.
+
+Geen van beide validatievormen voert CAD uit.
+
+## Assistant
+
+Open Tools → Assistant. Kies een lokaal geïnstalleerde agent (bijvoorbeeld Codex, Claude Code, OpenCode of GitHub Copilot CLI). Refresh zoekt beschikbare adapters; Add agent maakt een tijdelijk profiel. Installeer en configureer de gekozen agent zelf. Connect start een expliciete authoring-sessie met modeltoegang tot de dan geselecteerde en door de sessie gemaakte modellen. Advanced connection biedt ook read-only en chat-only. Een agent houdt zijn normale OS-permissies; dit is geen bestandssandbox.
+
+De Assistant staat standaard naast het document. Sleep de scheidingsrand voor de breedte. Undock verplaatst dezelfde sessie naar een zelfstandig OS-venster op ondersteunde platformen; Dock brengt deze terug. Sluiten van het Assistant-venster beëindigt de sessie en trekt de toegang in, niet het document.
+
+Stel een vraag of beschrijf een model; Ctrl+Enter verstuurt wanneer de sessie gereed is. De Assistant kan de geïnstalleerde Forge API opzoeken en geautoriseerde bron in het geheugen aanpassen. Dit is geen automatische bestandsschrijf- of CAD-Run-toestemming. Bekijk wijzigingen en Problems. Disconnect trekt modeltoegang in. Echte provider- en Windows/multi-monitoracceptatie zijn nog afzonderlijke controles.
+
+## Parameters, Output en Communication
+
+Parameters toont de door SolidCraft bevestigde waarden van een succesvolle Run. Named en Dimensions hebben een filter; onafhankelijke numerieke invoer kan worden aangepast. Pending is nog niet toegepast. Apply maakt een nieuw geverifieerd CAD-tabblad; de bevestigde waarde en oorspronkelijke bron blijven leidend. Formules of andere niet-ondersteunde bewerkingen niet forceren.
+
+Run output toont resultaat en diagnostiek; Copy output kopieert de tekst. Communication toont begrensde MCP-metadata zoals tijd, methode, richting, request-ID en uitkomst. Het is geen volledige pakketcapture. Een aanvraagpoging is nog geen succesvolle uitkomst. Gebruik Copy communication voor diagnose zonder tokens te delen.
+
+## Probleemoplossing en acceptatie
+
+| Probleem | Controle |
+| --- | --- |
+| Connect mislukt | CLI-pad, SolidCraft 0.54.1, control-poort, actieve desktop en tokenbestand-discovery; reconnect na herstel |
+| Run niet beschikbaar | Vertrouwde lokale bron, juiste verbinding, geen onopgeloste bevestiging of actieve operatie |
+| Validatie niet beschikbaar | Gebruik complete matching Assistant-preview, inclusief worker |
+| Run mislukt | Problems en Run output; controleer dat bestaand CAD-ontwerp behouden is; geen automatische retry |
+| Assistant niet gevonden | Installeer/configureer lokale agent, Refresh; geen automatische installatie |
+| Startprobleem | [Developer manual](developer_manual.md) voor versie en loguitvoer |
+
+Rapporteer een minimale reproductie, platform, exacte manifestidentiteit en verwachte/werkelijke uitkomst. Deel nooit tokens of credentials. Zie [Windows-acceptatierecord in de repository](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/acceptance/windows-preview.md) voor handmatige teststappen.

@@ -1,0 +1,102 @@
+name: CI
+on:
+  pull_request:
+    branches: [dev, main]
+    # Drafts are already tested on open/synchronize. Changing review state does not change source.
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Optional override of build.yml
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  # A docs-only dev push must not cancel an in-flight full qualification.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      profile: ${{ steps.plan.outputs.profile }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      secondary_profile: ${{ steps.plan.outputs.secondary_profile }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-build.txt
+      - name: Resolve build plan without compiling
+        id: plan
+        env:
+          BUILD_PROFILE: ${{ inputs.profile || '' }}
+          BUILD_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+          BUILD_EXTENDED: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.base_ref == 'main')) && '1' || '0' }}
+        run: python modules/ci/run.py --dry-run --github-output "$GITHUB_OUTPUT"
+  verify:
+    name: verify (ubuntu-latest)
+    needs: plan
+    concurrency:
+      group: ci-verify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ needs.plan.outputs.profile == 'plan' && 'narrative' || 'build' }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build
+        with:
+          profile: ${{ needs.plan.outputs.profile }}
+  qualify:
+    needs: plan
+    if: needs.plan.result == 'success' && needs.plan.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    concurrency:
+      group: ci-qualify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ matrix.os }}
+      cancel-in-progress: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build
+        with:
+          profile: ${{ needs.plan.outputs.secondary_profile }}
+          target: ${{ matrix.os }}
+  result:
+    # Preserve the existing required "ci" check name, now covering all selected runners.
+    name: ci
+    if: always()
+    needs: [plan, verify, qualify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every selected platform to succeed
+        env:
+          PLAN: ${{ needs.plan.result }}
+          PRIMARY: ${{ needs.verify.result }}
+          SECONDARY: ${{ needs.qualify.result }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: |
+          test "$PLAN" = success
+          test "$PRIMARY" = success
+          if [ "$MATRIX" = "[]" ]; then
+            test "$SECONDARY" = skipped
+          else
+            test "$SECONDARY" = success
+          fi

@@ -1,0 +1,94 @@
+name: Run configured build
+description: Resolve repository build selection, prepare runner, execute and retain evidence.
+inputs:
+  profile:
+    description: Optional profile override
+    default: ""
+  target:
+    description: Optional explicit runner label; select its compatible profile
+    default: ""
+outputs:
+  matrix:
+    description: Secondary runners selected by the build plan
+    value: ${{ steps.plan.outputs.matrix }}
+  secondary_profile:
+    description: Profile for secondary runners
+    value: ${{ steps.plan.outputs.secondary_profile }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - run: python -m pip install -r requirements-build.txt
+      shell: bash
+    - id: plan
+      name: Resolve build plan
+      shell: bash
+      env:
+        BUILD_PROFILE: ${{ inputs.profile }}
+        BUILD_TARGET: ${{ inputs.target }}
+      run: python modules/ci/run.py --dry-run --github-output "$GITHUB_OUTPUT"
+    - if: steps.plan.outputs.rust_enabled == 'true'
+      name: Isolate selected Rust toolchain
+      shell: bash
+      run: python modules/ci/src/buildctl/toolchain.py configure
+    - if: steps.plan.outputs.rust_enabled == 'true'
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ steps.plan.outputs.rust }}
+    - if: steps.plan.outputs.rust_enabled == 'true'
+      name: Verify isolated toolchain before cache restore
+      shell: bash
+      env:
+        BUILD_RUST_VERSION: ${{ steps.plan.outputs.rust }}
+      run: python modules/ci/src/buildctl/toolchain.py verify
+    - if: steps.plan.outputs.rust_enabled == 'true'
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ steps.plan.outputs.rust_cache_lane || steps.plan.outputs.cache_lane }}
+        workspaces: ${{ steps.plan.outputs.rust_workspaces }}
+        cache-workspace-crates: 'false'
+        cache-bin: 'false'
+        cache-on-failure: 'false'
+    - if: steps.plan.outputs.cache_paths != ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.plan.outputs.cache_paths }}
+        key: inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-${{ steps.plan.outputs.input_key }}
+        restore-keys: |
+          inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-
+    - if: steps.plan.outputs.shared_input_paths != ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.plan.outputs.shared_input_paths }}
+        key: shared-inputs-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.shared_input_key }}
+    - name: Prepare configured runner dependencies
+      shell: bash
+      env:
+        BUILD_PROFILE: ${{ steps.plan.outputs.profile }}
+      run: python modules/ci/run.py --prepare-runner
+    - name: Execute selected build
+      shell: bash
+      env:
+        BUILD_PROFILE: ${{ steps.plan.outputs.profile }}
+      run: python modules/ci/run.py
+    - name: Summarize measured runner and action timings
+      if: always() && steps.plan.outcome == 'success'
+      continue-on-error: true
+      shell: bash
+      env:
+        BUILD_PROFILE: ${{ steps.plan.outputs.profile }}
+      run: python modules/ci/src/buildctl/ci_summary.py
+    - if: always() && steps.plan.outcome == 'success'
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ runner.os }}-${{ runner.arch }}
+        path: ${{ steps.plan.outputs.evidence_paths }}
+        if-no-files-found: warn
+    - if: success() && steps.plan.outputs.artifact_paths != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.plan.outputs.artifact_name }}-${{ runner.os }}-${{ runner.arch }}
+        path: ${{ steps.plan.outputs.artifact_paths }}
+        if-no-files-found: error

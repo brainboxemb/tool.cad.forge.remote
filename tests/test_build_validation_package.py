@@ -1,0 +1,82 @@
+"""Identity, binary hash, and paired qualification guards without compiling Wasmtime."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from buildctl.validation_package import NAME, CASES, LOCKS, build, digest, verify_worker, verify_pair
+
+
+class WorkerPackageTests(unittest.TestCase):
+    def test_exact_identity_hash_and_pair(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/"build").mkdir()
+            binary=root/"remote"
+            binary.write_bytes(b"remote")
+            worker=root/NAME
+            worker.write_bytes(b"worker")
+            identity={"runtime":{"revision":"a"*40},"forge":{"revision":"b"*40,"step":"step0077"}}
+            expected={"runtime_revision":"a"*40,"forge_revision":"b"*40,"forge_step":"step0077","guest_sha256":"c"*64}
+            manifest={"schema":1,"result":"passed","executable":NAME,"executable_sha256":digest(worker),
+                      "identity":expected,"lock_sha256":["d"*64]*3}
+            self.assertEqual(verify_worker(root,manifest,identity,["d"*64]*3),expected)
+            for bad in (dict(manifest,result="failed"),dict(manifest,executable="../worker"),
+                        dict(manifest,identity=dict(expected,forge_step="step0000")),dict(manifest,lock_sha256=[])):
+                with self.assertRaises(ValueError):
+                    verify_worker(root,bad,identity,["d"*64]*3)
+            proof={"result":"passed","identity":expected,"build_identity":identity,"binary_sha256":digest(binary),
+                   "worker_sha256":digest(worker),"cases":sorted(CASES)}
+            (root/"build/validation-worker.json").write_text(json.dumps(manifest),encoding="utf-8")
+            evidence=root/"build/validation-acceptance.json"
+            evidence.write_text(json.dumps(proof),encoding="utf-8")
+            with patch("buildctl.validation_package.embedded_identity",return_value=expected):
+                self.assertEqual(verify_pair(root,binary,identity),(manifest,proof))
+                for bad in (dict(proof,cases=[]),dict(proof,binary_sha256="wrong"),dict(proof,worker_sha256="wrong")):
+                    evidence.write_text(json.dumps(bad),encoding="utf-8")
+                    with self.assertRaises(ValueError):verify_pair(root,binary,identity)
+                evidence.write_text(json.dumps(proof),encoding="utf-8")
+                worker.write_bytes(b"changed")
+                with self.assertRaises(ValueError):verify_pair(root,binary,identity)
+
+    def test_worker_cache_restores_sources_but_requires_fresh_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/"build").mkdir()
+            runtime=root/"runtime"
+            runtime.mkdir()
+            identity={"runtime":{"revision":"a"*40},"forge":{"revision":"b"*40,"step":"step0077"}}
+            expected={"runtime_revision":"a"*40,"forge_revision":"b"*40,
+                      "forge_step":"step0077","guest_sha256":"c"*64}
+            for name in LOCKS:
+                lock=runtime/name
+                lock.parent.mkdir(parents=True,exist_ok=True)
+                lock.write_bytes(b"lock")
+            cached=root/".cache/validation-worker-targets"/("a"*40)
+            (cached/"python-sources").mkdir(parents=True)
+            (cached/"python-sources"/"old").write_bytes(b"cached blob")
+            (cached/"wasm-forge-target").mkdir()
+            (cached/"wasm-forge-target"/"marker").write_bytes(b"target")
+            stale=runtime/"build/validation-worker"
+            stale.mkdir(parents=True)
+            (stale/"stale").write_bytes(b"not evidence")
+            local=runtime/".cache"
+            def fresh_command(*args,**kwargs):
+                self.assertFalse(stale.exists())
+                self.assertEqual((local/"python-sources"/"old").read_bytes(),b"cached blob")
+                self.assertEqual((local/"wasm-forge-target"/"marker").read_bytes(),b"target")
+                (local/"python-sources"/"new").write_bytes(b"new blob")
+                stale.mkdir()
+                binary=stale/NAME
+                binary.write_bytes(b"fresh worker")
+                manifest={"schema":1,"result":"passed","executable":NAME,
+                          "executable_sha256":digest(binary),"identity":expected,
+                          "lock_sha256":[digest(runtime/name) for name in LOCKS]}
+                (stale/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
+            self.assertEqual(build(root,runtime,identity,fresh_command),expected)
+            self.assertEqual((cached/"python-sources"/"new").read_bytes(),b"new blob")
+            self.assertEqual((cached/"wasm-forge-target"/"marker").read_bytes(),b"target")
+            self.assertEqual((root/"target/debug"/NAME).read_bytes(),b"fresh worker")
+            self.assertFalse((cached/"manifest.json").exists())
+            self.assertFalse((cached/NAME).exists())

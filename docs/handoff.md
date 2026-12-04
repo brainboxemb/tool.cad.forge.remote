@@ -1,0 +1,21 @@
+# Developer handoff
+
+Updated 2026-12-04. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and the applicable issue/change. Current status only; [log](log.md) and numbered changes preserve historical evidence.
+
+## Current baseline
+
+- `dev` leads; `main` is a minimal MIT landing branch, not yet a qualified product release. Short-lived issue branches squash into dev; no release authorized.
+- Cargo app 0.1.0; Rust 1.99.1; SolidCraft 0.54.1; Runtime still pinned on dev to `d2d26fec4284ad60c4674bd5ce4b448c6ae57b93`, Forge DEV Step0077. #188 workspace, #190 source inventory, #192 license inventory and #194 shared CI/cache merged. Common workflow/action remain identical to Runtime.
+- #199 test-only Windows readiness fix integrated at `63b12368`; actual integrated Linux/Windows 47337623333 passed (334/356s, warm Rust cache). #197 checksum implementation integrated at `1e02f93a`; [47338691726](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47338691726) passed both platforms. Both downloaded integrated ZIPs independently matched GitHub archive hash and all 36 SHA256SUMS entries. [Windows portable preview](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47338691726/artifacts/15843262293). #189/#191/#193/#196/#198 closed. Manual Windows/provider/multi-monitor acceptance and Forge DEV distribution license (UNKNOWN, upstream #359) remain open.
+- Current production behavior remains trusted-local Native Run only, real private staging/reopen, document-first editor and one scoped Assistant. Separate validation worker provides isolated syntax and IR checks, not CAD. No AI-origin Run or production general WASM execution.
+
+## Next actions (in order)
+
+1. #202/#203: explicit candidate Runtime pin to independently qualified main `c8a7b0dd`, same Forge sources and all old external Runtime lock identities. Consolidated workspace/manifest schema 2; product lock unchanged, test-only host lock changes only to ordinary Cargo Git source. Full candidate 47339461226 pending at recording. Dependency-license qualification #205 run 47339713522 green both OS; closed qualification-only PR. Actual wasm-cad #204 run 47339693169 reached real upstream staging but graph proof rejected one workspace-unified optional rand_core identity absent from the old host and consumer locks. Corrected graph subset proof records workspace-only edges and rejects any unqualified consumer identity; rerun 47341253389 pending. No geometry case removed. Integrate corrected gate/evidence and final fast only after actual acceptance.
+2. #163/#164: reconcile old draft on #203 exact candidate with ordinary optional Git host at same revision, accepted product identities plus 54 already locked upstream identities, existing validation scheduler/decoder and verified schema-2 guest. Plan initially rejected missing actions; corrected in `df60273c`, actual linked run 47341040868 pending. No default feature, worker removal or production CAD authorization. Reconcile #204 correction and accepted #203 before integrating. Measure self-test duration/size and native process containment before default change; native interpreter Git consumption remains unqualified because of checkout-local frozen input.
+3. Keep measuring cold/warm Cargo and actual native/GUI times. Warm #199/#197 evidence confirms normal cache reuse; no guarantee of future warm timings. No new custom cache. Prior #154/#156 staging fixtures and #117 temporary trace draft are historical candidates; retain real geometry/reopen assertions for generic host capability/transaction, not model-specific production modes.
+4. After bounded candidate gates and integrated Linux/Windows preview, promote a coherent dev source milestone to main. Manual acceptance and release are separate.
+
+## Guardrails
+
+Default `build.yml` selects fast; CI policy and pins live in `ci.yml`. Never lower tests to get green. Keep actual CAD geometry/reopen evidence distinct from fake peers and validation. Preserve model IDs, revision/dirty guards, local run confirmation, permission scope, staged rollback and no native fallback for untrusted source. Keep third-party notices and exact lock. Do not modify the Runtime repository during Remote-only cleanup.

@@ -1,0 +1,94 @@
+# Windows portable preview — acceptance record
+
+This is a recording template for the maintainer's first test, not a claim that Windows GUI acceptance has passed. Use the exact artifact of a green Linux + Windows preview run. Do not replace a failed test with a different binary.
+
+## Identity
+
+| Field | Observation |
+| --- | --- |
+| CI run and artifact link | |
+| Remote commit (manifest.json) | |
+| Shared runtime revision | |
+| Executable SHA-256 (matches manifest) | |
+| Windows version / architecture | |
+| SolidCraft and CLI versions | |
+| Date and tester | |
+
+## Manual acceptance
+
+Prepare a temporary folder, save existing work in SolidCraft, and use only trusted source. Follow the packaged user_manual.md. No Rust, Python or Forge plugin is required.
+
+| ID | Action | Expected observation | Result / notes |
+| --- | --- | --- | --- |
+| W01 | Extract the ZIP and verify the hash | Executable, both manuals, manifest, native evidence, examples and license notices present | |
+| W02 | Start Remote with no control token | Native editor opens; no installer or system Python required; Remote Control disabled | |
+| W03 | Open examples/box.py and edit/save a copy | Local file round trip; no automatic CAD build | |
+| W04 | Start SolidCraft 0.54.1 with control and connect | Correct desktop connected; Run available | |
+| W05 | Run box.py | New design tab, one closed 20×10×5 mm box (1000 mm³); previous design preserved | |
+| W06 | Run parameter_box.py | Parametric body; change width_mm to 80 and rebuild, or change native parameter in the generated design | |
+| W07 | Run parameter_plate.py | Plate with sketch-based feature, visually valid | |
+| W08 | Run component_context.py | Component structure and multiple bodies | |
+| W09 | Run invalid_box.py | INVALID_DIMENSION; no new tab or change to selected design | |
+| W10 | Run syntax_error.py | MODEL_SYNTAX_ERROR and line location; no new tab or change | |
+| W11 | Toggle light/dark; resize editor | UI remains usable; source and output readable | |
+| W12 | Stop SolidCraft and attempt connection | Clear connection failure; no headless fallback | |
+| W13 | Close Remote and reopen the saved source | Source file preserved; no automatic execution | |
+
+Each row: pass, fail or not run. Report failed steps with Run output, model source, manifest identity and optional screenshots. Do not include authentication tokens. A failed manual row is a defect to analyze, not a reason to weaken the Linux or native geometry gates.
+
+## Scope
+
+Windows CI establishes native geometry, including the exact binary used in this package, but not Windows window behavior. Live update of an existing SolidCraft tab, production installer, automatic updates, plugin mode and richer editing features are deferred. Record usability wishes separately from defects in the accepted preview behavior.
+
+## Follow-up usability checks
+
+Verify default port 27878, selectable Run output and Copy output, Communication and Copy communication (no credentials), visible Connected state after opening a different source and successful Native Run, and a user parameter snapshot after a parameterized model. Verify failure output after attempting an unavailable port; reconnect only when necessary. Confirm no automatic execution on source open.
+
+Test normal SolidCraft Preferences control enablement and token-file discovery, CLI selection through Browse, and a deliberately unavailable port. Never copy or include token contents in the report.
+
+## Source workspace acceptance (#5)
+
+- Open several .py files at once; each appears in its own tab. New creates an empty source tab. Edit two tabs independently and switch between them. Open another file while one is dirty; the unsaved text must survive.
+- Save a named file and Save As for an untitled file, including the keyboard shortcuts. Attempt closing a dirty tab and the window; unsaved source must not disappear. Save before closing.
+- Copy text from Notepad and paste into the active editor using Ctrl+V; copy selected editor text back to Notepad. Run only the active tab, without reconnecting solely because a source tab changed.
+- Confirm version in native title, manifest.json and --version agree; the title build revision must match the prefix of manifest remote_commit.
+
+## Layout acceptance (#6)
+
+- One native application title; interior begins with File/Edit/View/Tools/Help, not a second application heading.
+- In light and dark themes check text contrast, selected tabs, enabled/disabled Run and connection state.
+- Drag the visible diagnostics grip up and down. Collapse and Expand must preserve the preferred expanded height and leave the status bar visible. Check at minimum window size, then maximize and resize again.
+- Check that menu Copy/Paste operate on the source editor and do not execute a model. Run output and Communication retain their own copy actions.
+
+## Historical Step0062 preview acceptance (#64)
+
+- Test Comment/Uncomment on a selected group and undo/redo.
+- Toggle a top-level region, save/reopen, restore original source, explicitly Run both states. No automatic build.
+- Try the Vent Plate and Bolted Flange examples, including parameter editing; existing CAD tabs must remain intact.
+- Verify closing through the window cross, including dirty-source prompt.
+- Incoming MCP is not part of this default portable preview. Windows GUI remains manual.
+
+## Historical Step0063 preview acceptance
+
+- Verify the manifest contains all 21 cases, including component_enum_fillet, component_enum_chamfer and component_enum_sharp.
+- Run each Enum variant from the example. Compare one closed body and the appropriate corner modification. Verify Named/Dimensions/Key filtering, confirmed expression/value metadata and request-ID correlation in Communication.
+- Same-document editing, replacement destination and Windows Assistant are still outside this preview. Do not mark those accepted.
+
+## Assistant and validation preview (current variant)
+
+Only apply these rows to manifest status experimental-assistant-preview. Record the actual binary and worker SHA-256, exact Forge/runtime/guest identity and agent adapter/version. This extends the manual template; no row has been marked passed here.
+
+| ID | Action | Expected observation | Result / notes |
+| --- | --- | --- | --- |
+| A01 | Extract the complete package, verify both executable hashes | Matching validation-worker.json and validation-acceptance.json; no system Python needed | |
+| A02 | Open a trusted source, introduce invalid Python syntax | Problems reports current revision and source location; no CAD tab created | |
+| A03 | Correct syntax but use a nonexistent Forge API, then Validate model | Syntax-valid does not imply model-valid; model diagnostic; no CAD | |
+| A04 | Correct model and validate again | Model valid on exact revision; no automatic Run | |
+| A05 | Open Assistant beside an active document, resize both columns | Document, Problems and Assistant reachable without overlapping internal windows | |
+| A06 | Undock, move to another monitor, resize, then Dock | Same model and conversation; no duplicated state | |
+| A07 | Connect the installed provider, send a prompt with model authoring | Real provider can discover installed Forge API, edit scoped in-memory source and validate it; no implicit Run or disk write | |
+| A08 | Switch to a private/ungranted document; disconnect Assistant | Scope does not widen; disconnect revokes model access | |
+| A09 | Close Assistant OS window with dirty document | Main window and dirty source remain; grant revoked | |
+| A10 | Start a separate disposable copy without the matching validator | Reports unavailable; no native fallback or misleading success | |
+
+Do not infer real Windows/provider usability from Linux GUI, headless validation or Windows subprocess tests. Treat A10 as a negative check in a disposable copy only. Preserve original package bytes for the remaining rows.
