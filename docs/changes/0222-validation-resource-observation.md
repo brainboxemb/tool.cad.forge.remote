@@ -15,3 +15,5 @@ Fast tests use a fixture proc tree; actual measurements require the existing
 paired and linked acceptance gates.
 
 Fast run 47368390423 passed. Select the existing paired validation acceptance profile for the first real measurement, then the existing linked validation profile for comparison. No new profile is needed.
+
+Paired validation cross-platform 47368791836 passed. Select the existing linked validation profile for the corresponding real measurement; report measurements as diagnostics, not containment. Both acceptance reports remain archived.
