@@ -3,6 +3,10 @@ use super::{Failure,Limits,Peer,current,strict_rpc::{strict_json,strict_json_wit
 use serde_json::{Value,json};
 use std::{collections::BTreeSet,io::Read,path::Path,time::{Duration,Instant}};
 
+// Test-only named transport shares the same Session and private stage lifecycle.
+mod named;
+pub use named::NamedStage;
+
 const HANDSHAKE_FRAME:usize=128*1024;
 const CALLBACK_FRAME:usize=64*1024;
 const HANDSHAKE_TOTAL:usize=256*1024;
