@@ -121,3 +121,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Superseded MCP SDK probe
 
 - [0181-retire-sdk-probe.md](changes/0181-retire-sdk-probe.md) — issue #181.
+
+## Workbench presentation
+
+- [0186-workbench-presentation.md](changes/0186-workbench-presentation.md) — issue #186.
