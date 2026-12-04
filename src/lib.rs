@@ -23,6 +23,7 @@ pub mod mcp_server;
 pub mod mcp_bridge;
 mod model_access;
 mod forge_reference;
+pub mod reference_catalog;
 pub mod mcp_proposal;
 pub mod mcp_http_policy;
 pub mod parameters;

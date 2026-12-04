@@ -173,3 +173,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Direct linked validation candidate
 
 - [0163-linked-validation.md](changes/0163-linked-validation.md) — issue #163.
+
+## Human-facing Forge API reference
+
+- [0219-reference-browser.md](changes/0219-reference-browser.md) — issue #219.

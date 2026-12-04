@@ -68,6 +68,7 @@ impl eframe::App for Editor {
                 });
             });
         if close_about { self.about_open = false; }
+        self.reference.show(&ctx,&mut self.ui_controls);
         let busy = self.operation_busy();
         if !busy && !self.close_prompt && !self.close_approved {
             for (key, modifiers, command) in [
@@ -124,6 +125,10 @@ impl eframe::App for Editor {
                     "rect":{"x":tools.rect.min.x,"y":tools.rect.min.y,"width":tools.rect.width(),"height":tools.rect.height()}}));
                 let help = ui.menu_button("Help", |ui| {
                     ui.strong("Forge CAD Remote");
+                    let reference = ui.button("Forge API reference…");
+                    self.ui_controls.push(json!({"command":"ui.reference_open","enabled":reference.enabled(),
+                        "rect":{"x":reference.rect.min.x,"y":reference.rect.min.y,"width":reference.rect.width(),"height":reference.rect.height()}}));
+                    if reference.clicked() { self.reference.open(); ui.close(); }
                     let about = ui.button("About…");
                     self.ui_controls.push(json!({"command":"ui.about","enabled":true,
                         "rect":{"x":about.rect.min.x,"y":about.rect.min.y,"width":about.rect.width(),"height":about.rect.height()}}));
