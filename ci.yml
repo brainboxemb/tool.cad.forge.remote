@@ -45,6 +45,8 @@ actions:
   staging-host-adapter: {needs: [stub, host]}
   wasm-cad-lock: {needs: [prepare-runtime]}
   wasm-cad-test: {needs: [staging-host-adapter, prepare-forge]}
+  wasm-cad-private: {needs: [staging-host-adapter, prepare-forge]}
+  wasm-cad-windows-editor: {needs: [wasm-cad-private]}
   native-test: {needs: [worker-build, host]}
   ui-build: {needs: [stub]}
   ui-test: {needs: [ui-build]}
@@ -78,6 +80,10 @@ profiles:
   staging-host-cross: {actions: [staging-host-adapter], platforms: [linux, windows], secondary_profile: staging-host-adapter}
   wasm-cad-lock: {actions: [wasm-cad-lock], platforms: [linux]}
   wasm-cad: {actions: [wasm-cad-test], platforms: [linux], gui: true}
+  wasm-cad-cross: {actions: [wasm-cad-test], platforms: [linux, windows], secondary_profile: wasm-cad-private, gui: true}
+  wasm-cad-private: {actions: [wasm-cad-private], platforms: [linux]}
+  wasm-cad-desktop-cross: {actions: [wasm-cad-test], platforms: [linux, windows], secondary_profile: wasm-cad-win, gui: true}
+  wasm-cad-win: {actions: [wasm-cad-windows-editor], platforms: [linux]}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
   platform: {actions: [package-preview], platforms: [linux]}
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
@@ -89,10 +95,10 @@ profiles:
 
 runner:
   native_workers: {linux: 3, windows: 2, macos: 2}
-  rust_actions: [validation-comparison, dependency-licenses, wasm-cad-lock, wasm-cad-test, prepare-validation, prepare-linked-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  rust_actions: [validation-comparison, dependency-licenses, wasm-cad-lock, wasm-cad-test, wasm-cad-private, wasm-cad-windows-editor, prepare-validation, prepare-linked-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   rust_workspaces:
-    - actions: [wasm-cad-test]
+    - actions: [wasm-cad-test, wasm-cad-private]
       paths: ["tests/wasm-cad -> ../../.cache/wasm-cad-target"]
   shared_input_cache:
     name: validation-worker-v1

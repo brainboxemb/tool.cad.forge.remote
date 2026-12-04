@@ -26,9 +26,15 @@ pub fn reviewed()->Result<(Value,BTreeMap<String,Value>),String>{
 pub fn editor_reviewed()->Result<(Value,BTreeMap<String,Value>),String>{
     let (_,mut schemas)=reviewed()?;
     let contract:Value=serde_json::from_str(include_str!("wasm_editor_contract/manifest.json")).map_err(|e|e.to_string())?;
-    let mut records:Vec<Value>=serde_json::from_str(include_str!("wasm_editor_contract/parameters.add.json")).map_err(|e|e.to_string())?;
-    if records.len()!=1||records[0]["id"]!="parameters.add"{return Err("Expected exact parameter schema".into());}
-    schemas.insert("parameters.add".to_owned(),records.remove(0));
+    for (name,raw) in [
+        ("parameters.add",include_str!("wasm_editor_contract/parameters.add.json")),
+        ("solid.cylinder",include_str!("wasm_editor_contract/solid.cylinder.json")),
+        ("solid.combine",include_str!("wasm_editor_contract/solid.combine.json")),
+    ]{
+        let mut records:Vec<Value>=serde_json::from_str(raw).map_err(|e|e.to_string())?;
+        if records.len()!=1||records[0]["id"]!=name{return Err("Expected exact editor schema".into());}
+        schemas.insert(name.to_owned(),records.remove(0));
+    }
     if contract["commands"].as_object().is_none_or(|rows|rows.len()!=schemas.len()||!schemas.keys().all(|key|rows.contains_key(key))){
         return Err("Reviewed editor command inventory differs".into());
     }

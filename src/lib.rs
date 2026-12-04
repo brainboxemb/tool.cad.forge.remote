@@ -40,12 +40,12 @@ pub mod wasm_stage {
 
 #[cfg(all(any(target_os="linux",windows),feature="wasm-staging"))]
 pub mod wasm_contract;
-#[cfg(all(target_os="linux",feature="wasm-execution"))]
+#[cfg(all(any(target_os="linux",windows),feature="wasm-execution"))]
 pub mod wasm_execution;
-#[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+#[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
 pub mod wasm_preview;
-#[cfg(all(not(target_os="linux"),feature="wasm-run-preview"))]
-compile_error!("The experimental WASM Run preview is Linux-only");
+#[cfg(all(not(any(target_os="linux",windows)),feature="wasm-run-preview"))]
+compile_error!("The experimental WASM Run preview requires Linux or Windows");
 
 #[cfg(feature = "native-runtime")]
 pub mod native;
