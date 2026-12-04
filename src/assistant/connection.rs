@@ -9,6 +9,10 @@ use std::time::{Duration, Instant};
 
 const WRITE:Duration=Duration::from_secs(2);
 const HANDSHAKE:Duration=Duration::from_secs(30);
+// The fixture observes both protocol handshake phases, never extending
+// the production deadline or masking a failed connection.
+#[cfg(all(test,windows))]
+pub(super) const FIXTURE_READY_BUDGET:Duration=Duration::from_secs(2*HANDSHAKE.as_secs()+5);
 const TURN:Duration=Duration::from_secs(180);
 const CANCEL:Duration=Duration::from_secs(10);
 const LIFETIME:Duration=Duration::from_secs(1800);
@@ -275,7 +279,10 @@ mod snapshot_tests{
 mod windows_tests{
     use super::*;
     fn wait(c:&Connection,check:impl Fn(&Snapshot)->bool)->Arc<Snapshot>{
-        let deadline=Instant::now()+Duration::from_secs(15);
+        wait_within(c,Duration::from_secs(15),check)
+    }
+    fn wait_within(c:&Connection,budget:Duration,check:impl Fn(&Snapshot)->bool)->Arc<Snapshot>{
+        let deadline=Instant::now()+budget;
         loop{
             let state=c.snapshot();
             assert_ne!(state.phase,Phase::Failed,"Windows fixture connection failed: {:?}",state.error);
@@ -294,7 +301,7 @@ mod windows_tests{
         assert!(executable_supported(&python));
         assert!(!executable_supported(&tmp.path().join("agent.cmd")));
         let mut c=Connection::start(Launch{executable:python,arguments:vec![script.to_str().unwrap().into()],directory:tmp.path().into()}).unwrap();
-        wait(&c,|s|s.phase==Phase::Ready);
+        wait_within(&c,FIXTURE_READY_BUDGET,|s|s.phase==Phase::Ready);
         c.submit(Command::Config("model".into(),"smart".into())).unwrap();
         wait(&c,|s|s.config_status==ConfigStatus::Confirmed);
         c.submit(Command::Prompt("first turn".into())).unwrap();

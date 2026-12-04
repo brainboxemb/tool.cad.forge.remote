@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Portable preview includes standard SHA256SUMS for all packaged files, verified against the qualified binaries and complete package inventory (#196).
 - Upgrade the shared runtime and its exact generated modeling contract together to Forge DEV Step0077; all 105 public modeling operations discoverable (#134).
 - Assistant authoring: version-bound Forge DEV API index and lookup from the existing qualified modeling contract (#132).
 

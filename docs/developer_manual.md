@@ -81,7 +81,7 @@ These are focused headless tests, not substitutes for complete actual GUI or nat
 
 ## Artifacts and diagnostics
 
-The controller writes evidence under `build/`; the portable preview is under `build/preview/`. CI uploads evidence separately from preview packages. Select a green run with the actual required platform jobs. The Assistant package includes the application and exact sibling validation worker; verify manifest and both executable identities. Do not restore evidence from a cache as proof of a new run.
+The controller writes evidence under `build/`; the portable preview is under `build/preview/`. CI uploads evidence separately from preview packages. Select a green run with the actual required platform jobs. The Assistant package includes the application and exact sibling validation worker; verify manifest and both executable identities. Do not restore evidence from a cache as proof of a new run. New previews include `SHA256SUMS` for all packaged files except the checksum list itself. On Linux, run `sha256sum -c SHA256SUMS` in the extracted directory; on Windows, compare individual entries with `Get-FileHash -Algorithm SHA256 <file>`. Older previews may omit the checksum list. Checksums verify integrity, not authenticity or release authorization.
 
 For a startup failure on Windows, run from PowerShell in the extracted directory:
 
