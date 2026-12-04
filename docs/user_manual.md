@@ -1,15 +1,15 @@
 # Gebruikershandleiding — Forge CAD Remote
 
-Deze handleiding beschrijft de huidige ontwikkelpreview. Er is nog geen stabiele release. Zie [actuele overdracht](handoff.md) voor de laatst gekwalificeerde artifact; een oudere preview kan andere mogelijkheden bevatten.
+Deze handleiding beschrijft de huidige ontwikkelpreview. Er is nog geen stabiele release. Zie de [actuele overdracht in de repository](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/handoff.md) voor de laatst gekwalificeerde artifact; het manifest bij jouw ZIP bepaalt welke mogelijkheden en versies die build werkelijk bevat.
 
 ## Downloaden en starten
 
-1. Open de geslaagde [CI-run](https://github.com/brainboxemb/tool.cad.forge.remote/actions) uit de overdracht en kies de complete Assistant-preview voor jouw platform (GitHub-aanmelding kan vereist zijn).
-2. Pak de ZIP volledig uit. Laat `forge-cad-remote.exe` en `forge-validation-worker.exe` bij elkaar staan op Windows; de Linux-bestanden hebben geen .exe. Meng geen builds. De validator is geen aparte app die je zelf moet starten.
+1. Open de geslaagde [CI-run](https://github.com/brainboxemb/tool.cad.forge.remote/actions) uit de overdracht en kies de complete preview voor jouw platform (Assistant-preview voor de Assistant en validatie) (GitHub-aanmelding kan vereist zijn).
+2. Pak de ZIP volledig uit. Bij status `experimental-assistant-preview` in manifest.json: laat `forge-cad-remote.exe` en `forge-validation-worker.exe` bij elkaar staan op Windows; de Linux-bestanden hebben geen .exe. De gewone `experimental-native-preview` heeft geen Assistant of afzonderlijke validator. Meng geen builds. De validator is geen aparte app die je zelf moet starten.
 3. Controleer manifest.json: platform, exacte revisies, SolidCraft-versie en hashes. De meegeleverde handleidingen, voorbeelden, changelog en licenties horen bij de build.
 4. Start Forge CAD Remote. Linux: maak het bestand zo nodig uitvoerbaar. Je hoeft geen Rust, systeem-Python of Forge-plugin te installeren voor een complete portable preview.
 
-Gebruik op Windows desgewenst `Get-FileHash .\forge-cad-remote.exe -Algorithm SHA256` en controleer ook de workerhash tegen de bijbehorende manifestinformatie. De handmatige Windows-acceptatie is nog niet volledig vastgesteld.
+Gebruik op Windows desgewenst `Get-FileHash .\forge-cad-remote.exe -Algorithm SHA256` en controleer bij de Assistant-preview ook de workerhash tegen de bijbehorende manifestinformatie. De handmatige Windows-acceptatie is nog niet volledig vastgesteld.
 
 ## SolidCraft verbinden
 
@@ -62,4 +62,4 @@ Run output toont resultaat en diagnostiek; Copy output kopieert de tekst. Commun
 | Assistant niet gevonden | Installeer/configureer lokale agent, Refresh; geen automatische installatie |
 | Startprobleem | [Developer manual](developer_manual.md) voor versie en loguitvoer |
 
-Rapporteer een minimale reproductie, platform, exacte manifestidentiteit en verwachte/werkelijke uitkomst. Deel nooit tokens of credentials. Zie [Windows-acceptatierecord](acceptance/windows-preview.md) voor handmatige teststappen.
+Rapporteer een minimale reproductie, platform, exacte manifestidentiteit en verwachte/werkelijke uitkomst. Deel nooit tokens of credentials. Zie [Windows-acceptatierecord in de repository](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/acceptance/windows-preview.md) voor handmatige teststappen.
