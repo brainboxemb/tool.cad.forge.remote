@@ -232,10 +232,14 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
                 assert observed["parameter_pending"] is None
                 geometry_csg = execute("inspect.measure")
                 assert cad("document.revision")["document_id"] != original["document_id"]
-                for geometry in (geometry_csg, retained_csg["measurement"]["measurement"]):
+                assert geometry_csg["bodies"][0]["name"] == "CsgCube"
+                retained_measurement = retained_csg["measurement"]["measurement"]
+                assert retained_measurement["bodies"][0]["body_id"] == "body-1"
+                assert "name" not in retained_measurement["bodies"][0]
+                for geometry in (geometry_csg, retained_measurement):
                     assert geometry["body_count"] == 1
                     body = geometry["bodies"][0]
-                    assert body["name"] == "CsgCube" and body["closed"]
+                    assert body["closed"]
                     assert abs(body["volume_mm3"] - reference["volume_mm3"]) < .01
                     assert len(body["bbox"]["min"]) == len(body["bbox"]["max"]) == 3
                     for actual, expected in zip(body["bbox"]["min"] + body["bbox"]["max"],
