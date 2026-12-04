@@ -149,7 +149,7 @@ fn capture_runtime(value:&Value)->Option<Value>{
 // The native publisher attaches a table only after checking the published document and
 // revision before and after the read. No fallback to a subsequent active-document query.
 fn capture_parameters(result:&Value)->Option<Value>{
-    if result["mode"]!="native"||result["operation"]!="build"||!result["connection"].is_object(){return None;}
+    if !matches!(result["mode"].as_str(),Some("native"|"wasm"))||result["operation"]!="build"||!result["connection"].is_object(){return None;}
     let table=&result["parameter_table"];
     crate::parameters::table::Table::from_snapshot(table).ok()?;
     let rows=table.as_array()?;
@@ -286,9 +286,17 @@ mod tests{
         assert_eq!(history.get(RunId(3)).unwrap().parameters_json()["state"],"unavailable");
         let mut large=result(80);
         large["parameter_table"]=json!((0..32).map(|i|json!({"name":format!("p{i}"),"expression":"x".repeat(1024),"unit":"mm","source":"user","display_value":1})).collect::<Vec<_>>());
-        history.start(RunId(4),model);
+        history.start(RunId(4),model.clone());
         history.complete(RunId(4),&Ok(large.into()));
         assert_eq!(history.get(RunId(4)).unwrap().parameters_json()["state"],"unavailable");
+        let mut wasm=result(50);wasm["mode"]=json!("wasm");
+        history.start(RunId(5),model.clone());
+        history.complete(RunId(5),&Ok(wasm.clone().into()));
+        assert_eq!(history.get(RunId(5)).unwrap().parameters_json()["parameters"][0]["value"],50);
+        wasm["connection"]=Value::Null;
+        history.start(RunId(6),model);
+        history.complete(RunId(6),&Ok(wasm.into()));
+        assert_eq!(history.get(RunId(6)).unwrap().parameters_json()["state"],"unavailable");
     }
 
     #[test]

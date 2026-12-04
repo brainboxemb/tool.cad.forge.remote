@@ -187,6 +187,30 @@ def test(cli):
         raise ValueError("Expected qualified native CLI")
     host_graph = verify_lock()
     named_reference = verify_named_reference()
+    editor_contract = ROOT / "src/wasm_editor_contract"
+    catalog_contract = ROOT / "tests/fixtures/catalog/simple-box"
+    # Exact union of the already reviewed Simple Box and CSG fixture grants.
+    simple_raw = (catalog_contract / "manifest.json").read_bytes()
+    if hashlib.sha1(f"blob {len(simple_raw)}".encode("ascii") + bytes(1) + simple_raw).hexdigest() != "37537db8eae89fba410725567cfc0ad40325b754":
+        raise ValueError("Simple Box grant differs from reviewed policy")
+    simple = json.loads(simple_raw)
+    csg_folder = ROOT / "tests/fixtures/catalog/csg-cube"
+    csg = json.loads((csg_folder / "manifest.json").read_bytes())
+    expected = json.loads((csg_folder / "manifest.json").read_bytes())
+    for name in ("solid.box", "solid.sphere"):
+        expected["commands"][name]["variants"] = [
+            {"transition": "create", "operation": "new", "fields": fields}
+            for fields in simple["commands"][name]["variants"]
+        ] + csg["commands"][name]["variants"]
+    if json.loads((editor_contract / "manifest.json").read_bytes()) != expected:
+        raise ValueError("Editor grant differs from exact reviewed catalog union")
+    for filename, folder in (("parameters.add.json", catalog_contract),
+                             ("solid.cylinder.json", csg_folder), ("solid.combine.json", csg_folder)):
+        if (editor_contract / filename).read_bytes() != (folder / filename).read_bytes():
+            raise ValueError(f"Editor schema differs from qualified catalog: {filename}")
+    if {p.name for p in editor_contract.iterdir()} != {
+            "manifest.json", "parameters.add.json", "solid.cylinder.json", "solid.combine.json"}:
+        raise ValueError("Unexpected editor grant inventory")
     before = digest(LOCK)
     # The runner has independently built and qualified the shared module.
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
@@ -260,6 +284,27 @@ def test(cli):
             or any(r["native"]["saved"] is not False for r in generic_rows[3:6])
             or any(r["native"]["saved_file_unchanged"] is not True for r in generic_rows[:3] + generic_rows[6:])):
         raise ValueError("Incomplete real generic Runtime CAD evidence")
+    catalog_folder = ROOT / "tests/fixtures/catalog/simple-box"
+    for filename, expected_blob in (
+            ("model.py", "d58d426169eb430bbebcdaeb6723f90d7a8b1881"),
+            ("solidcraft.json", "35893c5e6f178a75a2c476a9f0c62ef845707172"),
+            ("parameters.add.json", "57fb73276271b4ad2b8a129955b69d163c917780")):
+        raw = (catalog_folder / filename).read_bytes()
+        if hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest() != expected_blob:
+            raise ValueError(f"Exact catalog fixture identity changed: {filename}")
+    catalog_cases = ["catalog-simple-box", "catalog-height-variant", "catalog-duplicate-declaration",
+                     "catalog-unknown-reference", "catalog-unsupported-expression", "catalog-fresh-recovery"]
+    catalog_rows = actual["catalog_cases"]
+    if ([r["name"] for r in catalog_rows] != catalog_cases
+            or [r["metrics"]["status"] for r in catalog_rows] !=
+                ["completed", "completed", "denied", "denied", "denied", "completed"]
+            or [r["metrics"]["delivered"] for r in catalog_rows] != [5, 5, 1, 0, 1, 5]
+            or any(r["published"] is not False or r["native"]["published"] is not False
+                   or r["native"]["stage"]["cleanup_verified"] is not True
+                   or r["metrics"]["sink_failed"] or r["metrics"]["events_dropped"] for r in catalog_rows)
+            or any(r["native"]["saved"] is not False for r in catalog_rows[2:5])
+            or any(r["native"]["saved_file_unchanged"] is not True for r in catalog_rows[:2] + catalog_rows[5:])):
+        raise ValueError("Incomplete authored catalog Runtime evidence")
     csg_folder = ROOT / "tests/fixtures/catalog/csg-cube"
     for filename, expected_blob in (
             ("model.py", "258e3ac5051fe4773d5c1395245394b26983a890"),
@@ -318,13 +363,15 @@ def test(cli):
             editor_report, "--editor", timeout=300)
     editor_evidence = json.loads(editor_report.read_text())
     if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [
-            "local-box", "remote-denied", "unsupported-no-publication", "local-recovery"]:
+            "local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
+            "local-catalog-box", "local-catalog-height-variant", "local-csg-original",
+            "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"]:
         raise ValueError("Incomplete actual editor Run qualification")
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
-        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases, "csg_catalog_cases": csg_cases,
+        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases, "catalog_cases": catalog_cases, "csg_catalog_cases": csg_cases,
         "publication_cases": publication_cases, "publication_report_sha256": digest(publication_report),
         "editor_report_sha256": digest(editor_report), "editor_sha256": digest(editor), "editor_identity": identity,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,

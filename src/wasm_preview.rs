@@ -18,7 +18,7 @@ impl PreviewBackend{
         let mut host=self.0.lock().map_err(|_|"WASM host unavailable")?;
         let host=host.as_mut().ok_or("Connect the WASM preview before Run")?;
         if Instant::now()>=request.deadline(){return Err("Staged Run expired".into());}
-        let (contract,schemas)=wasm_contract::reviewed()?;
+        let (contract,schemas)=wasm_contract::editor_reviewed()?;
         let source=request.source().to_owned();
         let correlation=request.run_id().to_string();
         communication::record("Shared WASM generic Run");
@@ -47,7 +47,7 @@ impl Backend for PreviewBackend{
         let path=Path::new(cli);
         if !path.is_absolute()||!path.is_file(){return Err("WASM preview requires the absolute SolidCraft CLI path".into());}
         let identity=verify_packaged_identity()?;
-        let (contract,_)=wasm_contract::reviewed()?;
+        let (contract,_)=wasm_contract::editor_reviewed()?;
         let version=contract["backend_version"].as_str().ok_or("Missing reviewed backend version")?;
         let check=||->Result<Token,String>{
             let token=observe_staged_desktop(cli,port)?;
