@@ -42,6 +42,16 @@ The Assistant variant includes validation-worker.json, validation-acceptance.jso
 5. Finish the distribution inventory below. Generate final asset checksums, preserve exact CI run/artifact provenance and verify extracted package on supported machines. Do not assemble a release from binaries from different runs.
 6. Obtain explicit version/release approval. Move accepted Unreleased entries to the authorized version/date; qualify the actual versioned main tree and publish exactly those assets with checksums, compatibility and known limitations. No tag or release from an unqualified branch.
 
+## Generate the source inventory
+
+Use the same profile convention as Forge Runtime:
+
+```sh
+python modules/ci/run.py --profile release-inventory
+```
+
+This writes build/release-inventory.json from the exact immutable Git commit: package/version, product lock and separate qualification-only lock identities, input hashes, Rust toolchain, shared Runtime revision and SolidCraft target/checksums. It needs no Cargo build, Runtime checkout or CAD. It deliberately does not resolve a moving upstream branch or claim the locked package list is the actual linked-binary SBOM. The independently maintained Runtime supplies its own frozen source, guest and licensing inventory for the pinned revision. Combine exact candidate reports and actual target metadata during release review, not merely matching version strings.
+
 ## Third-party distribution inventory (open)
 
 Original Remote contributions use MIT. LICENSE, NOTICE.md and LICENSES/solidcraft-MIT.txt and LICENSES/subc-jobobject-MIT.txt retain known source attribution. The current notice explicitly does not cover the complete linked dependency graph. This is not a completed license audit.

@@ -129,3 +129,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Real WASM/CAD regression harness
 
 - [0184-wasm-regression-harness.md](changes/0184-wasm-regression-harness.md) — issue #184.
+
+## Source and release inventory
+
+- [0189-release-inventory.md](changes/0189-release-inventory.md) — issue #189.

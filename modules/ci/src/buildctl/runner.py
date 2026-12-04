@@ -58,6 +58,9 @@ class Build:
         self._command("build-plan-tests", sys.executable, "-m", "unittest", "discover",
                       "-s", "tests", "-p", "test_build_*.py")
 
+    def release_inventory(self):
+        self._command("release-inventory", sys.executable, "-m", "buildctl.release_inventory")
+
     def prepare_runtime(self):
         self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
         self.report["shared_runtime_revision"] = self.config["shared_runtime"]["revision"]

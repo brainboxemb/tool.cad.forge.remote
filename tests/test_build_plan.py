@@ -17,6 +17,12 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.actions("fast"), ["validate", "prepare-runtime", "dependencies", "unit", "stub"])
         self.assertEqual(self.config["profiles"]["fast"]["platforms"], ["linux"])
 
+    def test_release_inventory_is_python_only(self):
+        self.assertEqual(self.actions("release-inventory"), ["validate", "release-inventory"])
+        self.assertFalse(set(self.actions("release-inventory")).intersection(
+            self.config["runner"]["rust_actions"]))
+        self.assertNotIn("release-inventory", self.actions("fast"))
+
     def test_profile_selection(self):
         self.assertEqual(select(self.config, "native"), "native")
         self.assertEqual(select(self.config, "ui"), "ui")

@@ -22,6 +22,7 @@ shared_runtime:
   revision: d2d26fec4284ad60c4674bd5ce4b448c6ae57b93
 actions:
   validate: {needs: []}
+  release-inventory: {needs: [validate]}
   mcp-dependency-refresh: {needs: [prepare-runtime]}
   mcp-ui-build: {needs: [stub]}
   mcp-ui-test: {needs: [mcp-ui-build]}
@@ -52,6 +53,7 @@ actions:
   package-assistant-preview: {needs: [desktop-native]}
 profiles:
   plan: {actions: [validate], platforms: [linux]}
+  release-inventory: {actions: [release-inventory], platforms: [linux]}
   mcp-dependency-refresh: {actions: [mcp-dependency-refresh], platforms: [linux]}
   mcp-ui: {actions: [mcp-ui-test], platforms: [linux], gui: true}
   mcp-cross: {actions: [mcp-ui-test], platforms: [linux, windows], secondary_profile: mcp-win, gui: true}
