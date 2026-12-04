@@ -113,3 +113,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Execution scheduling
 
 - [0177-execution-job.md](changes/0177-execution-job.md) — issue #177.
+
+## Rust standard alignment
+
+- [0179-rust-standard-narrative-gate.md](changes/0179-rust-standard-narrative-gate.md) — issue #179.
