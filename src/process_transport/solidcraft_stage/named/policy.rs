@@ -3,30 +3,37 @@
 use super::{StageFailure,measured_names};
 use serde_json::{Map,Value};
 use std::collections::BTreeSet;
+mod parameters;
+use parameters::Parameters;
 
 const MAX_BODIES:usize=8;
 const MAX_DIM:f64=1000.0;
 const MAX_COORD:f64=10000.0;
 
-pub(super) enum Admission{Create(String),Measure}
+pub(super) struct Creation{body:String,references:BTreeSet<String>}
+pub(super) enum Admission{Create(Creation),Declare(String,f64),Measure}
 
 pub(super) struct StagePolicy{
     commands:Map<String,Value>,
     measure:String,
     owned:BTreeSet<String>,
     measured:bool,
+    parameters:Parameters,
 }
 
 impl StagePolicy{
     /// Only trusted, reviewed build data can construct this policy.
     pub(super) fn new(contract:&Value)->Result<Self,StageFailure>{
         let (commands,measure)=reviewed_commands(contract).ok_or(StageFailure::Policy)?;
-        Ok(Self{commands,measure,owned:BTreeSet::new(),measured:false})
+        Ok(Self{commands,measure,owned:BTreeSet::new(),measured:false,parameters:Parameters::default()})
     }
 
     pub(super) fn measure_name(&self)->&str{&self.measure}
     pub(super) fn bodies(&self)->&BTreeSet<String>{&self.owned}
     pub(super) fn finished(&self)->bool{self.measured&&!self.owned.is_empty()}
+
+    pub(super) fn has_parameters(&self)->bool{!self.parameters.empty()}
+    pub(super) fn parameter_snapshot(&self,table:&Value)->Option<Value>{self.parameters.snapshot(table)}
 
     /// Return a local admission only for the exact reviewed effect and fields.
     /// No guest-provided document, path, wildcard target or effect is allowed.
@@ -38,10 +45,15 @@ impl StagePolicy{
             if !params.is_empty()||self.owned.is_empty(){return Err(StageFailure::Policy);}
             return Ok(Admission::Measure);
         }
+        if grant["effect"]=="create_parameter"{
+            if !self.owned.is_empty(){return Err(StageFailure::Sequence);}
+            let (name,value)=self.parameters.declaration(params).ok_or(StageFailure::Policy)?;
+            return Ok(Admission::Declare(name,value));
+        }
         if self.owned.len()>=MAX_BODIES{return Err(StageFailure::Quota);}
-        let body=creation(grant,params).ok_or(StageFailure::Policy)?;
-        if self.owned.contains(body){return Err(StageFailure::Policy);}
-        Ok(Admission::Create(body.to_owned()))
+        let creation=creation(grant,params,&self.parameters).ok_or(StageFailure::Policy)?;
+        if self.owned.contains(&creation.body){return Err(StageFailure::Policy);}
+        Ok(Admission::Create(creation))
     }
 
     /// Check the normalized actual native reply, never a guest claim.
@@ -50,7 +62,8 @@ impl StagePolicy{
         if self.measured{return Err(StageFailure::Sequence);}
         let row=reply.as_object().ok_or(StageFailure::Backend)?;
         match admission{
-            Admission::Create(body)=>{
+            Admission::Declare(name,value)=>{self.parameters.confirm(name,value,reply).ok_or(StageFailure::Backend)?;}
+            Admission::Create(Creation{body,references})=>{
                 let mut expected=self.owned.clone();
                 if !expected.insert(body.clone())||expected.len()>MAX_BODIES
                     ||row.len()!=4||row.get("bodies").and_then(names).as_ref()!=Some(&expected)
@@ -60,6 +73,7 @@ impl StagePolicy{
                     return Err(StageFailure::Backend);
                 }
                 self.owned=expected;
+                self.parameters.record_references(references);
             }
             Admission::Measure=>{
                 if self.owned.is_empty()||row.len()!=2||row.get("body_count").and_then(Value::as_u64)!=Some(self.owned.len() as u64)
@@ -96,6 +110,9 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
                 if measure.is_some()||variants.len()!=1||!variants[0].as_object()?.is_empty(){return None;}
                 measure=Some(name.clone());
             }
+            "create_parameter"=>{
+                if name!="parameters.add"||variants.len()!=1||variants[0]!=serde_json::json!({"name":"identifier","expression":"length","unit":"mm"}){return None;}
+            }
             "create_body"=>{
                 if variants.is_empty()||variants.len()>4{return None;}
                 for (i,variant) in variants.iter().enumerate(){
@@ -103,7 +120,7 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
                     if fields.is_empty()||fields.len()>8||variants[..i].contains(variant){return None;}
                     for (field,kind) in fields{
                         if !valid_name(field)||matches!(field.as_str(),"operation"|"body_name")
-                            ||!matches!(kind.as_str(),Some("length"|"point")){return None;}
+                            ||!matches!(kind.as_str(),Some("length"|"point"|"length_ref"|"point_expr")){return None;}
                     }
                 }
             }
@@ -113,21 +130,28 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
     Some((commands.clone(),measure?))
 }
 
-fn creation<'a>(grant:&Value,params:&'a Map<String,Value>)->Option<&'a str>{
+fn creation(grant:&Value,params:&Map<String,Value>,parameters:&Parameters)->Option<Creation>{
     if params.get("operation")?.as_str()? != "new"{return None;}
     let body=params.get("body_name")?.as_str()?;
     if !valid_name(body){return None;}
-    grant["variants"].as_array()?.iter().any(|variant|{
-        let Some(fields)=variant.as_object()else{return false;};
-        params.len()==fields.len()+2&&fields.iter().all(|(key,kind)|{
+    for variant in grant["variants"].as_array()?{
+        let fields=variant.as_object()?;
+        if params.len()!=fields.len()+2{continue;}
+        let mut references=BTreeSet::new();
+        if fields.iter().all(|(key,kind)|{
             params.get(key).is_some_and(|v|match kind.as_str(){
                 Some("length")=>v.as_f64().is_some_and(|n|n.is_finite()&&n>0.0&&n<=MAX_DIM),
                 Some("point")=>v.as_array().is_some_and(|p|p.len()==3&&p.iter().all(|v|
                     v.as_f64().is_some_and(|n|n.is_finite()&&n.abs()<=MAX_COORD))),
+                Some("length_ref")=>parameters.length_ref(v,&mut references).is_some(),
+                Some("point_expr")=>parameters.point_expr(v,&mut references).is_some(),
                 _=>false,
             })
-        })
-    }).then_some(body)
+        }){
+            return Some(Creation{body:body.to_owned(),references});
+        }
+    }
+    None
 }
 
 fn valid_name(name:&str)->bool{
@@ -198,6 +222,13 @@ mod tests{
         p.accept(admission,&json!({"body_count":1,"bodies":[{"name":"Round"}]})).unwrap();
         assert!(p.finished());
         assert!(matches!(p.admit("solid.sphere",&sphere("Other")),Err(StageFailure::Sequence)));
+    }
+    #[test]
+    fn unchanged_literal_manifest_still_denies_parameter_authority(){
+        let p=policy();
+        assert!(matches!(p.admit("parameters.add",&json!({"name":"height_mm","unit":"mm","expression":10})),Err(StageFailure::Policy)));
+        let symbolic=json!({"length":40,"width":30,"height":"height_mm","center":[0,0,"(-(-(height_mm * 0.5)))"],"body_name":"Box","operation":"new"});
+        assert!(matches!(p.admit("solid.box",&symbolic),Err(StageFailure::Policy)));
     }
     #[test]
     fn body_quota_is_local_to_the_transaction(){

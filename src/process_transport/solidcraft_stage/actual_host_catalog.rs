@@ -85,3 +85,60 @@ fn parameter_rows(session:&mut Session,deadline:Instant,expected:[(&str,f64);3])
     assert_eq!(rows.len(),expected.len());
     rows
 }
+
+fn parameter_contract()->(Value,std::collections::BTreeMap<String,Value>){
+    let mut contract:Value=serde_json::from_str(include_str!("../../wasm_contract/manifest.json")).unwrap();
+    // Qualification-only grant. Application still loads the literal manifest.
+    contract["commands"]["parameters.add"]=json!({"effect":"create_parameter",
+        "blob":"57fb73276271b4ad2b8a129955b69d163c917780","bytes":5625,
+        "variants":[{"name":"identifier","expression":"length","unit":"mm"}]});
+    contract["commands"]["solid.box"]["variants"].as_array_mut().unwrap().push(
+        json!({"length":"length_ref","width":"length_ref","height":"length_ref","center":"point_expr"}));
+    let schemas=[
+        ("solid.box",include_str!("../../wasm_contract/solid.box.json")),
+        ("solid.sphere",include_str!("../../wasm_contract/solid.sphere.json")),
+        ("inspect.measure",include_str!("../../wasm_contract/inspect.measure.json")),
+        ("parameters.add",include_str!("../../../tests/fixtures/catalog/simple-box/parameters.add.json")),
+    ].into_iter().map(|(name,raw)|{
+        let mut records:Vec<Value>=serde_json::from_str(raw).unwrap();
+        assert_eq!(records.len(),1);
+        assert_eq!(records[0]["id"],name);
+        (name.to_owned(),records.remove(0))
+    }).collect();
+    (contract,schemas)
+}
+
+#[test]
+#[ignore="requires checksum-qualified actual SolidCraft; run staging-host-adapter profile"]
+fn simple_box_consumer_parameter_policy(){
+    let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
+    let (contract,schemas)=parameter_contract();
+    let fixture:Value=serde_json::from_str(COMMANDS).unwrap();
+    let commands=fixture["commands"].as_array().unwrap();
+    let mut stage=NamedStage::start(&cli,&contract,&schemas).unwrap();
+    for row in commands{
+        stage.call(row["command"].as_str().unwrap(),&row["params"],CALL).unwrap();
+    }
+    let raw=stage.call("inspect.measure",&json!({}),CALL).unwrap();
+    let expected=BoxInput{dimensions:[40.,30.,10.],corner:[-20.,-15.,0.],name:"Box".into()};
+    assert!(verified_box(&raw,&expected).is_some());
+    let saved=stage.finish(Instant::now()+RUN,&BTreeSet::from(["Box".to_owned()])).unwrap();
+    assert!(verified_box(&saved["geometry"],&expected).is_some());
+    assert_eq!(saved["verified_user_parameters"]["height_mm"]["value"],10.);
+    assert_eq!(saved["verified_user_parameters"]["height_mm"]["used_by"],json!(["d3"]));
+    assert_eq!(saved["saved_file_unchanged"],true);
+    assert_eq!(saved["published"],false);
+    let mut duplicate=NamedStage::start(&cli,&contract,&schemas).unwrap();
+    duplicate.call("parameters.add",&commands[0]["params"],CALL).unwrap();
+    assert_eq!(duplicate.call("parameters.add",&commands[0]["params"],CALL),Err(StageFailure::Policy));
+    assert_eq!(duplicate.call("parameters.add",&commands[1]["params"],CALL),Err(StageFailure::Policy));
+    assert_eq!(duplicate.discard().unwrap()["published"],false);
+    let mut unknown=NamedStage::start(&cli,&contract,&schemas).unwrap();
+    assert_eq!(unknown.call("solid.box",&commands[3]["params"],CALL),Err(StageFailure::Policy));
+    assert_eq!(unknown.discard().unwrap()["published"],false);
+    let evidence=json!({"result":"passed","scope":"consumer-owned parameter policy, actual native only",
+        "saved":saved,"duplicate_latched":true,"unknown_reference_denied":true});
+    std::fs::create_dir_all("build").unwrap();
+    std::fs::write("build/staging-catalog-parameter-policy.json",evidence.to_string()).unwrap();
+    println!("{evidence}");
+}
