@@ -162,6 +162,10 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0208-run-history.md](changes/0208-run-history.md) — issue #208.
 
+## Shared CAD publication
+
+- [0211-shared-cad-publication.md](changes/0211-shared-cad-publication.md) — issue #211.
+
 ## Direct linked validation candidate
 
 - [0163-linked-validation.md](changes/0163-linked-validation.md) — issue #163.

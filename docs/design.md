@@ -39,7 +39,8 @@ Main document window (egui)
 | `model_access.rs`, `mcp_bridge.rs`, `mcp_server.rs`, `incoming_mcp.rs` | Owner-dispatched MCP model tools, scoped access and revocation. |
 | `forge_reference.rs` | Exact upstream Forge DEV modeling contract and provenance; not a new registry. |
 | `control_transport.rs`, `control.rs` | Headless bounded local JSON-RPC transport and thin GUI wake adapter. |
-| `mcp.rs`, `native.rs`, `process_transport/` | Outgoing SolidCraft commands, native session, staging and bounded transport. |
+| `mcp.rs`, `native.rs`, `process_transport/` | Outgoing SolidCraft commands, native interpreter worker, staging and bounded transport. |
+| `cad_publication.rs` | Shared host-owned exact desktop binding, staged file publication, immutable snapshots and verified observations; no interpreter dependency. Current caller is trusted native only. |
 | `main.rs`, `source_ui.rs`, `workbench_ui.rs`, other `*_ui.rs`, `theme.rs` | Composition/shared dispatch, source editor and frame/owner-loop presentation, respectively. Refactor large mixed responsibilities without creating additional model state. |
 
 ## Model and window ownership
