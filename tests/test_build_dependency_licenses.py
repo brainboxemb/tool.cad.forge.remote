@@ -46,6 +46,11 @@ class DependencyLicensesTests(unittest.TestCase):
             rows = summarize_graph(metadata, locked, "app")
             self.assertNotIn("outside", [r["path"] for r in rows[1]["notice_files"]])
 
+    def test_release_inputs_have_stable_checkout_bytes(self):
+        attributes = Path(".gitattributes").read_text(encoding="utf-8")
+        self.assertIn("* text=auto eol=lf", attributes)
+        self.assertIn("/src/forge_reference/modeling.json -text", attributes)
+
     def test_working_input_changes_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Cargo.lock"

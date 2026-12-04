@@ -164,7 +164,7 @@ def _notices(package: dict) -> tuple[list[dict], str | None]:
 def _verify_inputs(files: dict) -> None:
     for path, digest in files.items():
         if _sha(path.read_bytes()) != digest:
-            raise ValueError(f"Working input differs from committed release identity: {path.name}")
+            raise ValueError(f"Working input differs from committed release identity: {path}")
 
 
 def _sha(data: bytes) -> str:
