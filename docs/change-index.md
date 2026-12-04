@@ -193,3 +193,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Asynchronous editor WASM Run job
 
 - [0231-editor-wasm-run.md](changes/0231-editor-wasm-run.md) — issue #231.
+
+## Consumer-owned generic Runtime integration
+
+- [0234-generic-runtime-consumer.md](changes/0234-generic-runtime-consumer.md) — issue #234.
