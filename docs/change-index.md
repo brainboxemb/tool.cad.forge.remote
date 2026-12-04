@@ -154,6 +154,10 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0196-portable-checksums.md](changes/0196-portable-checksums.md) — issue #196.
 
+## Consolidated Runtime workspace
+
+- [0202-runtime-workspace.md](changes/0202-runtime-workspace.md) — issue #202.
+
 ## Shared CAD publication
 
 - [0211-shared-cad-publication.md](changes/0211-shared-cad-publication.md) — issue #211.

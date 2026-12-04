@@ -367,6 +367,7 @@ dependencies = [
 [[package]]
 name = "forge-wasmtime-probe"
 version = "0.1.0"
+source = "git+https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git?rev=c8a7b0ddb169c85d9a92737101f045a018533f99#c8a7b0ddb169c85d9a92737101f045a018533f99"
 dependencies = [
  "getrandom",
  "serde_json",

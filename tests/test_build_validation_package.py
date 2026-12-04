@@ -19,13 +19,14 @@ class WorkerPackageTests(unittest.TestCase):
             worker.write_bytes(b"worker")
             identity={"runtime":{"revision":"a"*40},"forge":{"revision":"b"*40,"step":"step0077"}}
             expected={"runtime_revision":"a"*40,"forge_revision":"b"*40,"forge_step":"step0077","guest_sha256":"c"*64}
-            manifest={"schema":1,"result":"passed","executable":NAME,"executable_sha256":digest(worker),
-                      "identity":expected,"lock_sha256":["d"*64]*3}
-            self.assertEqual(verify_worker(root,manifest,identity,["d"*64]*3),expected)
+            manifest={"schema":2,"result":"passed","executable":NAME,"executable_sha256":digest(worker),
+                      "identity":expected,"lock_sha256":["d"*64]}
+            self.assertEqual(verify_worker(root,manifest,identity,["d"*64]),expected)
             for bad in (dict(manifest,result="failed"),dict(manifest,executable="../worker"),
-                        dict(manifest,identity=dict(expected,forge_step="step0000")),dict(manifest,lock_sha256=[])):
+                        dict(manifest,identity=dict(expected,forge_step="step0000")),dict(manifest,lock_sha256=[]),
+                        dict(manifest,schema=1),dict(manifest,lock_sha256=["d"*64]*3)):
                 with self.assertRaises(ValueError):
-                    verify_worker(root,bad,identity,["d"*64]*3)
+                    verify_worker(root,bad,identity,["d"*64])
             proof={"result":"passed","identity":expected,"build_identity":identity,"binary_sha256":digest(binary),
                    "worker_sha256":digest(worker),"cases":sorted(CASES)}
             (root/"build/validation-worker.json").write_text(json.dumps(manifest),encoding="utf-8")
@@ -56,8 +57,8 @@ class WorkerPackageTests(unittest.TestCase):
             cached=root/".cache/validation-worker-targets"/("a"*40)
             (cached/"python-sources").mkdir(parents=True)
             (cached/"python-sources"/"old").write_bytes(b"cached blob")
-            (cached/"wasm-forge-target").mkdir()
-            (cached/"wasm-forge-target"/"marker").write_bytes(b"target")
+            (cached/"target").mkdir()
+            (cached/"target"/"marker").write_bytes(b"target")
             stale=runtime/"build/validation-worker"
             stale.mkdir(parents=True)
             (stale/"stale").write_bytes(b"not evidence")
@@ -65,18 +66,18 @@ class WorkerPackageTests(unittest.TestCase):
             def fresh_command(*args,**kwargs):
                 self.assertFalse(stale.exists())
                 self.assertEqual((local/"python-sources"/"old").read_bytes(),b"cached blob")
-                self.assertEqual((local/"wasm-forge-target"/"marker").read_bytes(),b"target")
+                self.assertEqual((runtime/"target"/"marker").read_bytes(),b"target")
                 (local/"python-sources"/"new").write_bytes(b"new blob")
                 stale.mkdir()
                 binary=stale/NAME
                 binary.write_bytes(b"fresh worker")
-                manifest={"schema":1,"result":"passed","executable":NAME,
+                manifest={"schema":2,"result":"passed","executable":NAME,
                           "executable_sha256":digest(binary),"identity":expected,
                           "lock_sha256":[digest(runtime/name) for name in LOCKS]}
                 (stale/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
             self.assertEqual(build(root,runtime,identity,fresh_command),expected)
             self.assertEqual((cached/"python-sources"/"new").read_bytes(),b"new blob")
-            self.assertEqual((cached/"wasm-forge-target"/"marker").read_bytes(),b"target")
+            self.assertEqual((cached/"target"/"marker").read_bytes(),b"target")
             self.assertEqual((root/"target/debug"/NAME).read_bytes(),b"fresh worker")
             self.assertFalse((cached/"manifest.json").exists())
             self.assertFalse((cached/NAME).exists())
