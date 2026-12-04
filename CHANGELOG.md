@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Explicit experimental Windows WASM Run editor build candidate using the same public Runtime and owner-bound CAD transaction; no default or Assistant grant change (#247).
 - Experimental local WASM Run admits the reviewed CSG Cube construction variants (owned-body intersection, join and consume) alongside existing Simple Box support (#244).
 - Experimental local WASM Run admits the qualified Simple Box parameter subset, retaining read-only parameters in the Parameters and Runs panels (#242).
 - Experimental WASM Run uses the public shared Runtime facade with live command metadata, bounded execution metrics and buffered source output retained in Runs; literal Box/Sphere scope and permissions unchanged (#237).

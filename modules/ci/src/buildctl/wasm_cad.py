@@ -401,13 +401,28 @@ def test(cli):
             or consumer_rows[-1]["native"]["geometry"]["body_count"] != 1):
         raise ValueError("Incomplete independent consumer admission evidence")
     generic_cases, catalog_cases, csg_cases = verify_generic_results(actual)
+    desktop_evidence = qualify_desktop(cli, dynamic, binary, build_identity, identity)
+    if digest(LOCK) != before:
+        raise ValueError("Qualification changed experimental lock")
+    (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
+        "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
+        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases, "catalog_cases": catalog_cases, "csg_catalog_cases": csg_cases,
+        **desktop_evidence,
+        "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
+        "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
+
+
+def qualify_desktop(cli, dynamic, binary, build_identity, identity):
     # Keep private qualification separate from actual desktop publication.
-    desktops = [p for p in (ROOT / ".host").rglob("solidcraft") if p.is_file()]
+    windows = os.name == "nt"
+    desktop_name = "solidcraft.exe" if windows else "solidcraft"
+    desktops = [p for p in (ROOT / ".host").rglob(desktop_name) if p.is_file()]
     if len(desktops) != 1:
         raise ValueError("Expected one checksum-qualified desktop")
     publication_report = OUTPUT / "wasm-publication-results.json"
     publication_report.unlink(missing_ok=True)
-    command("xvfb-run", "-a", "-s", "-screen 0 1280x900x24", sys.executable,
+    launcher = [] if windows else ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24"]
+    command(*launcher, sys.executable,
             QUALIFICATION / "desktop.py", binary, dynamic, cli, desktops[0].resolve(),
             publication_report, timeout=260)
     publication = json.loads(publication_report.read_text())
@@ -425,30 +440,62 @@ def test(cli):
                CARGO_TARGET_DIR=str(ROOT / "target"))
     command("cargo", "build", "--locked", "--no-default-features", "--features",
             "wasm-run-preview", "--bin", "forge-cad-remote", env=env)
-    editor = ROOT / "target/debug/forge-cad-remote"
+    editor = ROOT / "target/debug" / ("forge-cad-remote.exe" if windows else "forge-cad-remote")
     actual_identity = json.loads(subprocess.check_output([str(editor), "--wasm-identity-json"], timeout=10))
     if actual_identity != identity or digest(dynamic) != identity["identity"]["sha256"]:
         raise ValueError("Editor guest identity mismatch")
     editor_report = OUTPUT / "wasm-editor-results.json"
     editor_report.unlink(missing_ok=True)
-    command("xvfb-run", "-a", "-s", "-screen 0 1280x900x24", sys.executable,
+    command(*launcher, sys.executable,
             QUALIFICATION / "desktop.py", editor, dynamic, cli, desktops[0].resolve(),
             editor_report, "--editor", timeout=300)
     editor_evidence = json.loads(editor_report.read_text())
-    if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [
+    editor_cases = [
             "local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
             "local-catalog-box", "local-catalog-height-variant", "local-csg-original",
-            "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"]:
+            "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"]
+    if windows:
+        editor_cases += ["local-close-cancelled-publication", "local-close-recovery"]
+    if editor_evidence["result"] != "passed" or editor_evidence["cases"] != editor_cases:
         raise ValueError("Incomplete actual editor Run qualification")
-    if digest(LOCK) != before:
-        raise ValueError("Qualification changed experimental lock")
-    (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
-        "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
-        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases, "catalog_cases": catalog_cases, "csg_catalog_cases": csg_cases,
+    return {
         "publication_cases": publication_cases, "publication_report_sha256": digest(publication_report),
         "editor_report_sha256": digest(editor_report), "editor_sha256": digest(editor), "editor_identity": identity,
-        "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
-        "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
+        "editor_cases": editor_cases,
+    }
+
+
+def test_windows_editor(cli):
+    if os.name != "nt":
+        raise ValueError("Windows editor gate requires Windows")
+    before = digest(LOCK)
+    dynamic = RUNTIME / "build/forge_staged_source.wasm"
+    build_identity, identity = execution_identity(dynamic)
+    binary = ROOT / ".cache/wasm-cad-target/debug/forge-wasm-cad-qualification.exe"
+    private_report = OUTPUT / "wasm-generic-private-results.json"
+    private_verification = OUTPUT / "wasm-generic-private-verification.json"
+    proof = json.loads(private_verification.read_text(encoding="utf-8"))
+    actual = json.loads(private_report.read_text(encoding="utf-8"))
+    cases = verify_generic_results(actual)
+    if (proof["result"] != "passed" or proof["platform"] != "win32"
+            or proof["scope"] != "public Runtime private CAD; no publication"
+            or actual["result"] != "passed"
+            or proof["build_identity"] != build_identity or proof["identity"] != identity
+            or proof["consumer_sha256"] != digest(binary) or proof["cli_sha256"] != digest(cli)
+            or proof["experimental_lock_sha256"] != before or proof["report_sha256"] != digest(private_report)
+            or (proof["generic_cases"], proof["catalog_cases"], proof["csg_catalog_cases"]) != cases):
+        raise ValueError("Windows desktop requires the exact successful private CAD gate")
+    report = OUTPUT / "wasm-windows-editor-verification.json"
+    report.unlink(missing_ok=True)
+    evidence = qualify_desktop(cli, dynamic, binary, build_identity, identity)
+    if before != digest(LOCK) or digest(dynamic) != identity["identity"]["sha256"]:
+        raise ValueError("Windows editor changed qualified inputs")
+    report.write_text(json.dumps({
+        "result": "passed", "scope": "actual Windows owner publication and local editor; no package",
+        "build_identity": build_identity, "private_verification_sha256": digest(private_verification),
+        "cli_sha256": digest(cli), "consumer_sha256": digest(binary),
+        "experimental_lock_sha256": before, **evidence,
+    }, indent=2), encoding="utf-8")
 
 
 def main():
@@ -463,8 +510,10 @@ def main():
             test(Path(sys.argv[2]))
         elif len(sys.argv) == 3 and sys.argv[1] == "test-generic-private":
             test_generic_private(Path(sys.argv[2]))
+        elif len(sys.argv) == 3 and sys.argv[1] == "test-windows-editor":
+            test_windows_editor(Path(sys.argv[2]))
         else:
-            raise ValueError("Expected lock, refresh-lock, test or test-generic-private <qualified CLI>")
+            raise ValueError("Expected lock, refresh-lock, test, test-generic-private or test-windows-editor <qualified CLI>")
     finally:
         if [digest(p) for p in PROTECTED] != before:
             raise ValueError("Experimental action changed a protected lock")

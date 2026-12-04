@@ -259,6 +259,16 @@ class Build:
         self._command("wasm-cad-private", sys.executable, "-m", "buildctl.wasm_cad",
                       "test-generic-private", str(candidates[0].resolve()))
 
+    def wasm_cad_windows_editor(self):
+        if platform.system() != "Windows":
+            raise ValueError("Windows editor gate requires Windows")
+        root = ROOT / ".host" / self.config["toolchain"]["solidcraft"]
+        candidates = [p for p in root.rglob("solidcraft-cli.exe") if p.is_file()]
+        if len(candidates) != 1:
+            raise ValueError("Expected one checksum-qualified SolidCraft CLI")
+        self._command("wasm-cad-windows-editor", sys.executable, "-m", "buildctl.wasm_cad",
+                      "test-windows-editor", str(candidates[0].resolve()))
+
     def native_test(self):
         self._native_test(self._executable("examples/native_worker"))
 

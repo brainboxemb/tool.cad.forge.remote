@@ -278,6 +278,27 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
             execute("document.activate", {"document_id": original["document_id"]})
             assert cad("document.revision")["revision"] == original["revision"]
             assert execute("inspect.measure") == original_geometry
+            extra_cases = []
+            if windows is not None:
+                # A genuine local close request while the private CSG job is active
+                # must prevent publication, not authorize a retry or native fallback.
+                restore_original()
+                source(csg_source)
+                handle = windows.focus()
+                tabs = execute("document.list")
+                click("build.start")
+                busy = wait(lambda: rpc("build.status"), lambda v: v["state"] == "running", 15)
+                windows.close(handle, process.pid)
+                wait(lambda: rpc("ui.state"), lambda v: v["close_prompt"] is True)
+                cancelled = wait(lambda: rpc("build.status"), lambda v: v["state"] != "running")
+                assert cancelled["job_id"] == busy["job_id"] and cancelled["state"] == "unknown_or_failed"
+                assert execute("document.list") == tabs
+                assert cad("document.revision")["revision"] == original["revision"]
+                assert execute("inspect.measure") == original_geometry
+                click("ui.close_cancel")
+                wait(lambda: rpc("ui.state"), lambda v: v["close_prompt"] is False)
+                csg_run(50, baseline[0])
+                extra_cases = ["local-close-cancelled-publication", "local-close-recovery"]
             focus()
             ticket = rpc("ui.screenshot")
             capture = wait(lambda: rpc("ui.screenshot_status", {"capture_id": ticket["capture_id"]}),
@@ -287,7 +308,7 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
             report.write_text(json.dumps({"result": "passed", "cases": [
                 "local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
                 "local-catalog-box", "local-catalog-height-variant", "local-csg-original",
-                "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"],
+                "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"] + extra_cases,
                 "catalog": catalog_results, "csg": csg_results,
                 "source_revision": revision, "original_geometry": original_geometry,
                 "published_geometry": geometry, "retained": retained,

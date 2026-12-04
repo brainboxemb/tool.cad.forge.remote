@@ -128,8 +128,13 @@ class PlanTests(unittest.TestCase):
         self.assertIn("staging-host-adapter", self.actions("wasm-cad-private"))
         self.assertNotIn("wasm-cad-test", self.actions("wasm-cad-private"))
         self.assertFalse(self.config["profiles"]["wasm-cad-private"].get("gui"))
+        self.assertEqual(self.actions("wasm-cad-desktop-cross"), self.actions("wasm-cad"))
+        self.assertEqual(self.config["profiles"]["wasm-cad-desktop-cross"]["secondary_profile"], "wasm-cad-win")
+        self.assertEqual(self.actions("wasm-cad-win")[:-1], self.actions("wasm-cad-private"))
+        self.assertEqual(self.actions("wasm-cad-win")[-1], "wasm-cad-windows-editor")
         for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):
             self.assertNotIn("wasm-cad-private", self.actions(profile))
+            self.assertNotIn("wasm-cad-windows-editor", self.actions(profile))
 
 
     def test_dag_errors(self):
