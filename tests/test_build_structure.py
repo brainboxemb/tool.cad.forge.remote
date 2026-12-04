@@ -82,6 +82,12 @@ class StructureTests(unittest.TestCase):
         self.assertFalse({"libgtk-3-dev", "libdbus-1-dev"} & compile_packages)
         self.assertTrue({"libgtk-3-0t64", "libdbus-1-3", "mesa-vulkan-drivers"} <= gui_packages)
 
+    def test_actual_wasm_publication_has_desktop_runtime_libraries(self):
+        config = read_config(Path("build.yml"))
+        packages = {p for group in config["runner"]["linux_packages"]
+                    if "wasm-cad-test" in group["actions"] for p in group["packages"]}
+        self.assertTrue({"libxkbcommon-x11-dev", "xvfb", "mesa-vulkan-drivers"} <= packages)
+
     def test_build_only_selects_profile(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
