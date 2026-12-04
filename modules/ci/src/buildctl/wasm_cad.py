@@ -138,7 +138,7 @@ def verify_named_reference():
         filename = name + ".json"
         expected.add(filename)
         raw = (folder / filename).read_bytes()
-        blob = hashlib.sha1(f"blob {len(raw)}\\0".encode("ascii") + raw).hexdigest()
+        blob = hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest()
         if len(raw) != row["bytes"] or blob != row["blob"]:
             raise ValueError(f"Named schema record differs from reviewed blob: {name}")
     if {p.name for p in folder.iterdir()} != expected:
