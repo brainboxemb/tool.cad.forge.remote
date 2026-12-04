@@ -47,6 +47,29 @@ def dispatch_profile(config: dict, requested: str, target: str) -> str:
     raise ValueError(f"Profile {profile} does not support {selected}")
 
 
+def assistant_desktop(actions) -> bool:
+    """The combined desktop/runtime feature graph is selected by Assistant gates."""
+    return bool(set(actions).intersection({
+        "assistant-preview-linux", "assistant-preview-windows", "package-assistant-preview",
+    }))
+
+
+def rust_cache_lane(actions) -> str:
+    """Match the actual Cargo feature graph, independent of profile name/platform.
+
+    Keep separate ordinary input-cache lanes for frozen sources and CAD archives.
+    Cargo fingerprints still validate every dependency; no cached test evidence.
+    """
+    actions = set(actions)
+    if "desktop-build" in actions:
+        return "full" if assistant_desktop(actions) else "full-native-v1"
+    if "mcp-ui-build" in actions:
+        return "ui-mcp-v1"
+    if "ui-build" in actions:
+        return "ui-desktop-v1"
+    return "runtime" if "runtime" in actions else "core"
+
+
 def runner_plan(root: Path, config: dict, plan: dict) -> dict:
     policy = config["runner"]
     selected = set(plan["actions"])
@@ -65,6 +88,7 @@ def runner_plan(root: Path, config: dict, plan: dict) -> dict:
     artifact = policy.get("artifact", {})
     paths = artifact.get("paths", []) if selected.intersection(artifact.get("actions", [])) else []
     return {**plan, "rust_enabled": bool(selected.intersection(policy["rust_actions"])),
+            "rust_cache_lane": rust_cache_lane(selected),
             "rust": config["toolchain"]["rust"], "input_key": fingerprint.hexdigest(),
             "cache_paths": list(dict.fromkeys(cache_paths)),
             "shared_input_key": shared_input_key, "shared_input_paths": shared_input_paths,
@@ -112,7 +136,7 @@ def provision_runner(root: Path, config: dict, plan: dict) -> None:
 
 def write_outputs(path: Path, plan: dict) -> None:
     with path.open("a", encoding="utf-8") as output:
-        for key in ("profile", "secondary_profile", "cache_lane", "rust", "input_key", "shared_input_key", "artifact_name"):
+        for key in ("profile", "secondary_profile", "cache_lane", "rust_cache_lane", "rust", "input_key", "shared_input_key", "artifact_name"):
             value = str(plan[key])
             if "\n" in value or "\r" in value:
                 raise ValueError("Invalid scalar output")

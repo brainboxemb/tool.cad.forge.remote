@@ -105,3 +105,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## File operations
 
 - [0114-file-worker.md](changes/0114-file-worker.md) — issue #114.
+
+## Rust cache lanes
+
+- [0175-feature-cache-lanes.md](changes/0175-feature-cache-lanes.md) — issue #175.

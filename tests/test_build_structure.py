@@ -6,7 +6,8 @@ import unittest
 import yaml
 
 from buildctl.configuration import read_config
-from buildctl.ci_support import runner_plan, write_outputs
+from buildctl.ci_support import runner_plan, write_outputs, rust_cache_lane
+from buildctl.plan import resolve
 
 
 class StructureTests(unittest.TestCase):
@@ -114,6 +115,34 @@ class StructureTests(unittest.TestCase):
             {"actions":["prepare-validation-test"],"paths":[".cache/test-worker"]})
         with self.assertRaisesRegex(ValueError, "overlap"):
             runner_plan(Path("."), config, base)
+
+    def test_rust_cache_lanes_follow_actual_cargo_feature_graph(self):
+        config = read_config(Path("build.yml"))
+        expected = {
+            "fast": "core", "plan": "core", "ui": "ui-desktop-v1",
+            "mcp-ui": "ui-mcp-v1", "mcp-cross": "ui-mcp-v1", "mcp-win": "ui-mcp-v1",
+            "validation-cross": "ui-mcp-v1", "validation-win": "ui-mcp-v1",
+            "runtime": "runtime", "native": "runtime",
+            "consumer": "full-native-v1", "consumer-native": "full-native-v1",
+            "full": "full-native-v1", "platform": "full-native-v1",
+            "preview": "full-native-v1", "qualify": "full-native-v1",
+            "assistant-preview": "full", "assistant-preview-win": "full",
+        }
+        for profile, lane in expected.items():
+            actions = resolve(config["actions"], config["profiles"][profile]["actions"])
+            self.assertEqual(rust_cache_lane(actions), lane, profile)
+            base = {"profile": profile, "actions": actions, "matrix": [],
+                    "secondary_profile": "", "cache_lane": "unchanged-input-lane"}
+            plan = runner_plan(Path("."), config, base)
+            self.assertEqual(plan["rust_cache_lane"], lane)
+            self.assertEqual(plan["cache_lane"], "unchanged-input-lane")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "outputs"
+            write_outputs(output, plan)
+            self.assertIn("rust_cache_lane=full", output.read_text())
+        action = (Path(".github/actions/build/action.yml")).read_text(encoding="utf-8")
+        self.assertIn("shared-key: ${{ steps.plan.outputs.rust_cache_lane }}", action)
+        self.assertIn("inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-", action)
 
     def test_validation_cache_same_exact_key_across_real_profiles(self):
         config = read_config(Path("build.yml"))
