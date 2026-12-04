@@ -1,0 +1,90 @@
+# Forge CAD Remote — software design
+
+Status: current architecture and approved direction, not a claim that the target is shipped. See [handoff](handoff.md) for exact dependency identities and [plan](plan.md) for remaining gates. Detailed rationale: [modular application proposal](changes/modular-runtime-integration.md), Remote #157/#158 and [Runtime architecture](https://github.com/brainboxemb/lib.rs.cad.forge.runtime/issues/73).
+
+## Scope
+
+Forge Remote is a document application for editing ForgeScript, with optional Assistant and SolidCraft integration. It is not a CAD geometry engine or a second Forge modeling API. Human and Assistant edit the same model representation. Forge DEV owns modeling semantics and backend translation; the shared Runtime owns Python evaluation and sandbox machinery; the consumer owns the CAD session, permissions, transaction and publication.
+
+## Current implementation
+
+```text
+Main document window (egui)
+  ├─ tabs / editor / Problems / Output / Parameters
+  ├─ docked Assistant or separate native OS viewport
+  ├─ local semantic command dispatcher
+  └─ application owner
+     ├─ Workspace + ForgeModel + revision/dirty state
+     ├─ Execution / retained ForgeRun results
+     ├─ ValidationService / revision-bound diagnostics
+     ├─ Assistant session + model grant
+     └─ injected integration boundaries
+        ├─ optional ACP child / local incoming HTTP MCP
+        ├─ optional local JSON-RPC control
+        ├─ validation-worker (zero-import WASM, no CAD)
+        └─ trusted native Run child → shared runtime → SolidCraft CLI
+             → private staging → verification → separate-tab publication
+```
+
+| Module(s) | Responsibility |
+| --- | --- |
+| `workspace.rs`, `forge_model.rs`, `document.rs` | Sole owner of source identity, revisions, dirty state and tab selection. |
+| `commands.rs`, `document_commands.rs`, `document_io.rs` | Shared semantic command contract, pure availability, in-memory edits and guarded file operations. |
+| `execution.rs`, `forge_run.rs`, `parameters.rs` | Asynchronous run coordination, immutable run history, confirmed/pending parameter values. |
+| `validation.rs`, `validation_worker.rs` | Debounced syntax and explicit semantic checks; current process adapter and strict diagnostic contract. |
+| `assistant.rs` and children | ACP conversation, discovery, process lifecycle, session-scoped model authorization. |
+| `model_access.rs`, `mcp_bridge.rs`, `mcp_server.rs`, `incoming_mcp.rs` | Owner-dispatched MCP model tools, scoped access and revocation. |
+| `forge_reference.rs` | Exact upstream Forge DEV modeling contract and provenance; not a new registry. |
+| `mcp.rs`, `native.rs`, `process_transport/` | Outgoing SolidCraft commands, native session, staging and bounded transport. |
+| `main.rs`, `*_ui.rs`, `theme.rs` | Native UI, composition and owner-loop coordination. Refactor large mixed responsibilities without creating additional model state. |
+
+## Model and window ownership
+
+The root document window owns Workspace. The Assistant is docked beside the editor by default; undocking moves the same session into a native OS viewport. Closing it revokes that session, not the document. Selection does not widen an Assistant grant. The model ID and revision identify source, not a native SolidCraft tab. Unsaved source and dirty confirmation are authoritative in Workspace. Local Run can prompt about dirty parameter drafts; direct/remote build cannot bypass confirmation. Retained run measurements refer to the exact verified run, not the currently active CAD document.
+
+## Protocols
+
+- ACP: Assistant client protocol for agent connection, messages, tool activities and cancellation; an installed agent retains its own OS permissions.
+- Incoming MCP: separately authenticated local access to permitted model and run data; revocable session grants; model edits remain in memory. An authorized model edit or validation is not authorization to execute or publish CAD.
+- Outgoing MCP: trusted adapter to a selected SolidCraft desktop and a private geometry session. Enforce exact host identity, bounded deadlines, no automatic retry, original-document preservation and independent verification.
+- Local JSON-RPC: optional owner-controlled test/control interface; shares the semantic commands, schema and enablement. Disabled unless explicitly configured.
+
+## Validation versus execution
+
+Syntax check compiles without executing authored code. Explicit model validation evaluates Forge model definitions and IR in the bounded zero-import WASM guest; no native CAD calls, no publication. Results are tied to the exact source revision; stale results cannot update the new revision. Unavailable is distinct from invalid and valid.
+
+Current Native Run executes only trusted local source via the shared embedded runtime. It is NOT a Python sandbox. AI-origin Run remains denied. Current general WASM execution is experimental, not a production route. Plugin mode is deferred; no silent fallback to native for untrusted source. A valid model/IR is not proof of valid geometry.
+
+## Target dependency direction
+
+```text
+Presentation and composition root
+    → application services / Workspace / command policies
+       → runtime port → qualified shared Forge Runtime / Wasmtime
+       → CAD port     → SolidCraft MCP / private transaction / publication
+       → Assistant port → ACP and scoped MCP
+```
+
+Use ordinary Rust modules; keep core independent of GUI, interpreter, actual provider and CAD wherever possible. One service per responsibility, injected ports for tests. Keep file operations at explicit boundaries. Compile expensive WASM work off the UI owner thread. Reuse shared library rather than reimplement Forge. Prefer one user-facing executable; statically linked library is sufficient for modularity. A separate process requires a concrete containment rationale because WASM does not isolate native host crashes. Measure native resource/failure containment and qualify the chosen integration before removing existing validation worker. Runtime #83 cleanup precedes #164; do not make current linked candidate default.
+
+A future qualified general execution path calls the existing Forge EmbeddedConnector with a native command name and structured arguments via a bounded WASM interface. Runtime owns the safe interpreter/ABI, Remote owns scoped CAD capabilities, deadlines and private transaction; SolidCraft owns actual geometry. Generic transport is not unrestricted MCP passthrough. Geometry-specific expected values belong in tests, not the application core. No production authorization until actual model/geometry/reopen and rollback gates pass. Same runtime semantics for both human and Assistant; the SolidCraft plugin uses a WIT adapter in its own repository.
+
+## Verification boundaries
+
+| Boundary | Independent test |
+| --- | --- |
+| Model, workspace, commands | Headless state/revision/dirty/permission tests. |
+| Validation scheduler | Injected validator, debounce, stale results and errors; actual guest separately. |
+| Execution orchestration | Injected backend, run states, stale refusal and history. |
+| Assistant / ACP / MCP | Scripted protocol peers, scoped access, cancellation and revocation; actual provider acceptance separately. |
+| Presentation | Real GUI with deterministic peers; layout/window/control tests. |
+| CAD adapter | Bounded transport tests and real isolated SolidCraft CLI, independent measurements and reopen. |
+| Integrated package | Exact binary and dependency identities, Linux GUI/native and Windows native/Assistant process tests; manual Windows GUI/provider acceptance separate. |
+
+Use existing [build profiles](developer_manual.md) and do not multiply them merely to label modules. Never replace real CAD acceptance with a stub or cached proof.
+
+## Durable decisions
+
+- Main stable, dev active; independent accepted milestones merge into dev. No release without qualified exact artifacts and explicit approval.
+- Pin Forge, Runtime, Rust and SolidCraft; immutable source and lock identity must agree. Update modeling reference together with the runtime.
+- No new execution grants, consumer pin change, or removal of worker is implied by this design.
