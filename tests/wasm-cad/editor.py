@@ -197,6 +197,81 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
                     assert abs(actual - expected) < .00001
                 catalog_results.append({"height_mm": height, "geometry": geometry_catalog, "retained": retained_catalog})
             assert catalog_path.read_bytes() == exact
+            # Actual CSG source, same generic editor and independent catalog reference.
+            csg_path = Path(__file__).resolve().parents[1] / "fixtures/catalog/csg-cube"
+            csg_exact = (csg_path / "model.py").read_bytes()
+            csg_source = csg_exact.decode("utf-8")
+            assert csg_source.count("size_mm = 50") == 1
+            baseline = json.loads((csg_path / "measurements.json").read_bytes())
+            edited = json.loads((csg_path / "parameter-verification.json").read_bytes())
+            assert edited["before_geometry"] == baseline
+            csg_results = []
+
+            def restore_original():
+                execute("document.activate", {"document_id": original["document_id"]})
+                assert cad("document.revision")["revision"] == original["revision"]
+                assert execute("inspect.measure") == original_geometry
+                connect()
+
+            def csg_run(size, reference):
+                restore_original()
+                source(csg_source if size == 50 else csg_source.replace("size_mm = 50", "size_mm = 60"))
+                rpc("build.start", error=-32000)
+                observed = run("success")
+                retained_csg = observed["run_history"]["selected"]
+                assert retained_csg["runtime"]["status"] == "completed"
+                assert retained_csg["runtime"]["delivered"] == 8
+                assert retained_csg["runtime"]["events_dropped"] == 0
+                assert retained_csg["current_revision"] is True
+                assert retained_csg["parameters"]["state"] == "available"
+                for rows in (observed["parameters"], retained_csg["parameters"]["parameters"]):
+                    user = {r["name"]: r for r in rows if r["source"] == "user"}
+                    assert set(user) == {"size_mm"}, user
+                    assert user["size_mm"]["unit"] == "mm"
+                    assert float(user["size_mm"]["expression"]) == size
+                assert observed["parameter_pending"] is None
+                geometry_csg = execute("inspect.measure")
+                assert cad("document.revision")["document_id"] != original["document_id"]
+                assert geometry_csg["bodies"][0]["name"] == "CsgCube"
+                retained_measurement = retained_csg["measurement"]["measurement"]
+                assert retained_measurement["bodies"][0]["body_id"] == "body-1"
+                assert "name" not in retained_measurement["bodies"][0]
+                for geometry in (geometry_csg, retained_measurement):
+                    assert geometry["body_count"] == 1
+                    body = geometry["bodies"][0]
+                    assert body["closed"]
+                    assert abs(body["volume_mm3"] - reference["volume_mm3"]) < .01
+                    assert len(body["bbox"]["min"]) == len(body["bbox"]["max"]) == 3
+                    for actual, expected in zip(body["bbox"]["min"] + body["bbox"]["max"],
+                                                reference["minimum"] + reference["maximum"]):
+                        assert abs(actual - expected) < .00001
+                rows = execute("parameters.list", {"filter": "all"})["parameters"]
+                user = [r for r in rows if r["source"] == "user"]
+                assert len(user) == 1 and user[0]["name"] == "size_mm"
+                assert len(user[0]["used_by"]) == 10
+                for command in ("parameters.add", "solid.sphere", "solid.box", "solid.cylinder",
+                                "solid.combine", "inspect.measure", "run.completed"):
+                    assert command in observed["communication"]
+                csg_results.append({"size_mm": size, "geometry": geometry_csg, "retained": retained_csg})
+
+            csg_run(50, baseline[0])
+            csg_run(60, edited["edits"][0]["after_geometry"][0])
+            restore_original()
+            source("from _forge_host import call\n"
+                   "call('solid.sphere','{\"radius\":10,\"center\":[0,0,0],\"body_name\":\"Body\",\"operation\":\"new\"}')\n"
+                   "call('solid.box','{\"length\":10,\"width\":10,\"height\":10,\"center\":[0,0,0],\"targets\":[\"Foreign\"],\"operation\":\"intersect\"}')\n")
+            tabs = execute("document.list")
+            denied = run("unknown_or_failed")
+            assert denied["run_history"]["selected"]["runtime"]["status"] == "denied"
+            assert denied["run_history"]["selected"]["runtime"]["delivered"] == 1
+            assert denied["run_history"]["selected"]["measurement"]["state"] == "unavailable"
+            assert execute("document.list") == tabs
+            assert execute("inspect.measure") == original_geometry
+            csg_run(50, baseline[0])
+            assert (csg_path / "model.py").read_bytes() == csg_exact
+            execute("document.activate", {"document_id": original["document_id"]})
+            assert cad("document.revision")["revision"] == original["revision"]
+            assert execute("inspect.measure") == original_geometry
             focus()
             ticket = rpc("ui.screenshot")
             capture = wait(lambda: rpc("ui.screenshot_status", {"capture_id": ticket["capture_id"]}),
@@ -205,7 +280,9 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
             Path("build/wasm-editor.png").write_bytes(base64.b64decode(capture["image"]["base64"], validate=True))
             report.write_text(json.dumps({"result": "passed", "cases": [
                 "local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
-                "local-catalog-box", "local-catalog-height-variant"], "catalog": catalog_results,
+                "local-catalog-box", "local-catalog-height-variant", "local-csg-original",
+                "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"],
+                "catalog": catalog_results, "csg": csg_results,
                 "source_revision": revision, "original_geometry": original_geometry,
                 "published_geometry": geometry, "retained": retained,
                 "recovery": recovered["run_history"]["selected"]}, indent=2))

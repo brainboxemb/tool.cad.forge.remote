@@ -189,14 +189,28 @@ def test(cli):
     named_reference = verify_named_reference()
     editor_contract = ROOT / "src/wasm_editor_contract"
     catalog_contract = ROOT / "tests/fixtures/catalog/simple-box"
-    for filename in ("manifest.json", "parameters.add.json"):
-        if (editor_contract / filename).read_bytes() != (catalog_contract / filename).read_bytes():
-            raise ValueError(f"Editor grant differs from qualified catalog: {filename}")
-    if {p.name for p in editor_contract.iterdir()} != {"manifest.json", "parameters.add.json"}:
+    # Exact union of the already reviewed Simple Box and CSG fixture grants.
+    simple_raw = (catalog_contract / "manifest.json").read_bytes()
+    if hashlib.sha1(f"blob {len(simple_raw)}".encode("ascii") + bytes(1) + simple_raw).hexdigest() != "37537db8eae89fba410725567cfc0ad40325b754":
+        raise ValueError("Simple Box grant differs from reviewed policy")
+    simple = json.loads(simple_raw)
+    csg_folder = ROOT / "tests/fixtures/catalog/csg-cube"
+    csg = json.loads((csg_folder / "manifest.json").read_bytes())
+    expected = json.loads((csg_folder / "manifest.json").read_bytes())
+    for name in ("solid.box", "solid.sphere"):
+        expected["commands"][name]["variants"] = [
+            {"transition": "create", "operation": "new", "fields": fields}
+            for fields in simple["commands"][name]["variants"]
+        ] + csg["commands"][name]["variants"]
+    if json.loads((editor_contract / "manifest.json").read_bytes()) != expected:
+        raise ValueError("Editor grant differs from exact reviewed catalog union")
+    for filename, folder in (("parameters.add.json", catalog_contract),
+                             ("solid.cylinder.json", csg_folder), ("solid.combine.json", csg_folder)):
+        if (editor_contract / filename).read_bytes() != (folder / filename).read_bytes():
+            raise ValueError(f"Editor schema differs from qualified catalog: {filename}")
+    if {p.name for p in editor_contract.iterdir()} != {
+            "manifest.json", "parameters.add.json", "solid.cylinder.json", "solid.combine.json"}:
         raise ValueError("Unexpected editor grant inventory")
-    editor_manifest = (editor_contract / "manifest.json").read_bytes()
-    if hashlib.sha1(f"blob {len(editor_manifest)}".encode("ascii") + bytes(1) + editor_manifest).hexdigest() != "37537db8eae89fba410725567cfc0ad40325b754":
-        raise ValueError("Editor manifest differs from reviewed policy")
     before = digest(LOCK)
     # The runner has independently built and qualified the shared module.
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
@@ -291,6 +305,29 @@ def test(cli):
             or any(r["native"]["saved"] is not False for r in catalog_rows[2:5])
             or any(r["native"]["saved_file_unchanged"] is not True for r in catalog_rows[:2] + catalog_rows[5:])):
         raise ValueError("Incomplete authored catalog Runtime evidence")
+    csg_folder = ROOT / "tests/fixtures/catalog/csg-cube"
+    for filename, expected_blob in (
+            ("model.py", "258e3ac5051fe4773d5c1395245394b26983a890"),
+            ("solidcraft.json", "3fcf60cc3a2f7022fbba8a205c1012627023579a"),
+            ("measurements.json", "9b782ce543ba9c3a6ae695c6b288d1099ac93996"),
+            ("parameter-verification.json", "a59679fd9ac6b1b813b998bc6a76eee8d1ca795f"),
+            ("manifest.json", "42bf419be1c6b13a85a3338ab2d6b4fa9e03bc31"),
+            ("solid.cylinder.json", "ac06632cf4f1eb60fe2aeabc172902f175636f8d"),
+            ("solid.combine.json", "f7d8ba96b8fb1cd26408232ec6b2275baa2a1160")):
+        raw = (csg_folder / filename).read_bytes()
+        if hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest() != expected_blob:
+            raise ValueError(f"Exact CSG fixture identity changed: {filename}")
+    csg_cases = ["csg-original", "csg-size-variant", "csg-foreign-target", "csg-duplicate-tools", "csg-fresh-recovery"]
+    csg_rows = actual["csg_catalog_cases"]
+    if ([r["name"] for r in csg_rows] != csg_cases
+            or [r["metrics"]["status"] for r in csg_rows] != ["completed", "completed", "denied", "denied", "completed"]
+            or [r["metrics"]["delivered"] for r in csg_rows] != [8, 8, 1, 2, 8]
+            or any(r["published"] is not False or r["native"]["published"] is not False
+                   or r["native"]["stage"]["cleanup_verified"] is not True
+                   or r["metrics"]["sink_failed"] or r["metrics"]["events_dropped"] for r in csg_rows)
+            or any(r["native"]["saved"] is not False for r in csg_rows[2:4])
+            or any(r["native"]["saved_file_unchanged"] is not True for r in csg_rows[:2] + csg_rows[4:])):
+        raise ValueError("Incomplete authored CSG Runtime evidence")
     # Keep private qualification separate from actual desktop publication.
     desktops = [p for p in (ROOT / ".host").rglob("solidcraft") if p.is_file()]
     if len(desktops) != 1:
@@ -327,13 +364,14 @@ def test(cli):
     editor_evidence = json.loads(editor_report.read_text())
     if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [
             "local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
-            "local-catalog-box", "local-catalog-height-variant"]:
+            "local-catalog-box", "local-catalog-height-variant", "local-csg-original",
+            "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"]:
         raise ValueError("Incomplete actual editor Run qualification")
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
-        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases, "catalog_cases": catalog_cases,
+        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases, "catalog_cases": catalog_cases, "csg_catalog_cases": csg_cases,
         "publication_cases": publication_cases, "publication_report_sha256": digest(publication_report),
         "editor_report_sha256": digest(editor_report), "editor_sha256": digest(editor), "editor_identity": identity,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
