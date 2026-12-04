@@ -157,7 +157,9 @@ class StructureTests(unittest.TestCase):
     def test_rust_cache_lanes_follow_actual_cargo_feature_graph(self):
         config = read_config(Path("build.yml"))
         expected = {
-            "fast": "core", "plan": "core", "ui": "ui-desktop-v1",
+            "fast": "core", "plan": "core",
+            "release-inventory": "core", "dependency-licenses": "dependency-metadata",
+            "dependency-licenses-platform": "dependency-metadata", "ui": "ui-desktop-v1",
             "mcp-ui": "ui-mcp-v1", "mcp-cross": "ui-mcp-v1", "mcp-win": "ui-mcp-v1",
             "validation-cross": "ui-mcp-v1", "validation-win": "ui-mcp-v1",
             "runtime": "runtime", "native": "runtime",
