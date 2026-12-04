@@ -4,7 +4,7 @@ Status: release preparation policy, not an authorized release. As of the 2026-12
 
 ## Version and compatibility
 
-Use Semantic Versioning for Forge CAD Remote independently of Forge DEV and the shared Runtime. An app version alone never identifies the exact runtime or CAD compatibility. A release must have a qualified main commit, a matching Cargo version, a dated changelog section, a tag and a GitHub Release only after explicit maintainer approval. Previews keep their development build identity; do not rename a preview ZIP into a release.
+Use Semantic Versioning for Forge CAD Remote independently of Forge DEV and the shared Runtime. Root workspace.package.version is the single application release version; update the corresponding local package identity in Cargo.lock only as part of explicit version preparation. Package metadata is inherited, not repeated in a second version file. An app version alone never identifies the exact runtime or CAD compatibility. A release must have a qualified main commit, a matching Cargo version, a dated changelog section, a tag and a GitHub Release only after explicit maintainer approval. Previews keep their development build identity; do not rename a preview ZIP into a release.
 
 Record the following for each supported platform/architecture:
 

@@ -129,3 +129,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Real WASM/CAD regression harness
 
 - [0184-wasm-regression-harness.md](changes/0184-wasm-regression-harness.md) — issue #184.
+
+## Shared Rust workspace infrastructure
+
+- [0188-cargo-workspace-infrastructure.md](changes/0188-cargo-workspace-infrastructure.md) — issue #179 (follow-up to 0179).

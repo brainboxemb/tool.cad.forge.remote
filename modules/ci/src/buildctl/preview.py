@@ -5,8 +5,8 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
-import tomllib
 from . import validation_package
+from .identity import package_version
 
 
 REQUIRED_NATIVE_CASES = frozenset({
@@ -74,7 +74,7 @@ def package(root: Path, binary: Path, config: dict, *, assistant=False) -> dict:
     (examples / "box.py").write_text("from forge import Box\nmodel = Box(20, 10, 5)\n", encoding="utf-8")
     (examples / "syntax_error.py").write_text("from forge import Box\nmodel = Box(\n", encoding="utf-8")
     (examples / "invalid_box.py").write_text("from forge import Box\nmodel = Box(0, 10, 5)\n", encoding="utf-8")
-    version = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    version = package_version(root)
     manifest = {"status": "experimental-native-preview", "platform": platform.system(), "version": version,
                 "remote_commit": revision, "shared_runtime": config["shared_runtime"],
                 "build_identity": identity,
