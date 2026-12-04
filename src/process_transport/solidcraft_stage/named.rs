@@ -1,6 +1,6 @@
 //! Private named CAD transaction. Remote owns admission and actual body identity;
 //! the compatibility runtime independently checks the same scope during migration.
-use super::{Budget, CALL, RUN, Session, StageFailure, read_saved};
+use super::{Budget, CALL, RUN, SchemaBudget, Session, StageFailure, read_saved};
 use serde_json::{Value,json};
 use crate::execution::StageRequest;
 use std::{collections::{BTreeMap,BTreeSet},path::{Path,PathBuf},time::{Duration,Instant}};
@@ -34,15 +34,20 @@ impl NamedStage {
         let workspace = tempfile::tempdir().map_err(|_|StageFailure::Backend)?;
         let root = workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
         let deadline=deadline.min(Instant::now()+RUN);
-        let mut session = Session::start_bounded(cli,&root,None,deadline,24,48,48*1024)?;
+        let sizes=schemas.keys().map(|name|contract["commands"][name]["bytes"].as_u64()
+            .and_then(|n|usize::try_from(n).ok()).ok_or(StageFailure::Policy))
+            .collect::<Result<Vec<_>,_>>()?;
+        let schema_budget=SchemaBudget::for_records(sizes.iter().copied()).ok_or(StageFailure::Quota)?;
+        let mut session = Session::start_with_schema(cli,&root,None,deadline,24,48,48*1024,schema_budget)?;
         let actual = session.tool("version",json!({}),Budget::HostOnly,deadline)?;
         let version = actual["version"].as_str().ok_or(StageFailure::Backend)?;
         if actual["mode"] != "headless" || contract["backend_version"] != version {
             return Err(StageFailure::Policy);
         }
-        for (name,expected) in schemas {
+        for ((name,expected),bytes) in schemas.iter().zip(sizes) {
+            let frame=SchemaBudget::record(bytes).ok_or(StageFailure::Quota)?;
             let actual = session.tool("execute",json!({"command":"engine.describe",
-                "params":{"command":name}}),Budget::HostOnly,deadline)?;
+                "params":{"command":name}}),Budget::Schema(frame),deadline)?;
             if !matches_schema(name,&actual,expected) { return Err(StageFailure::Policy); }
         }
         Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),policy,failure:None,version:version.to_owned(),
