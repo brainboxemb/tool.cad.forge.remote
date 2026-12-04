@@ -3,9 +3,10 @@ use crate::{document_io, mcp::MAX_SOURCE};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone,Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Document {
     source: String,
+    model_name:Option<String>,
     saved: String,
     path: Option<PathBuf>,
     revision: u64,
@@ -13,6 +14,8 @@ pub struct Document {
 }
 
 impl Document {
+    pub(crate) fn model_name(&self)->Option<&str>{self.model_name.as_deref()}
+    pub(crate) fn set_model_name(&mut self,name:String){self.model_name=Some(name);}
     pub fn source(&self) -> &str { &self.source }
     pub fn path(&self) -> Option<&Path> { self.path.as_deref() }
     pub fn revision(&self) -> u64 { self.revision }

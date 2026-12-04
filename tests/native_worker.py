@@ -1,4 +1,6 @@
 """Qualify the exact embedded runtime executable against independent native geometry."""
+import argparse
+from functools import partial
 import hashlib
 import json
 import math
@@ -8,6 +10,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
+
+from native_schedule import run_cases
 
 from solidcraft_host import executable
 import flange_geometry
@@ -207,9 +212,106 @@ def check_vent_edits(remote, cli, root, design):
     return {"before":before,"after":after,"changes":changes,"source_preserved":True}
 
 
+def positive_case(remote, cli, flange_contract, name, source, volumes, root):
+    workspace = root / "build"
+    entry = {"expected_volumes_mm3": volumes, "result": "failed"}
+    try:
+        workspace.mkdir()
+        reply = worker(remote, cli, source, workspace)
+        entry["worker"] = reply
+        assert reply["ok"] is True, reply
+        assert reply["result"]["native_calls"] > 0, reply
+        trace = reply["communication"]
+        assert isinstance(trace, list) and 0 < len(trace) <= 200, trace
+        assert any("Staging MCP" in line for line in trace), trace
+        assert any("tools/call save" in line and "ok" in line for line in trace), trace
+        if name == "box":
+            assert "hello from model" in reply["result"]["log"]["text"], reply
+        check_volumes(reply["result"]["volumes_mm3"], volumes)
+        design = workspace / "model.sc"
+        assert design.is_file()
+        entry["design_sha256"] = hashlib.sha256(design.read_bytes()).hexdigest()
+        commands = [("inspect.measure", {})]
+        if name == "parametric_box":
+            commands += [("parameters.list", {"filter":"user"}),
+                         ("parameters.change", {"name":"width_mm","expression":80}),
+                         ("inspect.measure", {})]
+        results = native_commands(cli, design, commands)
+        entry["independent_measure"] = results[0]
+        check_measure(results[0], volumes)
+        if name == "parametric_box":
+            entry["parameter_snapshot"] = results[1]
+            assert any(row["name"] == "width_mm" and row["display_value"] == 60
+                       for row in results[1]["parameters"]), results[1]
+            entry["parameter_change"] = results[2]
+            entry["after_change_measure"] = results[3]
+            assert not results[2]["errors"] and results[2]["recomputed"] >= 1, results[2]
+            check_measure(results[3], [74 * 77 * 10])
+            original = design.read_bytes()
+            valid = root / "parameter-stage-valid"
+            changed = parameter_stage(remote, cli, design, results[1], valid, {"width_mm":80})
+            assert changed["ok"] is True, changed
+            check_measure(changed["result"]["measure"], [74 * 77 * 10])
+            check_measure(native_commands(cli, valid / "edited.sc",
+                         [("inspect.measure", {})])[0], [74 * 77 * 10])
+            assert design.read_bytes() == original
+            for case, values in [("derived", {"inner_mm":80}), ("invalid", {"height_mm":0})]:
+                dest = root / ("parameter-stage-" + case)
+                refused = parameter_stage(remote, cli, design, results[1], dest, values)
+                assert refused["ok"] is False, refused
+                assert not (dest / "edited.sc").exists()
+                assert design.read_bytes() == original
+            entry["staged_parameter_edit"] = changed["result"]
+            entry["staged_parameter_refusals"] = ["derived", "invalid"]
+
+        if name in ("consumer_plate", "consumer_bracket"):
+            entry["staged_consumer_edit"] = check_consumer_edits(remote, cli, root, design, name)
+        if name.startswith("shape_pattern_"):
+            entry["pattern_centers"] = check_body_pattern(results[0],name)
+        if name=="direct_vent_pattern":
+            entry["staged_vent_edit"]=check_vent_edits(remote,cli,root,design)
+        if name=="bolted_flange":
+            entry["native_command_counts"]=flange_geometry.verify_trace(trace,flange_contract)
+            entry["staged_flange_edits"]=flange_geometry.verify_staged_edits(
+                native_commands,parameter_stage,remote,cli,root,design)
+        if name.startswith("component_enum_"):
+            variant=name.removeprefix("component_enum_")
+            entry["enum_trace"]=enum_geometry.verify_trace(trace,variant)
+            entry["enum_geometry"]=enum_geometry.verify_staged_edit(
+                native_commands,parameter_stage,remote,cli,root,design,variant)
+        entry["result"] = "passed"
+    except Exception as exc:
+        entry["error"] = str(exc)
+    return entry
+
+
+def negative_case(remote, cli, name, source, code, root):
+    workspace = root / "build"
+    entry = {"expected_code": code, "result": "failed"}
+    try:
+        workspace.mkdir()
+        reply = worker(remote, cli, source, workspace)
+        entry["worker"] = reply
+        assert reply["ok"] is False, reply
+        assert isinstance(reply["error"], dict), reply
+        assert reply["error"]["code"] == code, reply
+        assert isinstance(reply["communication"], list)
+        assert not any("tools/call save" in line for line in reply["communication"])
+        assert not (workspace / "model.sc").exists(), reply
+        entry["result"] = "passed"
+    except Exception as exc:
+        entry["error"] = str(exc)
+    return entry
+
+
 def main():
-    remote = Path(sys.argv[1]).resolve()
-    cli = executable(Path(sys.argv[2]), "solidcraft-cli")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("remote", type=Path)
+    parser.add_argument("host", type=Path)
+    parser.add_argument("--jobs", type=int, choices=range(1, 5), default=1)
+    args = parser.parse_args()
+    remote = args.remote.resolve()
+    cli = executable(args.host, "solidcraft-cli")
     fixtures = Path(__file__).parent / "fixtures" / "models"
     plate_area = 100 * 60 - (4 - math.pi) * 2**2 - 4 * math.pi * 4**2
     flange_contract = flange_geometry.load_contract()
@@ -262,104 +364,30 @@ def main():
             root = Path(directory)
             evidence["workspace_input"] = str(root)
             evidence["workspace_resolved"] = str(root.resolve(strict=True))
-            for name, (source, volumes) in cases.items():
-                workspace = root / name
-                workspace.mkdir()
-                entry = {"expected_volumes_mm3":volumes, "result":"failed"}
+            tasks = {
+                name: partial(positive_case, remote, cli, flange_contract, name, source, volumes)
+                for name, (source, volumes) in cases.items()
+            }
+            tasks.update({name: partial(negative_case, remote, cli, name, source, code)
+                          for name, (source, code) in negative.items()})
+            # Long independent cases go first to reduce the final serial tail.
+            heavy = ("bolted_flange", "direct_vent_pattern", "consumer_bracket",
+                     "consumer_plate", "parametric_box")
+            order = [*heavy, *(name for name in tasks if name not in heavy)]
+            started = time.monotonic()
+            evidence["workers"] = args.jobs
+            for name, entry in run_cases(root, [(name, tasks[name]) for name in order], args.jobs):
                 evidence["cases"][name] = entry
-                try:
-                    reply = worker(remote, cli, source, workspace)
-                    entry["worker"] = reply
-                    assert reply["ok"] is True, reply
-                    assert reply["result"]["native_calls"] > 0, reply
-                    trace = reply["communication"]
-                    assert isinstance(trace, list) and 0 < len(trace) <= 200, trace
-                    assert any("Staging MCP" in line for line in trace), trace
-                    assert any("tools/call save" in line and "ok" in line for line in trace), trace
-                    if name == "box":
-                        assert "hello from model" in reply["result"]["log"]["text"], reply
-                    check_volumes(reply["result"]["volumes_mm3"], volumes)
-                    design = workspace / "model.sc"
-                    assert design.is_file()
-                    entry["design_sha256"] = hashlib.sha256(design.read_bytes()).hexdigest()
-                    commands = [("inspect.measure", {})]
-                    if name == "parametric_box":
-                        commands += [("parameters.list", {"filter":"user"}),
-                                     ("parameters.change", {"name":"width_mm","expression":80}),
-                                     ("inspect.measure", {})]
-                    results = native_commands(cli, design, commands)
-                    entry["independent_measure"] = results[0]
-                    check_measure(results[0], volumes)
-                    if name == "parametric_box":
-                        entry["parameter_snapshot"] = results[1]
-                        assert any(row["name"] == "width_mm" and row["display_value"] == 60
-                                   for row in results[1]["parameters"]), results[1]
-                        entry["parameter_change"] = results[2]
-                        entry["after_change_measure"] = results[3]
-                        assert not results[2]["errors"] and results[2]["recomputed"] >= 1, results[2]
-                        check_measure(results[3], [74 * 77 * 10])
-                        original = design.read_bytes()
-                        valid = root / "parameter-stage-valid"
-                        changed = parameter_stage(remote, cli, design, results[1], valid, {"width_mm":80})
-                        assert changed["ok"] is True, changed
-                        check_measure(changed["result"]["measure"], [74 * 77 * 10])
-                        check_measure(native_commands(cli, valid / "edited.sc",
-                                     [("inspect.measure", {})])[0], [74 * 77 * 10])
-                        assert design.read_bytes() == original
-                        for case, values in [("derived", {"inner_mm":80}), ("invalid", {"height_mm":0})]:
-                            dest = root / ("parameter-stage-" + case)
-                            refused = parameter_stage(remote, cli, design, results[1], dest, values)
-                            assert refused["ok"] is False, refused
-                            assert not (dest / "edited.sc").exists()
-                            assert design.read_bytes() == original
-                        entry["staged_parameter_edit"] = changed["result"]
-                        entry["staged_parameter_refusals"] = ["derived", "invalid"]
-
-                    if name in ("consumer_plate", "consumer_bracket"):
-                        entry["staged_consumer_edit"] = check_consumer_edits(remote, cli, root, design, name)
-                    if name.startswith("shape_pattern_"):
-                        entry["pattern_centers"] = check_body_pattern(results[0],name)
-                    if name=="direct_vent_pattern":
-                        entry["staged_vent_edit"]=check_vent_edits(remote,cli,root,design)
-                    if name=="bolted_flange":
-                        entry["native_command_counts"]=flange_geometry.verify_trace(trace,flange_contract)
-                        entry["staged_flange_edits"]=flange_geometry.verify_staged_edits(
-                            native_commands,parameter_stage,remote,cli,root,design)
-                    if name.startswith("component_enum_"):
-                        variant=name.removeprefix("component_enum_")
-                        entry["enum_trace"]=enum_geometry.verify_trace(trace,variant)
-                        entry["enum_geometry"]=enum_geometry.verify_staged_edit(
-                            native_commands,parameter_stage,remote,cli,root,design,variant)
-                    entry["result"] = "passed"
-                except Exception as exc:
-                    entry["error"] = str(exc)
-                    print(f"{name}: {exc}", flush=True)
+                if entry["result"] != "passed":
                     failures.append(name)
-                finally:
-                    report.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
-                print(name, entry["result"], flush=True)
-            for name, (source, code) in negative.items():
-                workspace = root / name
-                workspace.mkdir()
-                entry = {"expected_code":code, "result":"failed"}
-                evidence["cases"][name] = entry
-                try:
-                    reply = worker(remote, cli, source, workspace)
-                    entry["worker"] = reply
-                    assert reply["ok"] is False, reply
-                    assert isinstance(reply["error"], dict), reply
-                    assert reply["error"]["code"] == code, reply
-                    assert isinstance(reply["communication"], list)
-                    assert not any("tools/call save" in line for line in reply["communication"])
-                    assert not (workspace / "model.sc").exists(), reply
-                    entry["result"] = "passed"
-                except Exception as exc:
-                    entry["error"] = str(exc)
-                    print(f"{name}: {exc}", flush=True)
-                    failures.append(name)
-                finally:
-                    report.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
-                print(name, entry["result"], flush=True)
+                    print(f"{name}: {entry.get('error', 'failed')}", flush=True)
+                print(name, entry["result"], f"({entry['seconds']:.2f}s)", flush=True)
+                # Only the owner writes the combined report.
+                report.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+            evidence["case_wall_seconds"] = round(time.monotonic() - started, 3)
+            evidence["case_sum_seconds"] = round(sum(row["seconds"] for row in evidence["cases"].values()), 3)
+            assert set(evidence["cases"]) == set(tasks), "Incomplete native qualification"
+            evidence["cases"] = {name: evidence["cases"][name] for name in tasks}
         assert not failures, f"Native cases failed: {failures}; see {report}"
         evidence["result"] = "passed"
     finally:

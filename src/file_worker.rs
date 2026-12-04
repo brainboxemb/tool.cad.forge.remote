@@ -43,8 +43,7 @@ pub struct Job{
     receiver:Receiver<Completion>,
 }
 pub struct Completion{
-    revision:u64,
-    active:u64,
+    baseline:Workspace,
     workspace:Workspace,
     result:Result<Value,String>,
     opens:bool,
@@ -57,13 +56,12 @@ impl Job{
     }
     fn spawn(workspace:&Workspace,opens:bool,work:impl FnOnce(&mut Workspace)->Result<Value,String>+Send+'static,
         wake:impl FnOnce()+Send+'static)->Result<Self,String>{
-        let revision=workspace.revision();
-        let active=workspace.active_id();
-        let mut snapshot=workspace.clone();
+        let baseline=workspace.clone();
+        let mut snapshot=baseline.clone();
         let (sender,receiver)=mpsc::sync_channel(1);
         thread::Builder::new().name("editor-file-io".into()).spawn(move||{
             let result=work(&mut snapshot);
-            let _=sender.send(Completion{revision,active,workspace:snapshot,result,opens});
+            let _=sender.send(Completion{baseline,workspace:snapshot,result,opens});
             wake();
         }).map_err(|error|format!("Cannot start file worker: {error}"))?;
         Ok(Self{receiver})
@@ -80,11 +78,12 @@ impl Job{
 impl Completion{
     /// Partial successful saves/opens are reflected even if a later item failed.
     /// A stale result must never overwrite a newer editor; writes may already be on disk.
+    /// Compare complete owner state, including path/dirty/origin changes that do not bump revision.
     pub fn commit(self,owner:&mut Workspace)->Result<(bool,Result<Value,String>),String>{
-        if owner.revision()!=self.revision||owner.active_id()!=self.active{
+        if *owner!=self.baseline{
             return Err("File result no longer matches editor; verify disk before retrying".into());
         }
-        let changed=self.opens&&(self.result.is_ok()||self.workspace.revision()!=self.revision);
+        let changed=self.opens&&(self.result.is_ok()||self.workspace.revision()!=self.baseline.revision());
         *owner=self.workspace;
         Ok((changed,self.result))
     }
@@ -119,6 +118,27 @@ mod tests{
         assert!(wait(&job).commit(&mut workspace).is_err());
         assert_eq!(workspace.source(),"new owner");
     }
+    #[test]
+    fn unchanged_revision_does_not_hide_origin_or_save_metadata_changes(){
+        let temp=tempfile::tempdir().unwrap();
+        let mut owner=Workspace::default();
+        owner.set_source("original",0,false).unwrap();
+        let revision=owner.revision();
+        let job=Job::spawn(&owner,false,|_|Ok(Value::Null),||{}).unwrap();
+        owner.mark_ai_origin();
+        assert_eq!(owner.revision(),revision);
+        assert!(wait(&job).commit(&mut owner).is_err());
+        assert!(owner.ai_origin()&&!owner.can_build());
+        let job=Job::spawn(&owner,false,|_|Ok(Value::Null),||{}).unwrap();
+        let path=temp.path().join("saved.py");
+        owner.save_as(path.clone(),false).unwrap();
+        assert_eq!(owner.revision(),revision);
+        assert!(wait(&job).commit(&mut owner).is_err());
+        assert!(!owner.dirty());
+        assert_eq!(owner.path(),Some(path.canonicalize().unwrap().as_path()));
+        assert!(owner.ai_origin()&&!owner.can_build());
+    }
+
     #[test]
     fn remote_file_io_preserves_no_clobber_and_ai_origin(){
         let temp=tempfile::tempdir().unwrap();

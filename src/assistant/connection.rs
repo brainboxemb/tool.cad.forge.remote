@@ -17,6 +17,7 @@ const MAX_TURNS:usize=8;
 pub struct Launch {
     pub executable:PathBuf,
     pub arguments:Vec<String>,
+    /// Empty selects the existing application executable directory; an override is explicit.
     pub directory:PathBuf,
 }
 pub enum Command {
@@ -30,6 +31,8 @@ pub enum Command {
 pub struct Turn {
     pub user:String,
     pub events:Vec<Event>,
+    pub started:Instant,
+    pub finished:Option<Instant>,
 }
 #[derive(Clone,Default)]
 pub struct Snapshot {
@@ -52,9 +55,9 @@ pub struct Connection {
 impl Connection {
     pub fn start(launch:Launch)->Result<Self,String>{Self::start_with_grant(launch,None)}
     pub fn start_with_grant(launch:Launch,grant:Option<McpGrant>)->Result<Self,String>{
-        if !executable_supported(&launch.executable)||!launch.executable.is_absolute()||!launch.directory.is_absolute()||launch.arguments.len()>64
+        if !executable_supported(&launch.executable)||!launch.executable.is_absolute()||(!launch.directory.as_os_str().is_empty()&&!launch.directory.is_absolute())||launch.arguments.len()>64
             ||launch.arguments.iter().any(|a|a.len()>4096||a.chars().any(char::is_control)){
-            return Err("Select an absolute executable and working directory.".into());
+            return Err("Select an absolute executable and, if specified, an absolute working directory.".into());
         }
         let (commands,rx)=mpsc::sync_channel(4);
         let stop=Arc::new(AtomicBool::new(false));
@@ -131,14 +134,31 @@ fn sync(state:&mut Snapshot,session:&Session){
     state.config=session.config().to_vec();
     state.config_status=session.config_status();
     state.attachments=session.attachments().to_vec();
-    if let Some(last)=state.turns.last_mut(){last.events=session.events().to_vec();}
+    if let Some(last)=state.turns.last_mut(){
+        last.events=session.events().to_vec();
+        if last.finished.is_none()&&last.events.contains(&Event::Ended){last.finished=Some(Instant::now());}
+    }
 }
-fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
-    shared:&Mutex<Arc<Snapshot>>,state:&mut Snapshot)->Result<(),String>{
-    let cwd=launch.directory.canonicalize().map_err(|_|"Working directory is unavailable")?;
+fn working_directory(override_path:&std::path::Path)->Result<PathBuf,String>{
+    // ACP requires a real cwd even when the user has no filesystem project.
+    // Never create a directory, use the shell's inherited cwd, or fall back to home.
+    let directory=if override_path.as_os_str().is_empty(){
+        let executable=std::env::current_exe().map_err(|_|"Application directory unavailable")?;
+        executable.parent().ok_or("Application directory unavailable")?.to_owned()
+    }else{
+        if !override_path.is_absolute(){return Err("Working directory must be absolute".into());}
+        override_path.to_owned()
+    };
+    let cwd=directory.canonicalize().map_err(|_|"Working directory is unavailable")?;
     #[cfg(windows)]
     let cwd=ordinary_drive_path(cwd)?;
     if !cwd.is_dir(){return Err("Working directory is not a directory".into());}
+    Ok(cwd)
+}
+
+fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
+    shared:&Mutex<Arc<Snapshot>>,state:&mut Snapshot)->Result<(),String>{
+    let cwd=working_directory(&launch.directory)?;
     let cwd_text=cwd.to_str().ok_or("Working directory is not UTF-8")?;
     if stop.load(Ordering::Acquire){return Ok(());}
     let mut command=crate::process::quiet_command(&launch.executable);
@@ -148,7 +168,7 @@ fn run(launch:Launch,grant:Option<McpGrant>,rx:mpsc::Receiver<(u64,Command)>,sto
         .env_remove("FORGE_REMOTE_MCP_TOKEN");
     let limits=Limits{request:32*1024,reply:64*1024,total_in:2*1024*1024,total_out:16*1024*1024,
         stderr:1024*1024,requests:512,frames:8192,call:WRITE,run:LIFETIME,cleanup:Duration::from_secs(3)};
-    let mut peer=Peer::launch_group(command,limits).map_err(|e|format!("Agent launch failed: {e:?}"))?;
+    let mut peer=Peer::launch_streaming(command,limits).map_err(|e|format!("Agent launch failed: {e:?}"))?;
     let result=conversation(&mut peer,cwd_text,grant.as_ref(),rx,stop,shared,state);
     stop.store(true,Ordering::Release);
     peer.close_group().map_err(|_|"Agent process or pipe cleanup could not be verified; restart Remote before reconnecting".to_owned())?;
@@ -179,7 +199,7 @@ fn conversation(peer:&mut Peer,cwd:&str,grant:Option<&McpGrant>,rx:mpsc::Receive
                             Ok(message)=>{
                                 send(peer,message)?;
                                 if state.turns.len()>=MAX_TURNS{state.turns.remove(0);}
-                                state.turns.push(Turn{user:text,events:Vec::new()});
+                                state.turns.push(Turn{user:text,events:Vec::new(),started:Instant::now(),finished:None});
                                 deadline=Some(Instant::now()+TURN);
                             }
                             Err(_)=>{accepted=false;}
@@ -279,7 +299,9 @@ mod windows_tests{
         wait(&c,|s|s.config_status==ConfigStatus::Confirmed);
         c.submit(Command::Prompt("first turn".into())).unwrap();
         wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|!t.events.is_empty()));
-        wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        let first=wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        assert_eq!(first.turns[0].events,vec![Event::Text("First response".into()),
+            Event::Tool{id:"streamed-tool".into(),title:"Inspect model".into(),status:super::super::ToolStatus::Completed},Event::Ended]);
         c.submit(Command::Prompt("second turn".into())).unwrap();
         wait(&c,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|t.events.contains(&Event::PermissionDenied)));
         c.submit(Command::Cancel).unwrap();
@@ -299,5 +321,23 @@ mod windows_tests{
             assert!(subc_jobobject::wait_for_process_exit(pids[name].as_u64().unwrap() as u32,Duration::from_secs(5)));
         }
         println!("Windows ACP chat verified: actual subprocess, model choice, two turns, stream, cancel and cleanup");
+    }
+}
+
+#[cfg(test)]
+mod directory_tests{
+    use super::*;
+    #[test]
+    fn cwd_default_is_existing_application_directory_and_override_is_explicit(){
+        let exe=std::env::current_exe().unwrap();
+        let default=working_directory(std::path::Path::new("")).unwrap();
+        assert_eq!(default.canonicalize().unwrap(),exe.parent().unwrap().canonicalize().unwrap());
+        let tmp=tempfile::tempdir().unwrap();
+        let explicit=working_directory(tmp.path()).unwrap();
+        assert_eq!(explicit.canonicalize().unwrap(),tmp.path().canonicalize().unwrap());
+        let missing=tmp.path().join("not-created");
+        assert!(working_directory(&missing).is_err());
+        assert!(!missing.exists());
+        assert!(working_directory(std::path::Path::new("relative")).is_err());
     }
 }

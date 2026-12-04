@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from . import identity, preview, runtime_dependency
+from . import identity, preview, runtime_dependency, forge_reference, validation_package
 from .console import echo
 
 
@@ -27,11 +27,13 @@ class Build:
         self.logs = self.output / "logs"
         self.logs.mkdir(parents=True, exist_ok=True)
         self.report = {"profile": profile, "platform": SYSTEM[platform.system()],
-                       "toolchain": config["toolchain"], "result": "failed", "actions": []}
+                       "toolchain": config["toolchain"], "result": "failed", "actions": [], "commands": []}
+        self._current_action = "standalone"
 
     def run(self):
         try:
             for name in self.actions:
+                self._current_action = name
                 started = time.monotonic()
                 entry = {"name": name, "result": "failed"}
                 self.report["actions"].append(entry)
@@ -65,6 +67,7 @@ class Build:
         self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
         self.report["shared_runtime_revision"] = self.config["shared_runtime"]["revision"]
         self.identity = identity.create(ROOT, self.runtime_path, self.config)
+        self.report["forge_reference"] = forge_reference.verify(ROOT, self.runtime_path, self.identity["forge"])
         self.report["build_identity"] = self.identity
         (self.output / "build-identity.json").write_text(json.dumps(self.identity, indent=2), encoding="utf-8")
 
@@ -92,9 +95,25 @@ class Build:
             raise ValueError("Windows ACP gate requires Windows")
         env=dict(os.environ,FORGE_TEST_PYTHON=sys.executable)
         self._cargo("mcp-windows-acp", "test", "--no-default-features", "--features", "incoming-mcp", "--lib", "windows_tests", "--", "--ignored", "--test-threads=1", "--nocapture", env=env)
+        self.assistant_native_windows_test()
+
+    def assistant_native_windows_test(self):
+        proof=self.output / "assistant-native-window-windows.json"
+        proof.unlink(missing_ok=True)
+        self._command("assistant-native-window-windows", sys.executable,
+                      "tests/assistant_native_window_windows.py", self._executable("forge-cad-remote"))
+        evidence=json.loads(proof.read_text(encoding="utf-8"))
+        if evidence.get("result")!="passed":
+            raise ValueError("Windows native Assistant window gate not passed")
+
+    def assistant_native_window_test(self):
+        self._command("assistant-native-window", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
+                      sys.executable, "tests/assistant_native_window.py", self._executable("forge-cad-remote"),
+                      env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
 
     def mcp_ui_test(self):
         self._gui("ui-regression", self._executable("forge-cad-remote"))
+        self.assistant_native_window_test()
         self._command("incoming-mcp-ui", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
                       sys.executable, "tests/incoming_mcp_ui.py", self._executable("forge-cad-remote"),
                       env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
@@ -117,11 +136,21 @@ class Build:
     def prepare_forge(self):
         runtime_dependency.prepare_sources(ROOT, self.runtime_path, self._command)
 
+    def prepare_validation(self):
+        self.validation_identity = validation_package.build(ROOT, self.runtime_path, self.identity, self._command)
+        self.report["validation_identity"] = self.validation_identity
+
+    def validation_acceptance(self):
+        self.report["validation_acceptance"] = validation_package.qualify(ROOT, self._executable("forge-cad-remote"), self.identity)
+
+    def _assistant_features(self):
+        return ("--features", "incoming-mcp") if any(a in self.actions for a in ("assistant-preview-linux","assistant-preview-windows","package-assistant-preview")) else ()
+
     def runtime(self):
         # A combined desktop qualification uses the desktop feature graph once.
         # Standalone runtime/native profiles remain free of GUI dependencies.
         if "desktop-build" in self.actions:
-            self._cargo("runtime-unit", "test", "--lib")
+            self._cargo("runtime-unit", "test", *self._assistant_features(), "--lib")
         else:
             self._cargo("runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
 
@@ -134,6 +163,40 @@ class Build:
     def staging_host_observe(self):
         self._command("staging-host-observe", sys.executable, "tests/staging_host_probe.py")
 
+    def staging_host_adapter(self):
+        if platform.system()!="Linux":
+            raise ValueError("Fixed staging adapter gate requires Linux")
+        root=ROOT/".host"/self.config["toolchain"]["solidcraft"]
+        candidates=[p for p in root.rglob("solidcraft-cli") if p.is_file()]
+        if len(candidates)!=1:
+            raise ValueError("Expected one checksum-qualified SolidCraft CLI")
+        env=dict(os.environ,FORGE_TEST_SOLIDCRAFT_CLI=str(candidates[0].resolve()))
+        self._cargo("staging-host-adapter","test","--no-default-features","--lib",
+                    "process_transport::solidcraft_stage::actual_host","--","--ignored","--nocapture",env=env)
+
+    def wasm_cad_lock(self):
+        self._command("wasm-cad-lock", sys.executable, "-m", "buildctl.wasm_cad", "lock")
+
+    def wasm_cad_test(self):
+        if platform.system() != "Linux":
+            raise ValueError("Experimental WASM CAD gate requires Linux")
+        root = ROOT / ".host" / self.config["toolchain"]["solidcraft"]
+        candidates = [p for p in root.rglob("solidcraft-cli") if p.is_file()]
+        if len(candidates) != 1:
+            raise ValueError("Expected one checksum-qualified SolidCraft CLI")
+        # Separate timed/logged actions: the shared guest build may be expensive
+        # on a cold runner, and must not consume the consumer's build deadline.
+        env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
+        self._command("wasm-cad-shared-guest", sys.executable,
+                      self.runtime_path / "modules/ci/run.py",
+                      "--profile", "wasmtime-staged-python", "--action", "wasmtime-staged-python-build", env=env)
+        self._command("wasm-cad-shared-source", sys.executable,
+                      self.runtime_path / "modules/ci/run.py",
+                      "--profile", "wasmtime-staged-source", "--action", "wasmtime-staged-source-build", env=env)
+        self._command("wasm-cad", sys.executable, "-m", "buildctl.wasm_cad", "test",
+                      str(candidates[0].resolve()))
+
+
     def native_test(self):
         self._native_test(self._executable("examples/native_worker"))
 
@@ -145,8 +208,8 @@ class Build:
         self._gui("ui-test", self._executable("forge-cad-remote"))
 
     def desktop_build(self):
-        self._cargo("desktop-unit", "test", "--bin", "forge-cad-remote")
-        self._cargo("desktop-build", "build", "--bin", "forge-cad-remote")
+        self._cargo("desktop-unit", "test", *self._assistant_features(), "--bin", "forge-cad-remote")
+        self._cargo("desktop-build", "build", *self._assistant_features(), "--bin", "forge-cad-remote")
         self.report["artifact_sha256"] = hashlib.sha256(self._executable("forge-cad-remote").read_bytes()).hexdigest()
 
     def desktop_native(self):
@@ -155,12 +218,57 @@ class Build:
     def desktop_e2e(self):
         self._gui("desktop-e2e", self._executable("forge-cad-remote"), "--solidcraft", ".host")
 
+    def _assistant_evidence(self, gate, cases):
+        binary=self._executable("forge-cad-remote")
+        digest=hashlib.sha256(binary.read_bytes()).hexdigest()
+        if digest!=self.report.get("artifact_sha256"):
+            raise ValueError("Assistant qualification binary differs from desktop build")
+        proof={"result":"passed","gate":gate,"cases":sorted(cases),
+               "binary_sha256":digest,"build_identity":self.identity}
+        (self.output / "assistant-preview-evidence.json").write_text(json.dumps(proof,indent=2),encoding="utf-8")
+
+    def assistant_preview_linux(self):
+        if platform.system()!="Linux":
+            raise ValueError("Linux Assistant preview requires Linux")
+        proof=self.output / "incoming-mcp-ui.json"
+        proof.unlink(missing_ok=True)
+        self.assistant_native_window_test()
+        self._command("assistant-preview-ui","xvfb-run","-a","-s","-screen 0 1280x900x24",
+                      sys.executable,"tests/incoming_mcp_ui.py",self._executable("forge-cad-remote"),
+                      env=dict(os.environ,WINIT_UNIX_BACKEND="x11"))
+        evidence=json.loads(proof.read_text(encoding="utf-8"))
+        if evidence.get("result")!="passed":
+            raise ValueError("Assistant GUI suite not passed")
+        self._assistant_evidence("linux-gui",evidence.get("cases",[]))
+
+    def assistant_preview_windows(self):
+        if platform.system()!="Windows":
+            raise ValueError("Windows Assistant preview requires Windows")
+        env=dict(os.environ,FORGE_TEST_PYTHON=sys.executable)
+        self._cargo("assistant-preview-windows","test",*self._assistant_features(),"--lib",
+                    "windows_tests","--","--ignored","--test-threads=1","--nocapture",env=env)
+        log=(self.logs / "assistant-preview-windows.log").read_text(encoding="utf-8")
+        cases=[]
+        for case in ("normal","leader-exits","blocked","oversize"):
+            if f"Windows ACP Job Object verified: {case}" in log:
+                cases.append("job-"+case)
+        if "Windows ACP chat verified: actual subprocess, model choice, two turns, stream, cancel and cleanup" in log:
+            cases.append("chat")
+        if "Windows ACP npm adapter verified: discovered Node executable and absolute script argument" in log:
+            cases.append("npm-node")
+        self.assistant_native_windows_test()
+        self._assistant_evidence("windows-process",cases)
+
+    def package_assistant_preview(self):
+        self.report["preview"]=preview.package(ROOT,self._executable("forge-cad-remote"),self.config,assistant=True)
+
     def package_preview(self):
         manifest = preview.package(ROOT, self._executable("forge-cad-remote"), self.config)
         self.report["preview"] = manifest
 
     def _native_test(self, exe):
-        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host")
+        jobs = self.config["runner"]["native_workers"][SYSTEM[platform.system()]]
+        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host", "--jobs", str(jobs))
 
     def _gui(self, name, exe, *args):
         if platform.system() != "Linux":
@@ -172,6 +280,10 @@ class Build:
 
     def _cargo(self, name, action, *args, env=None):
         env = dict(os.environ if env is None else env)
+        env.setdefault("FORGE_TEST_PYTHON", sys.executable)
+        env.pop("FORGE_REMOTE_VALIDATION_IDENTITY", None)
+        if getattr(self,"validation_identity",None):
+            env["FORGE_REMOTE_VALIDATION_IDENTITY"] = json.dumps(self.validation_identity,separators=(",",":"))
         env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
         env["FORGE_REMOTE_BUILD_IDENTITY"] = json.dumps(self.identity, separators=(",", ":"), ensure_ascii=True)
         self._command(name, "cargo", action, "--locked", *args, env=env)
@@ -183,6 +295,17 @@ class Build:
         (self.output / "report.json").write_text(json.dumps(self.report, indent=2), encoding="utf-8")
 
     def _command(self, label, *args, env=None):
+        """Measure each subprocess separately, including failures and timeouts."""
+        entry = {"name": label, "action": self._current_action, "result": "failed"}
+        self.report["commands"].append(entry)
+        started = time.monotonic()
+        try:
+            self._execute_command(label, *args, env=env)
+            entry["result"] = "passed"
+        finally:
+            entry["seconds"] = round(time.monotonic() - started, 3)
+
+    def _execute_command(self, label, *args, env=None):
         command = [str(arg) for arg in args]
         env = dict(os.environ if env is None else env)
         env["PYTHONIOENCODING"] = "utf-8"

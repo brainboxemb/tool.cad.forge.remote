@@ -38,6 +38,15 @@ def main():
         # Exercise the normal desktop token-file discovery path, not an injected token.
         env.pop("SOLIDCRAFT_CONTROL_TOKEN", None)
         control_dir = Path(workspace.name) / "control"
+        # Deterministic local ACP peer for the combined native + Assistant gate.
+        agent_dir=Path(workspace.name)/"agent-fixture"
+        agent_dir.mkdir()
+        adapter=agent_dir/"codex-acp"
+        peer=Path(__file__).parent/"fixtures"/"acp_chat_peer.py"
+        adapter.write_text(f"#!{sys.executable}\n"+peer.read_text(encoding="utf-8"),encoding="utf-8")
+        adapter.chmod(0o700)
+        adapter.with_suffix(".expected_cwd").write_text(str(Path(sys.argv[1]).resolve().parent),encoding="utf-8")
+        env["PATH"]=str(agent_dir)+os.pathsep+env.get("PATH","")
         env.update(FORGE_REMOTE_CLI=str(cli), FORGE_REMOTE_CAD_PORT=str(cad_port),
                    SOLIDCRAFT_CONTROL_DIR=str(control_dir),
                    XDG_CONFIG_HOME=str(Path(workspace.name) / "config"),
@@ -481,6 +490,13 @@ def main():
             # Native result is a separate observation of the running desktop, not the worker reply.
             assert measured["body_count"] == 1, measured
             assert abs(measured["bodies"][0]["volume_mm3"] - 1000) < .001, measured
+            retained = built["result"]["geometry_measurement"]
+            assert retained["body_count"] == measured["body_count"]
+            assert retained["length_unit"] == "mm" and retained["volume_unit"] == "mm3"
+            assert retained["bodies"][0]["closed"] == measured["bodies"][0]["closed"]
+            assert abs(retained["bodies"][0]["volume_mm3"] - measured["bodies"][0]["volume_mm3"]) < .001
+            assert retained["bodies"][0]["bbox"] == measured["bodies"][0]["bbox"]
+            assert set(retained["bodies"][0]) == {"body_id","closed","volume_mm3","bbox"}
             tabs = cad("engine.execute", {"command":"document.list", "params":{}})
             ids = {doc["document_id"] for doc in tabs["documents"]}
             assert {initial["document_id"], after["document_id"]} <= ids, tabs
@@ -575,6 +591,36 @@ def main():
             assert abs(cad("engine.execute",{"command":"inspect.measure","params":{}})["bodies"][0]["volume_mm3"]-30780)<.001
             cad("engine.execute",{"command":"document.activate","params":{"document_id":edited_design["document_id"]}})
             assert abs(cad("engine.execute",{"command":"inspect.measure","params":{}})["bodies"][0]["volume_mm3"]-56980)<.001
+            if rpc("ui.state")["incoming_mcp"] is not None:
+                # The live CAD tab has width 80 and volume 56980. Neither retained
+                # source run may accidentally observe that live document.
+                before_agent=cad("document.revision")
+                adapter.with_suffix(".native_runs").write_text(json.dumps({
+                    "runs":["run-2","run-4"],"volume_mm3":30780,
+                    "bbox":second_measure["bodies"][0]["bbox"]}),encoding="utf-8")
+                def agent_status():
+                    return rpc("ui.state")["incoming_mcp"]
+                def agent_click(name):
+                    click_stable_control(rpc,focus_editor(),name)
+                agent_click("ui.tools_menu")
+                agent_click("ui.assistant_dialog")
+                wait_for(agent_status,lambda v:v["assistant"]["open"],15)
+                agent_click("ui.assistant_refresh")
+                wait_for(agent_status,lambda v:v["assistant"]["scanned"],15)
+                agent_click("ui.assistant_agent.codex")
+                agent_click("ui.assistant_connect")
+                ready=wait_for(agent_status,lambda v:v["assistant"]["chat"]["phase"]=="Ready",30)
+                assert ready["enabled"] and ready["model_mode"]
+                proof=json.loads(adapter.with_suffix(".native_runs_done").read_text(encoding="utf-8"))
+                assert proof=={"verified":True,"runs":["run-2","run-4"]}
+                assert cad("document.revision")==before_agent
+                assert rpc("editor.get_source")==source_before
+                agent_click("ui.assistant_disconnect")
+                wait_for(agent_status,lambda v:not v["enabled"] and not v["assistant"]["chat"]["active"],30)
+                agent_click("ui.assistant_close")
+                wait_for(agent_status,lambda v:not v["assistant"]["open"],15)
+                evidence["assistant_native_run_history"]={"verified":True,"runs":proof["runs"],
+                    "historical_volume_mm3":30780,"live_volume_mm3":56980,"unrelated_runs_denied":True}
             cad("engine.execute",{"command":"document.activate","params":{"document_id":rerun_design["document_id"]}})
             evidence["pending_recovery"]={"cancel_preserved":True,"collapsed_revert":True,"discard_run":True,"prior_cad_preserved":True}
             evidence["interactive_parameter_edit"] = {"original":original_after,"edited":edited_measure,
@@ -635,6 +681,47 @@ def main():
                 assert measured_again["body_count"]==1 and abs(measured_again["bodies"][0]["volume_mm3"]-volume)<.001
             cad("engine.execute",{"command":"document.activate","params":{"document_id":on_design["document_id"]}})
             evidence["native_region"]={"disabled":off_measure,"enabled":on_measure,"no_automatic_build":True,"previous_documents_preserved":True}
+            # Isolated disposable native document: observe the host's direct
+            # expression semantics before wiring a live Remote edit to it.
+            from live_parameter_probe import qualify as qualify_live_parameters
+            probe_source=fixture.read_text(encoding="utf-8")
+            rpc("editor.set_source",{"source":probe_source,"expected_revision":rpc("editor.get_source")["revision"],"replace_dirty":True})
+            job=rpc("build.start")
+            probe_build=wait_for(lambda:rpc("build.status"),lambda v:v["job_id"]==job["job_id"] and v["state"]!="running",220)
+            assert probe_build["state"]=="success",probe_build
+            click_control("ui.parameters_tab")
+            wait_for(lambda:rpc("ui.state"),lambda v:v["output_tab"]=="parameters",10)
+            before_refresh=cad("document.revision")
+            click_control("ui.parameter_refresh")
+            wait_for(lambda:rpc("connection.status"),lambda v:v["state"]=="connected",30)
+            assert rpc("ui.state")["parameter_pending"]=={}
+            assert cad("document.revision")==before_refresh
+            def refresh_formula(formula):
+                click_control("ui.parameter_refresh")
+                current=wait_for(lambda:rpc("ui.state"),lambda v:v["parameter_pending"] is None and
+                    v["parameter_table"] is not None and
+                    any(r["name"]=="wall_mm" and r["display_value"]==8 for r in v["parameter_table"]),30)
+                assert {r["name"]:r for r in current["parameter_table"]}==formula["rows"]
+                assert rpc("connection.status")["document"]=={"document_id":formula["binding"]["document_id"],
+                    "revision":str(formula["binding"]["revision"])}
+                assert cad("document.revision")==formula["binding"]
+                assert not any(c["command"]=="ui.parameter.width_mm" and c["enabled"] for c in current["controls"])
+                assert rpc("build.status")["job_id"]==probe_build["job_id"]
+            evidence["live_parameter_host"]=qualify_live_parameters(cad,refresh_formula)
+            # Direct host edits must not change the Python editor or unrelated tabs.
+            assert rpc("editor.get_source")["source"]==probe_source
+            current=cad("document.revision")
+            cad("engine.execute",{"command":"document.activate","params":{"document_id":initial["document_id"]}})
+            sentinel_again=cad("engine.execute",{"command":"inspect.measure","params":{}})
+            assert abs(sentinel_again["bodies"][0]["volume_mm3"]-504)<.001
+            sentinel_revision=cad("document.revision")
+            click_control("ui.parameter_refresh")
+            wait_for(lambda:rpc("connection.status"),lambda v:v["state"]=="disconnected",30)
+            assert rpc("ui.state")["parameter_table"] is None
+            assert cad("document.revision")==sentinel_revision
+            evidence["parameter_refresh"]={"same_revision_snapshot_retained":True,"external_formula_read":True,
+                "stale_edit_invalidated":True,"wrong_active_document_rejected":True,"no_mutation":True}
+            cad("engine.execute",{"command":"document.activate","params":{"document_id":current["document_id"]}})
             Path("native-worker-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         # Exercise the actual native close event, not an RPC shutdown shortcut.
         current = rpc("editor.get_source")

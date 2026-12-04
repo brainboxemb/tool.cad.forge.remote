@@ -10,6 +10,8 @@ license = "MIT"
 default = ["desktop", "native-runtime"]
 desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
 native-runtime = ["dep:forge-runtime"]
+# Experimental direct Wasmtime consumer adapter, no product execution grant.
+wasm-staging = []
 
 incoming-mcp = ["desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom", "dep:subc-jobobject"]
 

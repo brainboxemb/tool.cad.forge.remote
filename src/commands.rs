@@ -55,6 +55,10 @@ impl Command {
         Self::ALL.into_iter().find(|c| c.id() == id)
     }
 
+    pub fn file_io(self) -> bool {
+        matches!(self, Self::Open | Self::Save | Self::SaveAs)
+    }
+
     // Executable configuration is local-only; remote file commands also require a workspace grant.
     pub fn remote(self) -> bool {
         !matches!(self, Self::Configure | Self::Save)
@@ -101,6 +105,50 @@ impl Command {
     }
 }
 
+/// Snapshot of owner state for command availability. The caller still enforces
+/// schema validation and dispatch authorization against the current state.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Availability {
+    pub execution_busy: bool,
+    pub file_busy: bool,
+    pub close_prompt: bool,
+    pub close_approved: bool,
+    pub pending_run_confirm: bool,
+    pub parameter_draft_dirty: bool,
+    pub connected: bool,
+    pub can_build: bool,
+    pub capture_busy: bool,
+    pub workspace_granted: bool,
+}
+
+impl Availability {
+    pub fn enabled(&self, command: Command) -> bool {
+        let idle = !self.execution_busy && !self.file_busy && !self.close_prompt && !self.close_approved && !self.pending_run_confirm;
+        match command {
+            Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle && !self.parameter_draft_dirty,
+            Command::Save | Command::SaveAs => idle,
+            Command::Build => idle && !self.parameter_draft_dirty && self.connected && self.can_build,
+            Command::Screenshot => !self.capture_busy,
+            _ => true,
+        }
+    }
+
+    /// The local Run button may initiate explicit confirmation of a dirty draft.
+    /// This does not grant direct or remote build authorization.
+    pub fn local_enabled(&self, command: Command) -> bool {
+        if self.pending_run_confirm { return false; }
+        if command == Command::Build {
+            !self.execution_busy && !self.file_busy && !self.close_prompt && !self.close_approved && self.connected && self.can_build
+        } else {
+            self.enabled(command)
+        }
+    }
+
+    pub fn remote_enabled(&self, command: Command) -> bool {
+        command.remote() && (!matches!(command, Command::Open | Command::SaveAs) || self.workspace_granted)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +165,60 @@ mod tests {
         assert!(!Command::Configure.remote());
         assert!(Command::Open.remote());
         assert!(Command::Open.validate(&json!({})).is_err());
+    }
+
+    #[test]
+    fn run_confirmation_does_not_grant_direct_or_remote_execution() {
+        let ready = Availability { connected: true, can_build: true, ..Default::default() };
+        assert!(ready.enabled(Command::Build));
+        let dirty = Availability { parameter_draft_dirty: true, ..ready };
+        assert!(!dirty.enabled(Command::Build));
+        assert!(dirty.local_enabled(Command::Build));
+        assert!(!dirty.enabled(Command::SetSource));
+        assert!(dirty.enabled(Command::Save));
+        let pending = Availability { pending_run_confirm: true, ..dirty };
+        assert!(!pending.enabled(Command::Build));
+        for command in Command::ALL { assert!(!pending.local_enabled(command)); }
+        for blocked in [
+            Availability { execution_busy: true, ..ready },
+            Availability { file_busy: true, ..ready },
+            Availability { close_prompt: true, ..ready },
+            Availability { close_approved: true, ..ready },
+            Availability { connected: false, ..ready },
+            Availability { can_build: false, ..ready },
+        ] {
+            assert!(!blocked.enabled(Command::Build));
+            assert!(!blocked.local_enabled(Command::Build));
+        }
+    }
+
+    #[test]
+    fn remote_file_grants_and_screenshot_state_remain_independent() {
+        let ungranted = Availability::default();
+        for command in [Command::Configure, Command::Save, Command::Open, Command::SaveAs] {
+            assert!(!ungranted.remote_enabled(command));
+        }
+        let granted = Availability { workspace_granted: true, ..ungranted };
+        assert!(granted.remote_enabled(Command::Open));
+        assert!(granted.remote_enabled(Command::SaveAs));
+        assert!(!granted.remote_enabled(Command::Configure));
+        assert!(!granted.remote_enabled(Command::Save));
+        assert!(granted.remote_enabled(Command::Source));
+        assert!(!granted.enabled(Command::Build));
+        let capture = Availability { capture_busy: true, ..granted };
+        assert!(!capture.enabled(Command::Screenshot));
+        assert!(capture.enabled(Command::ScreenshotStatus));
+        let busy = Availability { execution_busy: true, ..granted };
+        assert!(!busy.enabled(Command::New));
+        assert!(!busy.enabled(Command::SaveAs));
+        assert!(busy.enabled(Command::Screenshot));
+        assert!(busy.enabled(Command::Source));
+        let file_busy = Availability { file_busy:true, ..granted };
+        for command in [Command::New,Command::Open,Command::SaveAs,Command::Save,Command::SetSource,Command::Connect,Command::Build] {
+            assert!(!file_busy.enabled(command));
+            assert!(!file_busy.local_enabled(command));
+        }
+        assert!(file_busy.enabled(Command::Source));
+        assert!(file_busy.enabled(Command::Screenshot));
     }
 }

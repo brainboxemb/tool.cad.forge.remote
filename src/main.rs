@@ -4,7 +4,9 @@ mod capture;
 mod build_identity;
 mod theme;
 mod parameter_ui;
+mod validation_ui;
 mod communication_ui;
+mod file_ui;
 #[cfg(feature="incoming-mcp")]
 mod incoming_mcp;
 #[cfg(feature="incoming-mcp")]
@@ -17,33 +19,24 @@ mod control;
 use forge_cad_remote::{commands::Command, workspace::Workspace, document_io, execution::{Execution, Mode, NativeBackend, Reply, Work}, native};
 use serde_json::{Value, json};
 use forge_cad_remote::communication;
-use forge_cad_remote::parameters::Draft;
-use forge_cad_remote::file_worker::{Action as FileAction,Job as FileJob};
+use forge_cad_remote::{parameters::Draft, parameter_state::ParameterState, file_worker::Action as FileAction};
 
 use eframe::egui;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, SyncSender};
-
-struct PendingFile {
-    job:FileJob,
-    reply:Option<SyncSender<Result<Value,String>>>,
-    close_after:bool,
-    opening:bool,
-}
+use std::sync::mpsc::{self, Receiver};
 
 struct Editor {
     document: Workspace,
+    validation: Option<forge_cad_remote::validation::ValidationService>,
     execution: Execution,
     output: String,
     pending: Option<Receiver<(Reply, communication::Snapshot)>>,
-    file_pending:Option<PendingFile>,
+    file_pending: Option<file_ui::PendingFile>,
     trace: String,
     trace_rows: communication::Snapshot,
     live_trace: Option<communication::LiveTrace>,
-    parameters: Option<Value>,
-    parameter_draft: Option<Draft>,
+    parameter_state: ParameterState,
     pending_run_confirm: bool,
-    parameter_table: Option<Value>,
     parameter_filter: forge_cad_remote::parameters::table::Filter,
     output_tab: OutputTab,
     dock_expanded: bool,
@@ -67,23 +60,22 @@ struct Editor {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OutputTab { Output, Communication, Parameters }
+enum OutputTab { Output, Communication, Parameters, Problems }
 
 impl Default for Editor {
     fn default() -> Self {
         Self {
             document: Workspace::default(),
+            validation: validation_ui::installed(),
             execution: Execution::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
-            file_pending:None,
+            file_pending: None,
             trace: String::new(),
             trace_rows: Default::default(),
             live_trace: None,
-            parameters: None,
-            parameter_draft: None,
+            parameter_state: ParameterState::default(),
             pending_run_confirm: false,
-            parameter_table: None,
             parameter_filter: Default::default(),
             output_tab: OutputTab::Output,
             dock_expanded: true,
@@ -110,68 +102,68 @@ impl Default for Editor {
 
 impl Editor {
     fn draft_dirty(&self) -> bool {
-        self.parameter_draft.as_ref().is_some_and(Draft::dirty)
+        self.parameter_state.dirty()
     }
 
     fn clear_parameters(&mut self) {
-        self.parameters = None;
-        self.parameter_draft = None;
-        self.parameter_table = None;
+        self.parameter_state.clear();
         self.parameter_filter = Default::default();
     }
 
-    fn enabled(&self, command: Command) -> bool {
-        let idle = !self.execution.busy() && self.file_pending.is_none() && !self.close_prompt && !self.close_approved && !self.pending_run_confirm;
-        match command {
-            Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle && !self.draft_dirty(),
-            Command::Save | Command::SaveAs => idle,
-            Command::Build => idle && !self.draft_dirty() && self.execution.connected() && self.document.can_build(),
-            Command::Screenshot => !self.capture.busy(),
-            _ => true,
+    fn command_availability(&self) -> forge_cad_remote::commands::Availability {
+        forge_cad_remote::commands::Availability {
+            execution_busy: self.execution.busy(),
+            file_busy: self.file_pending.is_some(),
+            close_prompt: self.close_prompt,
+            close_approved: self.close_approved,
+            pending_run_confirm: self.pending_run_confirm,
+            parameter_draft_dirty: self.draft_dirty(),
+            connected: self.execution.connected(),
+            can_build: self.document.can_build(),
+            capture_busy: self.capture.busy(),
+            workspace_granted: self.workspace.is_some(),
         }
     }
 
-    fn local_enabled(&self,command:Command)->bool{
-        if self.pending_run_confirm{return false;}
-        if command==Command::Build{
-            !self.execution.busy()&&self.file_pending.is_none()&&!self.close_prompt&&!self.close_approved&&self.execution.connected()&&self.document.can_build()
-        }else{self.enabled(command)}
+    fn enabled(&self, command: Command) -> bool {
+        self.command_availability().enabled(command)
+    }
+
+    fn local_enabled(&self, command: Command) -> bool {
+        self.command_availability().local_enabled(command)
     }
 
     fn remote_enabled(&self, command: Command) -> bool {
-        command.remote() && (!matches!(command, Command::Open | Command::SaveAs) || self.workspace.is_some())
+        self.command_availability().remote_enabled(command)
     }
 
-    /// The one semantic command path, shared by the GUI and the control transport.
-    fn execute(&mut self, command: Command, params: Value, ctx: &egui::Context, remote: bool) -> Result<Value, String> {
-        command.validate(&params)?;
+    fn operation_busy(&self) -> bool {
+        self.execution.busy() || self.file_pending.is_some()
+    }
+
+    fn require_command(&self, command: Command, params: &Value, remote: bool) -> Result<(), String> {
+        command.validate(params)?;
         if remote && !self.remote_enabled(command) { return Err("Command requires a local action or an explicit workspace grant".into()); }
         if !self.enabled(command) {
             return Err(format!("Command disabled: {}", command.id()));
         }
+        Ok(())
+    }
+
+    /// Synchronous semantic commands. File commands use the same guard before deferred dispatch.
+    fn execute(&mut self, command: Command, params: Value, ctx: &egui::Context, remote: bool) -> Result<Value, String> {
+        self.require_command(command, &params, remote)?;
         match command {
             Command::Info | Command::Source | Command::Tabs | Command::Connection => Self::read_command(&self.document,&self.execution,command),
             Command::Commands => Ok(json!(Command::ALL.map(|c| json!({
                 "id":c.id(),"label":c.label(),"enabled":self.enabled(c),"remote":self.remote_enabled(c),"input_schema":c.schema()
             })))),
-            Command::New | Command::SelectTab | Command::CloseTab => {
-                match command {
-                    Command::New => self.document.new_tab()?,
-                    Command::SelectTab => self.document.select(params["id"].as_u64().ok_or("Missing tab ID")?)?,
-                    Command::CloseTab => self.document.close(params["id"].as_u64().ok_or("Missing tab ID")?)?,
-                    _ => unreachable!(),
-                }
+            Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource => {
+                let result = forge_cad_remote::document_commands::apply(&mut self.document, command, &params)?;
                 self.clear_parameters();
-                Ok(self.document.tab_list())
+                Ok(result)
             }
-            Command::Save | Command::Open | Command::SaveAs => Err("File commands require worker dispatch".into()),
-            Command::SetSource => {
-                let source = params["source"].as_str().ok_or("Missing source")?;
-                let revision = params["expected_revision"].as_u64().ok_or("Missing source revision")?;
-                self.document.set_source(source, revision, params["replace_dirty"] == true)?;
-                self.clear_parameters();
-                Ok(json!({"revision":self.document.revision(),"dirty":self.document.dirty()}))
-            }
+            Command::Open | Command::Save | Command::SaveAs => Err("File commands require deferred dispatch".into()),
             Command::Connect => {
                 let work = self.execution.begin_connect()?;
                 self.output = "Connecting…".into();
@@ -182,7 +174,7 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
-                let work = self.execution.begin_build(self.document.source())?;
+                let (_run_id,work) = self.execution.begin_model_run(&self.document.active_model())?;
                 self.output = "Running…".into();
                 self.trace.clear(); self.trace_rows=Default::default();
                 self.clear_parameters();
@@ -206,10 +198,11 @@ impl Editor {
                 Ok(json!({"port":port}))
             }
             Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,"file_busy":self.file_pending.is_some(),
-                "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameters,"parameter_table":self.parameter_table,
-                "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
-                "dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
-                "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters" }})),
+                "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameter_state.rows(),"parameter_table":self.parameter_state.table(),
+                "parameter_pending":self.parameter_state.draft().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
+                "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
+                "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
+                "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
             Command::Theme => {
@@ -221,72 +214,12 @@ impl Editor {
     }
 
     fn ui_command(&mut self, command: Command, params: Value, ctx: &egui::Context) {
-        let result=if matches!(command,Command::Open|Command::Save|Command::SaveAs){
+        let result=if command.file_io() {
             self.begin_file_command(command,params,false,None,ctx)
-        }else{self.execute(command,params,ctx,false).map(|_|())};
-        if let Err(error)=result{self.output=error;}
-    }
-
-    fn begin_file_command(&mut self,command:Command,params:Value,remote:bool,
-        reply:Option<SyncSender<Result<Value,String>>>,ctx:&egui::Context)->Result<(),String>{
-        command.validate(&params)?;
-        if remote&&!self.remote_enabled(command){return Err("Command requires a local action or an explicit workspace grant".into());}
-        if !self.enabled(command){return Err(format!("Command disabled: {}",command.id()));}
-        let action=match command{
-            Command::Save=>FileAction::Save{path:self.document.path().ok_or("Choose Save As for an untitled file")?.to_owned(),overwrite:true,full_snapshot:true},
-            Command::Open|Command::SaveAs=>{
-                let name=params["path"].as_str().ok_or("Missing path")?.to_owned();
-                if remote{
-                    let root=self.workspace.clone().ok_or("No workspace grant")?;
-                    if command==Command::Open{FileAction::RemoteOpen{root,name}}
-                    else{FileAction::RemoteSave{root,name}}
-                }else if command==Command::Open{FileAction::Open(vec![PathBuf::from(name)])}
-                else{FileAction::Save{path:PathBuf::from(name),overwrite:true,full_snapshot:false}}
-            }
-            _=>return Err("Not a file command".into()),
+        } else {
+            self.execute(command,params,ctx,false).map(|_|())
         };
-        self.start_file(action,reply,false,ctx)
-    }
-
-    fn start_file(&mut self,action:FileAction,reply:Option<SyncSender<Result<Value,String>>>,
-        close_after:bool,ctx:&egui::Context)->Result<(),String>{
-        if self.file_pending.is_some()||self.execution.busy(){return Err("A conflicting operation is running".into());}
-        let opening=action.opens();
-        let wake=ctx.clone();
-        let job=FileJob::start(&self.document,action,move||wake.request_repaint())?;
-        self.file_pending=Some(PendingFile{job,reply,close_after,opening});
-        self.output=if opening{"Opening source…"}else{"Saving source…"}.into();
-        ctx.request_repaint();
-        Ok(())
-    }
-
-    fn poll_file(&mut self,ctx:&egui::Context){
-        let Some(done)=self.file_pending.as_ref().and_then(|pending|pending.job.poll()) else{return;};
-        let pending=self.file_pending.take().expect("polled file job");
-        let result=done.and_then(|completion|completion.commit(&mut self.document));
-        let result=match result{
-            Ok((changed,result))=>{
-                if changed{self.clear_parameters();}
-                result
-            }
-            Err(error)=>Err(error),
-        };
-        match &result{
-            Ok(_)=>self.output=if pending.opening{"Opened local source. No build executed."}else{"Saved local source."}.into(),
-            Err(error)=>{
-                self.output=error.clone();
-                if pending.close_after&&self.close_prompt{self.close_error=Some(error.clone());}
-            }
-        }
-        let close=pending.close_after&&self.close_prompt&&result.is_ok();
-        if let Some(reply)=pending.reply{let _=reply.try_send(result);}
-        if close{self.approve_close(ctx);}
-    }
-
-    fn cancel_close(&mut self){
-        if let Some(pending)=self.file_pending.as_mut(){pending.close_after=false;}
-        self.close_prompt=false;
-        self.close_error=None;
+        if let Err(error)=result { self.output=error; }
     }
 
     fn record_control(&mut self, command: Command, response: &egui::Response) {
@@ -316,9 +249,9 @@ impl Editor {
         }
         if command == Command::Open {
             if let Some(paths) = rfd::FileDialog::new().add_filter("Python", &["py"]).pick_files() {
-                if paths.iter().any(|path|path.to_str().is_none()){
+                if paths.iter().any(|path|path.to_str().is_none()) {
                     self.output="Non-UTF-8 path is unsupported.".into();
-                }else if let Err(error)=self.start_file(FileAction::Open(paths),None,false,ctx){
+                } else if let Err(error)=self.start_file(FileAction::Open(paths),None,false,ctx) {
                     self.output=error;
                 }
             }
@@ -339,7 +272,7 @@ impl Editor {
         if self.close_prompt||self.close_approved{
             self.pending_run_confirm=false;return;
         }
-        let count=self.parameter_draft.as_ref().map_or(0,|d|d.pending().len());
+        let count=self.parameter_state.draft().map_or(0,|d|d.pending().len());
         let response=egui::Modal::new(egui::Id::new("pending-parameter-run")).show(ctx,|ui|{
             ui.heading("Run Python source?");
             ui.label(format!("{count} unapplied parameter change(s). Run uses the Python source, not these temporary values."));
@@ -358,76 +291,10 @@ impl Editor {
         if response.inner!=0||response.should_close(){
             self.pending_run_confirm=false;
             if response.inner==2&&self.local_enabled(Command::Build){
-                if let Some(draft)=self.parameter_draft.as_mut(){draft.revert();}
+                self.parameter_state.revert();
                 self.ui_command(Command::Build,json!({}),ctx);
             }
         }
-    }
-
-    fn show_close_prompt(&mut self, ctx: &egui::Context) {
-        if !self.close_prompt { return; }
-        let busy = self.execution.busy()||self.file_pending.is_some();
-        #[cfg(feature="incoming-mcp")]
-        let busy = busy || self.incoming.assistant_busy();
-        let dirty = self.document.any_dirty();
-        let parameter_dirty = self.draft_dirty();
-        let response = egui::Modal::new(egui::Id::new("close-application")).show(ctx, |ui| {
-            ui.heading("Close Forge CAD Remote?");
-            if busy {
-                ui.label("An operation is still running. The CAD, file or Assistant worker must finish before closing.");
-            } else if dirty {
-                ui.label("One or more Python tabs contain unsaved changes.");
-            } else {
-                ui.label("The operation has finished. Close the application?");
-            }
-            if parameter_dirty { ui.label("Pending CAD edits have not been applied and will be discarded if you close."); }
-            if let Some(error) = &self.close_error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-            }
-            let mut action = 0;
-            ui.horizontal(|ui| {
-                let cancel = ui.button("Cancel");
-                self.ui_controls.push(json!({"command":"ui.close_cancel","enabled":true,
-                    "rect":{"x":cancel.rect.min.x,"y":cancel.rect.min.y,"width":cancel.rect.width(),"height":cancel.rect.height()}}));
-                if cancel.clicked() { action = 1; }
-                if !busy {
-                    if dirty {
-                        let save = ui.button("Save all and close");
-                        self.ui_controls.push(json!({"command":"ui.close_save","enabled":true,
-                            "rect":{"x":save.rect.min.x,"y":save.rect.min.y,"width":save.rect.width(),"height":save.rect.height()}}));
-                        if save.clicked() { action = 2; }
-                    }
-                    let discard = ui.button(if dirty || parameter_dirty {"Discard and close"} else {"Close"});
-                    self.ui_controls.push(json!({"command":"ui.close_discard","enabled":true,
-                        "rect":{"x":discard.rect.min.x,"y":discard.rect.min.y,"width":discard.rect.width(),"height":discard.rect.height()}}));
-                    if discard.clicked() { action = 3; }
-                }
-            });
-            action
-        });
-        match response.inner {
-            1 => self.cancel_close(),
-            2 => {
-                let mut paths=std::collections::HashMap::new();
-                for id in self.document.untitled_dirty_tabs(){
-                    let Some(path)=rfd::FileDialog::new().add_filter("Python",&["py"])
-                        .set_file_name(format!("model-{id}.py")).save_file() else{
-                        self.close_error=Some("Save cancelled; unsaved tabs remain open.".into());return;
-                    };
-                    paths.insert(id,path);
-                }
-                if let Err(error)=self.start_file(FileAction::SaveAll(paths),None,true,ctx){self.close_error=Some(error);}
-            }
-            3 => self.approve_close(ctx),
-            _ if response.should_close() => self.cancel_close(),
-            _ => {}
-        }
-    }
-
-    fn approve_close(&mut self, ctx: &egui::Context) {
-        self.close_approved = true;
-        self.close_prompt = false;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     fn incoming_status(&self)->Value{
@@ -452,9 +319,10 @@ impl Editor {
     #[cfg(feature="incoming-mcp")]
     fn poll_incoming(&mut self,ctx:&egui::Context){
         let blocked=!self.enabled(Command::SetSource);
-        let document=&self.document;
+        let before=self.document.revision();
         let execution=&self.execution;
-        self.incoming.poll(document,blocked,|command,_|Self::read_command(document,execution,command));
+        self.incoming.poll(&mut self.document,execution,blocked,self.validation.as_mut(),|document,command,_|Self::read_command(document,execution,command));
+        if self.document.revision()!=before{self.clear_parameters();self.source_selection=None;}
         if self.incoming.proposal_mode()||self.incoming.lifecycle_busy(){ctx.request_repaint_after(std::time::Duration::from_millis(250));}
     }
 
@@ -466,11 +334,11 @@ impl Editor {
                 let _ = request.reply.try_send(Err("Request expired before dispatch".into()));
                 continue;
             }
-            if matches!(request.command,Command::Open|Command::Save|Command::SaveAs){
-                if let Err(error)=self.begin_file_command(request.command,request.params,true,Some(request.reply.clone()),ctx){
+            if request.command.file_io() {
+                if let Err(error)=self.begin_file_command(request.command,request.params,true,Some(request.reply.clone()),ctx) {
                     let _=request.reply.try_send(Err(error));
                 }
-            }else{
+            } else {
                 let result = self.execute(request.command, request.params, ctx, true);
                 let _ = request.reply.try_send(result);
             }
@@ -479,10 +347,21 @@ impl Editor {
 
     fn show_parameters(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let binding = self.execution.parameter_binding(self.document.active_id(), self.document.revision());
-        let enabled = !self.close_prompt && !self.close_approved && !self.execution.busy() && self.file_pending.is_none();
-        if let Some(draft) = self.parameter_draft.as_mut() {
+        let enabled = !self.close_prompt && !self.close_approved && !self.operation_busy();
+        if self.parameter_state.rows().is_some()&&parameter_ui::refresh_button(ui,enabled&&!self.draft_dirty()&&self.execution.connected()&&self.execution.mode()==Mode::Native,&mut self.ui_controls){
+            match self.execution.begin_parameter_refresh(){
+                Ok(work)=>{
+                    self.trace.clear();self.trace_rows=Default::default();
+                    self.output="Reading current SolidCraft parameters…".into();self.start(work,ctx);
+                    return;
+                }
+                Err(error)=>self.output=error,
+            }
+        }
+        let (rows, table, draft) = self.parameter_state.view_mut();
+        if let Some(draft) = draft {
             let action = parameter_ui::show(ui, draft, binding.as_ref(), enabled, &mut self.ui_controls,
-                self.parameter_table.as_ref(), &mut self.parameter_filter);
+                table, &mut self.parameter_filter);
             if action == parameter_ui::Action::Apply {
                 let work = self.execution.begin_parameter_edit(draft, self.document.active_id(), self.document.revision());
                 match work {
@@ -496,9 +375,11 @@ impl Editor {
                 }
             }
         } else {
-            if self.execution.busy() { ui.label("CAD operation in progress…"); }
+            if self.file_pending.is_some() { ui.label("File operation in progress…"); }
+            else if self.execution.busy() { ui.label("CAD operation in progress…"); }
             else {
-                if let Some(rows) = self.parameters.as_ref().and_then(Value::as_array) {
+                if table.is_some_and(|table|parameter_ui::show_read_only(ui,&mut self.ui_controls,table,&mut self.parameter_filter)){return;}
+                if let Some(rows) = rows.and_then(Value::as_array) {
                             if rows.is_empty() { ui.label("No user parameters in the last generated design."); }
                             else {
                                 egui::Grid::new("parameter_snapshot").striped(true).show(ui, |ui| {
@@ -543,21 +424,16 @@ impl Editor {
                     self.pending = None;
                     self.live_trace=None;
                     self.trace = trace.text(); self.trace_rows=trace;
-                    let built = matches!(&reply, Reply::Built(_));
-                    if let Reply::Built(Ok(output)) = &reply {
-                        self.parameters = output.result["parameters"].as_array().map(|_| output.result["parameters"].clone());
-                        self.parameter_table = output.result["parameter_table"].as_array().map(|_| output.result["parameter_table"].clone());
-                    }
-                    self.output = self.execution.complete(reply).unwrap_or_else(|error| error);
-                    if built {
-                        self.parameter_draft = self.execution.parameter_binding(self.document.active_id(), self.document.revision())
-                            .and_then(|binding| self.parameters.as_ref().and_then(|rows| Draft::from_snapshot(binding, rows).ok()));
-                    }
+                    let completed = self.parameter_state.complete(&mut self.execution, reply,
+                        self.document.active_id(), self.document.revision());
+                    if completed.is_err() { self.parameter_filter = Default::default(); }
+                    self.output = completed.unwrap_or_else(|error| error);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
                     self.live_trace=None;
                     self.execution.worker_lost();
+                    self.clear_parameters();
                     self.output = "Worker ended. Reconnect and verify the CAD document.".into();
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
@@ -566,11 +442,155 @@ impl Editor {
     }
 }
 
+impl Editor {
+    fn show_source(&mut self,ui:&mut egui::Ui,ctx:&egui::Context,busy:bool){
+        ui.strong("ForgeScript Editor");
+        let tabs = self.document.tab_list();
+        let active = self.document.active_id();
+        egui::ScrollArea::horizontal().id_salt("source_tabs").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for row in tabs["tabs"].as_array().expect("tabs") {
+                    let id = row["id"].as_u64().expect("id");
+                    let name = row["name"].as_str().unwrap_or("Untitled");
+                    let dirty = row["dirty"] == true;
+                    ui.push_id(id, |ui| {
+                        let tab = ui.add_enabled(!busy, egui::Button::selectable(id == active, format!("{name}{}", if dirty {" *"} else {""})));
+                        if tab.clicked() { self.ui_command(Command::SelectTab, json!({"id":id}), ctx); }
+                        if ui.add_enabled(!busy, egui::Button::new("×")).on_hover_text("Close tab (save unsaved changes first)").clicked() {
+                            self.ui_command(Command::CloseTab, json!({"id":id}), ctx);
+                        }
+                    });
+                }
+            });
+        });
+        ui.separator();
+        let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
+        // Keep the Problems entry visible even when the Assistant narrows
+        // the editor or long model metadata occupies the header.
+        ui.horizontal(|ui| {
+            let status=validation_ui::snapshot(self.validation.as_ref(), &self.document);
+            let r=ui.button(validation_ui::label(&status)).on_hover_text("Open Problems for this exact source revision; validation never runs CAD.");
+            self.ui_controls.push(json!({"command":"ui.editor_validation_status","enabled":true,
+                "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+            if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(label);
+            if self.document.dirty() { ui.label("Modified"); }
+            if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
+            ui.label(format!("{} bytes", self.document.source().len()));
+        });
+        let mut line_action = None;
+        ui.horizontal(|ui| {
+            use forge_cad_remote::editor_comments::Action;
+            for (id,label,action) in [("ui.editor_comment","Comment",Action::Comment),
+                                     ("ui.editor_uncomment","Uncomment",Action::Uncomment)] {
+                let response=ui.add_enabled(self.enabled(Command::SetSource) && !self.document.source().is_empty(),egui::Button::new(label))
+                    .on_hover_text("Selected lines, or the current line");
+                self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                    "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                        "width":response.rect.width(),"height":response.rect.height()}}));
+                if response.clicked(){line_action=Some(action);}
+            }
+        });
+        let mut region_action=None;
+        match forge_cad_remote::editor_regions::discover(self.document.source()){
+            Ok(regions) if !regions.is_empty()=>{
+                egui::ScrollArea::horizontal().id_salt("source_regions").show(ui,|ui|{
+                    ui.horizontal(|ui|{
+                        ui.label("Regions:");
+                        for region in regions{
+                            let mut enabled=region.enabled;
+                            let response=ui.push_id((self.document.active_id(),region.start),|ui|
+                                ui.add_enabled(self.enabled(Command::SetSource),
+                                    egui::Checkbox::new(&mut enabled,region.name))).inner
+                                .on_hover_text("Include or exclude this section in the saved Python source");
+                            let id=format!("ui.region.{}",region.start);
+                            if ui.is_rect_visible(response.rect){
+                                self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                                    "checked":region.enabled,"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                                        "width":response.rect.width(),"height":response.rect.height()}}));
+                            }
+                            if response.changed(){
+                                region_action=Some((region.start,enabled,self.document.revision()));
+                            }
+                        }
+                    });
+                });
+            }
+            Ok(_)=>{}
+            Err(error)=>{ui.colored_label(ui.visuals().warn_fg_color,format!("Regions unavailable: {error}"));}
+        }
+        ui.separator();
+        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+            let remembered=self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|range);
+            let mut draft = self.document.source().to_owned();
+            let mut output = ui.push_id((Command::SetSource.id(), self.document.active_id()), |ui|
+                ui.add_enabled_ui(self.enabled(Command::SetSource), |ui|
+                    egui::TextEdit::multiline(&mut draft).id(egui::Id::new(("source_editor", self.document.active_id())))
+                    .font(egui::TextStyle::Monospace).code_editor()
+                    .desired_width(f32::INFINITY).desired_rows(25).show(ui)).inner).inner;
+            let id=output.response.id;
+            self.source_widget_id=Some(id);
+            self.record_control(Command::SetSource,&output.response);
+            if output.response.changed(){
+                self.ui_command(Command::SetSource,json!({"source":draft,"expected_revision":self.document.revision(),"replace_dirty":true}),ctx);
+            }
+            if output.response.has_focus(){
+                if let Some(range)=output.cursor_range.or_else(||output.state.cursor.char_range()){
+                    self.source_selection=Some((self.document.active_id(),self.document.revision(),range));
+                }
+            }
+            if line_action.is_some() || region_action.is_some(){
+                use egui::text::{CCursor,CCursorRange};
+                let count=self.document.source().chars().count();
+                // A pointer click on a toolbar button can remove TextEdit focus.
+                // Use the last focused selection for this exact tab/revision.
+                let previous=remembered.or(output.cursor_range).or_else(||output.state.cursor.char_range())
+                    .unwrap_or_else(||CCursorRange::one(CCursor::new(count)));
+                let before=self.document.source().to_owned();
+                let selection=CCursorRange::two(CCursor::new(usize::from(previous.secondary.index).min(count)),
+                    CCursor::new(usize::from(previous.primary.index).min(count)));
+                let anchor=selection.secondary.index.into();
+                let cursor=selection.primary.index.into();
+                let edit=if let Some(action)=line_action{
+                    forge_cad_remote::editor_comments::transform(&before,anchor,cursor,action)
+                }else if let Some((start,enabled,revision))=region_action{
+                    if revision!=self.document.revision(){Err("Stale region source revision")}
+                    else{forge_cad_remote::editor_regions::transform(&before,start,enabled,anchor,cursor)}
+                }else{unreachable!()};
+                match edit{
+                    Ok(edit) if edit.source!=before=>{
+                        let after=CCursorRange::two(CCursor::new(edit.anchor),CCursor::new(edit.cursor));
+                        let params=json!({"source":edit.source,"expected_revision":self.document.revision(),"replace_dirty":true});
+                        match self.execute(Command::SetSource,params,ctx,false){
+                            Ok(_)=>{
+                                let mut undo=output.state.undoer();
+                                undo.add_undo(&(selection,before));
+                                undo.add_undo(&(after,self.document.source().to_owned()));
+                                output.state.set_undoer(undo);
+                                output.state.cursor.set_char_range(Some(after));
+                                self.source_selection=Some((self.document.active_id(),self.document.revision(),after));
+                                output.state.store(ctx,id);
+                                ctx.memory_mut(|m|m.request_focus(id));
+                                ctx.request_repaint();
+                            }
+                            Err(error)=>self.output=error,
+                        }
+                    }
+                    Ok(_)=>{ctx.memory_mut(|m|m.request_focus(id));}
+                    Err(error)=>self.output=error.to_owned(),
+                }
+            }
+        });
+    }
+}
+
 impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
         self.poll_file(ctx);
-        if self.pending.is_some()||self.file_pending.is_some(){
+        if self.pending.is_some() || self.file_pending.is_some(){
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -591,6 +611,10 @@ impl eframe::App for Editor {
         self.poll_control(ctx);
         #[cfg(feature="incoming-mcp")]
         self.poll_incoming(ctx);
+        if let Some(service)=self.validation.as_mut(){
+            service.poll(&self.document,std::time::Instant::now());
+            if service.busy(){ctx.request_repaint_after(std::time::Duration::from_millis(50));}
+        }
         // WGPU readback completes asynchronously; keep presenting while a real capture is pending.
         if self.capture.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -626,20 +650,7 @@ impl eframe::App for Editor {
                 });
             });
         if close_about { self.about_open = false; }
-        #[cfg(feature="incoming-mcp")]
-        if !self.close_prompt && !self.close_approved {
-            let blocked=!self.enabled(Command::SetSource);
-            if let Some(id)=self.incoming.show(&ctx,&self.document,blocked,&mut self.ui_controls){
-                let result=self.incoming.approve(id,&self.document,blocked)
-                    .and_then(|(command,args)|self.execute(command,args,&ctx,false));
-                if result.is_ok(){
-                    self.document.mark_ai_origin();
-                    self.output="AI-originated source applied without running. Run is blocked in this tab.".into();
-                }else if let Err(error)=&result{self.output=error.clone();}
-                self.incoming.applied(result.is_ok());
-            }
-        }
-        let busy = self.execution.busy()||self.file_pending.is_some();
+        let busy = self.operation_busy();
         if !busy && !self.close_prompt && !self.close_approved {
             for (key, modifiers, command) in [
                 (egui::Key::N, egui::Modifiers::COMMAND, Command::New),
@@ -774,21 +785,44 @@ impl eframe::App for Editor {
                 ui.label(label);
                 ui.separator();
                 ui.label(format!("127.0.0.1:{}", self.execution.port()));
+                ui.separator();
+                // The floating Assistant can cover the editor header. Keep
+                // revision-specific Problems reachable from the global status.
+                let validation=validation_ui::snapshot(self.validation.as_ref(), &self.document);
+                let r=ui.button(validation_ui::label(&validation))
+                    .on_hover_text("Open Problems for the active model revision; validation never runs CAD.");
+                self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),
+                    "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+                if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
                 if self.draft_dirty(){
-                    let count=self.parameter_draft.as_ref().map_or(0,|d|d.pending().len());
+                    let count=self.parameter_state.draft().map_or(0,|d|d.pending().len());
                     ui.separator();
                     ui.colored_label(ui.visuals().warn_fg_color,format!("{count} pending parameter edit(s)"));
                     let r=ui.add_enabled(!busy&&!self.close_prompt&&!self.close_approved&&!self.pending_run_confirm,egui::Button::new("Revert pending"))
                         .on_hover_text("Discard unapplied parameter values and unlock source editing. No CAD changes.");
                     self.ui_controls.push(json!({"command":"ui.parameter_revert_global","enabled":r.enabled(),
                         "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
-                    if r.clicked(){if let Some(draft)=self.parameter_draft.as_mut(){draft.revert();}}
+                    if r.clicked(){self.parameter_state.revert();}
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(format!("v{} · Preview", env!("CARGO_PKG_VERSION")));
                 });
             });
         });
+        // Reserve the Assistant column before laying out document diagnostics.
+        #[cfg(feature="incoming-mcp")]
+        if !self.close_prompt && !self.close_approved {
+            let blocked=!self.enabled(Command::SetSource);
+            if let Some(id)=self.incoming.show(root,&ctx,&self.document,blocked,&mut self.ui_controls){
+                let result=self.incoming.approve(id,&self.document,blocked)
+                    .and_then(|(command,args)|self.execute(command,args,&ctx,false));
+                if result.is_ok(){
+                    self.document.mark_ai_origin();
+                    self.output="AI-originated source applied without running. Run is blocked in this tab.".into();
+                }else if let Err(error)=&result{self.output=error.clone();}
+                self.incoming.applied(result.is_ok());
+            }
+        }
         let showing = self.dock_expanded;
         let mut toggle = false;
         let maximum = (root.available_height() - 150.0).max(155.0);
@@ -811,19 +845,20 @@ impl eframe::App for Editor {
             }
             self.ui_controls.push(json!({"command":"ui.dock_grip","enabled":true,
                 "rect":{"x":grip.min.x,"y":grip.min.y,"width":grip.width(),"height":grip.height()}}));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.strong("Diagnostics");
                 for (tab, label, id) in [
                     (OutputTab::Output, "Run output", "ui.output_tab"),
                     (OutputTab::Communication, "Communication", "ui.communication_tab"),
                     (OutputTab::Parameters, "Parameters", "ui.parameters_tab"),
+                    (OutputTab::Problems, "Problems", "ui.problems_tab"),
                 ] {
                     let response = ui.selectable_value(&mut self.output_tab, tab, label);
                     self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
                         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                             "width":response.rect.width(),"height":response.rect.height()}}));
                 }
-                if showing && self.output_tab != OutputTab::Parameters {
+                if showing && matches!(self.output_tab, OutputTab::Output | OutputTab::Communication) {
                     let (label, id, text) = if self.output_tab == OutputTab::Output {
                         ("Copy output", "ui.copy_output", &self.output)
                     } else { ("Copy communication", "ui.copy_communication", &self.trace) };
@@ -849,6 +884,13 @@ impl eframe::App for Editor {
                         communication_ui::show(ui,&self.trace_rows);
                     }
                     OutputTab::Parameters => self.show_parameters(ui, &ctx),
+                    OutputTab::Problems => {
+                        let blocked=!self.enabled(Command::SetSource);
+                        validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls);
+                        if self.validation.as_ref().is_some_and(|s|s.busy()){
+                            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                        }
+                    }
                 }
             });
             ui.take_available_space();
@@ -856,136 +898,8 @@ impl eframe::App for Editor {
         });
         self.dock_height = panel.response.rect.height();
         self.dock_expanded = if toggle {!showing} else {showing};
-        egui::CentralPanel::default().show(root, |ui| {
-            let tabs = self.document.tab_list();
-            let active = self.document.active_id();
-            egui::ScrollArea::horizontal().id_salt("source_tabs").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    for row in tabs["tabs"].as_array().expect("tabs") {
-                        let id = row["id"].as_u64().expect("id");
-                        let name = row["name"].as_str().unwrap_or("Untitled");
-                        let dirty = row["dirty"] == true;
-                        ui.push_id(id, |ui| {
-                            let tab = ui.add_enabled(!busy, egui::Button::selectable(id == active, format!("{name}{}", if dirty {" *"} else {""})));
-                            if tab.clicked() { self.ui_command(Command::SelectTab, json!({"id":id}), &ctx); }
-                            if ui.add_enabled(!busy, egui::Button::new("×")).on_hover_text("Close tab (save unsaved changes first)").clicked() {
-                                self.ui_command(Command::CloseTab, json!({"id":id}), &ctx);
-                            }
-                        });
-                    }
-                });
-            });
-            ui.separator();
-            let label = self.document.path().map(|p| p.display().to_string()).unwrap_or_else(|| "Untitled.py".into());
-            ui.horizontal(|ui| {
-                ui.strong(label);
-                if self.document.dirty() { ui.label("Modified"); }
-                if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
-                ui.label(format!("{} bytes", self.document.source().len()));
-            });
-            let mut line_action = None;
-            ui.horizontal(|ui| {
-                use forge_cad_remote::editor_comments::Action;
-                for (id,label,action) in [("ui.editor_comment","Comment",Action::Comment),
-                                         ("ui.editor_uncomment","Uncomment",Action::Uncomment)] {
-                    let response=ui.add_enabled(self.enabled(Command::SetSource) && !self.document.source().is_empty(),egui::Button::new(label))
-                        .on_hover_text("Selected lines, or the current line");
-                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
-                        "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
-                            "width":response.rect.width(),"height":response.rect.height()}}));
-                    if response.clicked(){line_action=Some(action);}
-                }
-            });
-            let mut region_action=None;
-            match forge_cad_remote::editor_regions::discover(self.document.source()){
-                Ok(regions) if !regions.is_empty()=>{
-                    egui::ScrollArea::horizontal().id_salt("source_regions").show(ui,|ui|{
-                        ui.horizontal(|ui|{
-                            ui.label("Regions:");
-                            for region in regions{
-                                let mut enabled=region.enabled;
-                                let response=ui.push_id((self.document.active_id(),region.start),|ui|
-                                    ui.add_enabled(self.enabled(Command::SetSource),
-                                        egui::Checkbox::new(&mut enabled,region.name))).inner
-                                    .on_hover_text("Include or exclude this section in the saved Python source");
-                                let id=format!("ui.region.{}",region.start);
-                                if ui.is_rect_visible(response.rect){
-                                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
-                                        "checked":region.enabled,"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
-                                            "width":response.rect.width(),"height":response.rect.height()}}));
-                                }
-                                if response.changed(){
-                                    region_action=Some((region.start,enabled,self.document.revision()));
-                                }
-                            }
-                        });
-                    });
-                }
-                Ok(_)=>{}
-                Err(error)=>{ui.colored_label(ui.visuals().warn_fg_color,format!("Regions unavailable: {error}"));}
-            }
-            ui.separator();
-            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                let remembered=self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|range);
-                let mut draft = self.document.source().to_owned();
-                let mut output = ui.push_id((Command::SetSource.id(), self.document.active_id()), |ui|
-                    ui.add_enabled_ui(self.enabled(Command::SetSource), |ui|
-                        egui::TextEdit::multiline(&mut draft).font(egui::TextStyle::Monospace).code_editor()
-                        .desired_width(f32::INFINITY).desired_rows(25).show(ui)).inner).inner;
-                let id=output.response.id;
-                self.source_widget_id=Some(id);
-                self.record_control(Command::SetSource,&output.response);
-                if output.response.changed(){
-                    self.ui_command(Command::SetSource,json!({"source":draft,"expected_revision":self.document.revision(),"replace_dirty":true}),&ctx);
-                }
-                if output.response.has_focus(){
-                    if let Some(range)=output.cursor_range.or_else(||output.state.cursor.char_range()){
-                        self.source_selection=Some((self.document.active_id(),self.document.revision(),range));
-                    }
-                }
-                if line_action.is_some() || region_action.is_some(){
-                    use egui::text::{CCursor,CCursorRange};
-                    let count=self.document.source().chars().count();
-                    // A pointer click on a toolbar button can remove TextEdit focus.
-                    // Use the last focused selection for this exact tab/revision.
-                    let previous=remembered.or(output.cursor_range).or_else(||output.state.cursor.char_range())
-                        .unwrap_or_else(||CCursorRange::one(CCursor::new(count)));
-                    let before=self.document.source().to_owned();
-                    let selection=CCursorRange::two(CCursor::new(usize::from(previous.secondary.index).min(count)),
-                        CCursor::new(usize::from(previous.primary.index).min(count)));
-                    let anchor=selection.secondary.index.into();
-                    let cursor=selection.primary.index.into();
-                    let edit=if let Some(action)=line_action{
-                        forge_cad_remote::editor_comments::transform(&before,anchor,cursor,action)
-                    }else if let Some((start,enabled,revision))=region_action{
-                        if revision!=self.document.revision(){Err("Stale region source revision")}
-                        else{forge_cad_remote::editor_regions::transform(&before,start,enabled,anchor,cursor)}
-                    }else{unreachable!()};
-                    match edit{
-                        Ok(edit) if edit.source!=before=>{
-                            let after=CCursorRange::two(CCursor::new(edit.anchor),CCursor::new(edit.cursor));
-                            let params=json!({"source":edit.source,"expected_revision":self.document.revision(),"replace_dirty":true});
-                            match self.execute(Command::SetSource,params,&ctx,false){
-                                Ok(_)=>{
-                                    let mut undo=output.state.undoer();
-                                    undo.add_undo(&(selection,before));
-                                    undo.add_undo(&(after,self.document.source().to_owned()));
-                                    output.state.set_undoer(undo);
-                                    output.state.cursor.set_char_range(Some(after));
-                                    self.source_selection=Some((self.document.active_id(),self.document.revision(),after));
-                                    output.state.store(&ctx,id);
-                                    ctx.memory_mut(|m|m.request_focus(id));
-                                    ctx.request_repaint();
-                                }
-                                Err(error)=>self.output=error,
-                            }
-                        }
-                        Ok(_)=>{ctx.memory_mut(|m|m.request_focus(id));}
-                        Err(error)=>self.output=error.to_owned(),
-                    }
-                }
-            });
-        });
+        // The primary OS window is the document workbench, never a drawing canvas.
+        egui::CentralPanel::default().show(root, |ui| self.show_source(ui,&ctx,busy));
         #[cfg(feature="incoming-mcp")]
         {
             let blocked=!self.enabled(Command::SetSource);
@@ -1005,6 +919,24 @@ fn main() -> eframe::Result {
         println!("{}", build_identity::metadata());
         return Ok(());
     }
+    if std::env::args().nth(1).as_deref() == Some("--features-json") {
+        println!("{}",json!({"native_runtime":cfg!(feature="native-runtime"),"incoming_mcp":cfg!(feature="incoming-mcp"),
+            "assistant_connect":cfg!(all(feature="incoming-mcp",any(target_os="linux",windows)))}));
+        return Ok(());
+    }
+    #[cfg(all(feature="incoming-mcp",any(target_os="linux",windows)))]
+    if std::env::args().nth(1).as_deref() == Some("--validation-identity-json") {
+        println!("{}",json!(forge_cad_remote::validation_worker::packaged_identity()));
+        return Ok(());
+    }
+    #[cfg(all(feature="incoming-mcp",any(target_os="linux",windows)))]
+    if std::env::args().nth(1).as_deref() == Some("--validation-self-test") {
+        match forge_cad_remote::validation_worker::self_test(){
+            Ok(proof)=>println!("{proof}"),
+            Err(error)=>{eprintln!("{error}");std::process::exit(1);}
+        }
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("--native-worker") {
         native::worker_main();
         return Ok(());
@@ -1016,6 +948,10 @@ fn main() -> eframe::Result {
     eframe::run_native("Forge CAD Remote", options, Box::new(|cc| {
         theme::apply(&cc.egui_ctx,true);
         let mut editor = Editor::default();
+        #[cfg(feature="incoming-mcp")]
+        if std::env::args().nth(1).as_deref()==Some("--assistant-window"){
+            editor.incoming.open_assistant_window();
+        }
         let cli = std::env::var("FORGE_REMOTE_CLI").unwrap_or_else(|_| editor.execution.cli().to_owned());
         let port = std::env::var("FORGE_REMOTE_CAD_PORT").ok().and_then(|p| p.parse::<u16>().ok()).filter(|p| *p != 0).unwrap_or(editor.execution.port());
         if let Err(error) = editor.execution.configure(cli, port) { editor.output = error; }

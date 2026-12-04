@@ -32,3 +32,7 @@ in Forge Remote is asserted. SolidCraft is named only to describe compatibility.
 The Rust dependency graph and embedded runtime/Forge inventory retain their
 own licenses. This source attribution is not a complete binary distribution
 license inventory; that audit remains required before a qualified release.
+
+### Windows Assistant process ownership
+
+`subc-jobobject` 0.2.4 (MIT), upstream https://github.com/cortexkit/subconscious/tree/subc-jobobject-v0.2.4/crates/subc-jobobject. The license from the upstream tag is retained in LICENSES/subc-jobobject-MIT.txt. This dependency is enabled for Windows incoming-mcp builds only.

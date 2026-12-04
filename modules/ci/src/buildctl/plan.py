@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from .configuration import read_config
 
-ACTIONS = frozenset("validate prepare-runtime dependencies unit stub prepare-forge runtime worker-build host staging-host-observe native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-sdk-lock mcp-sdk-probe mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test".split())
+ACTIONS = frozenset("validate prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-sdk-lock mcp-sdk-probe mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
 PLATFORMS = ("linux", "windows", "macos")
 
 
@@ -41,6 +41,18 @@ def load_config(path):
         raise ValueError("Unknown default profile")
     for name, profile in profiles.items():
         selected = resolve(actions, profile["actions"])
+        if "package-assistant-preview" in selected:
+            gates=[a for a in ("assistant-preview-linux","assistant-preview-windows") if a in selected]
+            if len(gates)!=1 or selected.index(gates[0])>selected.index("package-assistant-preview"):
+                raise ValueError(f"Assistant packaging requires preceding platform gate: {name}")
+        if "prepare-validation" in selected:
+            builds=[a for a in ("desktop-build","mcp-ui-build") if a in selected]
+            if len(builds)!=1 or "validation-acceptance" not in selected or not (
+                selected.index("prepare-validation")<selected.index(builds[0])<selected.index("validation-acceptance")
+            ):
+                raise ValueError(f"Validation worker requires paired application gate: {name}")
+            if "package-assistant-preview" in selected and selected.index("validation-acceptance")>selected.index("package-assistant-preview"):
+                raise ValueError(f"Validation acceptance must precede packaging: {name}")
         platforms = profile["platforms"]
         if not platforms or platforms[0] != "linux" or len(set(platforms)) != len(platforms) or not set(platforms) <= set(PLATFORMS):
             raise ValueError(f"Invalid platform list: {name}")
@@ -52,6 +64,9 @@ def load_config(path):
                 raise ValueError(f"Invalid secondary profile: {name}")
         elif secondary is not None:
             raise ValueError(f"Unexpected secondary profile: {name}")
+    workers = config["runner"].get("native_workers", {})
+    if set(workers) != set(PLATFORMS) or any(type(n) is not int or not 1 <= n <= 4 for n in workers.values()):
+        raise ValueError("Native worker count must be 1–4 for each platform")
     tc = config["toolchain"]
     if set(tc["host"]) != set(PLATFORMS):
         raise ValueError("Missing host platform")

@@ -2,6 +2,7 @@ schema: 1
 branches: {stable: main, development: dev}
 roots: {modules: modules, output: build}
 default_profile: fast
+extended_profile: assistant-preview
 toolchain:
   rust: "1.99.1"
   python: "3.12"
@@ -18,7 +19,7 @@ toolchain:
       sha256: 447eb6fd9fd2a4df44682a64aee8d5ec7191cc817c38e9c2d150d04ace2142c4
 shared_runtime:
   repository: brainboxemb/lib.rs.cad.forge.runtime
-  revision: c54cf68814931cb9d57bd85e511239abe371a92e
+  revision: d2d26fec4284ad60c4674bd5ce4b448c6ae57b93
 actions:
   validate: {needs: []}
   mcp-dependency-refresh: {needs: [prepare-runtime]}
@@ -32,10 +33,15 @@ actions:
   unit: {needs: [dependencies]}
   stub: {needs: [unit]}
   prepare-forge: {needs: [prepare-runtime]}
+  prepare-validation: {needs: [prepare-runtime]}
+  validation-acceptance: {needs: []}
   runtime: {needs: [stub, prepare-forge]}
   worker-build: {needs: [runtime]}
   host: {needs: [validate]}
   staging-host-observe: {needs: [host]}
+  staging-host-adapter: {needs: [stub, host]}
+  wasm-cad-lock: {needs: [prepare-runtime]}
+  wasm-cad-test: {needs: [staging-host-adapter, prepare-forge]}
   native-test: {needs: [worker-build, host]}
   ui-build: {needs: [stub]}
   ui-test: {needs: [ui-build]}
@@ -43,12 +49,17 @@ actions:
   desktop-native: {needs: [desktop-build, host]}
   desktop-e2e: {needs: [desktop-native]}
   package-preview: {needs: [desktop-native]}
+  assistant-preview-linux: {needs: [desktop-e2e]}
+  assistant-preview-windows: {needs: [desktop-native]}
+  package-assistant-preview: {needs: [desktop-native]}
 profiles:
   plan: {actions: [validate], platforms: [linux]}
   mcp-dependency-refresh: {actions: [mcp-dependency-refresh], platforms: [linux]}
   mcp-ui: {actions: [mcp-ui-test], platforms: [linux], gui: true}
   mcp-cross: {actions: [mcp-ui-test], platforms: [linux, windows], secondary_profile: mcp-win, gui: true}
   mcp-win: {actions: [mcp-windows-test], platforms: [linux]}
+  validation-cross: {actions: [prepare-validation, mcp-ui-test, validation-acceptance], platforms: [linux, windows], secondary_profile: validation-win, gui: true}
+  validation-win: {actions: [prepare-validation, mcp-windows-test, validation-acceptance], platforms: [linux]}
   mcp-sdk-lock: {actions: [mcp-sdk-lock], platforms: [linux]}
   mcp-sdk: {actions: [mcp-sdk-probe], platforms: [linux]}
   fast: {actions: [stub], platforms: [linux]}
@@ -56,16 +67,30 @@ profiles:
   runtime: {actions: [runtime], platforms: [linux]}
   native: {actions: [native-test], platforms: [linux]}
   staging-host-observe: {actions: [staging-host-observe], platforms: [linux]}
+  staging-host-adapter: {actions: [staging-host-adapter], platforms: [linux]}
+  wasm-cad-lock: {actions: [wasm-cad-lock], platforms: [linux]}
+  wasm-cad: {actions: [wasm-cad-test], platforms: [linux]}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
   platform: {actions: [package-preview], platforms: [linux]}
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
   consumer-native: {actions: [desktop-native], platforms: [linux]}
   preview: {actions: [desktop-e2e, package-preview], platforms: [linux, windows], secondary_profile: platform, gui: true}
+  assistant-preview: {actions: [prepare-validation, assistant-preview-linux, validation-acceptance, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
+  assistant-preview-win: {actions: [prepare-validation, assistant-preview-windows, validation-acceptance, package-assistant-preview], platforms: [linux]}
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:
-  rust_actions: [mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  native_workers: {linux: 3, windows: 2, macos: 2}
+  rust_actions: [wasm-cad-lock, wasm-cad-test, prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
+  rust_workspaces:
+    - actions: [wasm-cad-test]
+      paths: ["experiments/wasm-cad -> ../../.cache/wasm-cad-target"]
+  shared_input_cache:
+    name: validation-worker-v1
+    actions: [prepare-validation]
+    paths: [.cache/validation-worker-targets]
+    identity: [shared_runtime.revision, toolchain.rust]
   input_caches:
     - actions: [prepare-forge]
       paths: [.cache/shared-runtime]
@@ -75,9 +100,12 @@ runner:
     - actions: [runtime, ui-build, desktop-build, mcp-ui-build]
       packages: [libffi-dev]
     - actions: [ui-build, desktop-build, mcp-ui-build]
-      packages: [libxkbcommon-dev, libxkbcommon-x11-dev, libwayland-dev, libgtk-3-dev, libdbus-1-dev, xvfb, xauth, xdotool, xclip, mesa-vulkan-drivers]
+      packages: [libxkbcommon-dev, libxkbcommon-x11-dev, libwayland-dev]
+    - actions: [ui-test, desktop-e2e, mcp-ui-test]
+      packages: [libgtk-3-0t64, libdbus-1-3, xvfb, xauth, xdotool, xclip, mesa-vulkan-drivers]
   evidence_paths: [build/, "!build/preview/**", native-control.json, native-worker-evidence.json, native-headless-evidence.json, "native-*.png"]
   artifact:
     name: forge-cad-remote-preview
-    actions: [package-preview]
+    actions: [package-preview, package-assistant-preview]
+    assistant_name: forge-cad-remote-assistant-preview
     paths: [build/preview/]

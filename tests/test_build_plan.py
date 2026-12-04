@@ -50,10 +50,42 @@ class PlanTests(unittest.TestCase):
             self.assertNotIn("mcp-ui-build", self.actions(profile))
             self.assertNotIn("mcp-windows-test", self.actions(profile))
 
+    def test_assistant_preview_isolated_and_ordered(self):
+        self.assertEqual(self.config["profiles"]["assistant-preview"]["platforms"],["linux","windows"])
+        self.assertEqual(self.actions("assistant-preview")[-4:],["desktop-e2e","assistant-preview-linux","validation-acceptance","package-assistant-preview"])
+        self.assertEqual(self.actions("assistant-preview-win")[-4:],["desktop-native","assistant-preview-windows","validation-acceptance","package-assistant-preview"])
+        for profile in ("fast","consumer","preview","qualify"):
+            self.assertNotIn("package-assistant-preview",self.actions(profile))
+
+    def test_validation_profile_avoids_native_geometry(self):
+        for profile in ("validation-cross","validation-win"):
+            actions=self.actions(profile)
+            self.assertLess(actions.index("prepare-validation"),actions.index("mcp-ui-build"))
+            self.assertLess(actions.index("mcp-ui-build"),actions.index("validation-acceptance"))
+            self.assertNotIn("desktop-native",actions)
+        for profile in ("fast","mcp-cross","native"):
+            self.assertNotIn("prepare-validation",self.actions(profile))
+
     def test_staging_host_observation_isolated(self):
         self.assertEqual(self.actions("staging-host-observe"), ["validate", "host", "staging-host-observe"])
         for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):
             self.assertNotIn("staging-host-observe", self.actions(profile))
+
+    def test_staging_host_adapter_isolated(self):
+        self.assertEqual(self.actions("staging-host-adapter"),
+                         ["validate","prepare-runtime","dependencies","unit","stub","host","staging-host-adapter"])
+        for profile in ("fast","ui","runtime","native","preview","qualify","staging-host-observe"):
+            self.assertNotIn("staging-host-adapter",self.actions(profile))
+
+    def test_wasm_cad_isolated(self):
+        self.assertEqual(self.actions("wasm-cad-lock"), ["validate", "prepare-runtime", "wasm-cad-lock"])
+        self.assertEqual(self.actions("wasm-cad")[-2:], ["prepare-forge", "wasm-cad-test"])
+        self.assertIn("staging-host-adapter", self.actions("wasm-cad"))
+        for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):
+            self.assertNotIn("wasm-cad-lock", self.actions(profile))
+            self.assertNotIn("wasm-cad-test", self.actions(profile))
+        self.assertNotIn("wasm-cad-lock", self.actions("wasm-cad"))
+
 
     def test_dag_errors(self):
         with self.assertRaises(ValueError):

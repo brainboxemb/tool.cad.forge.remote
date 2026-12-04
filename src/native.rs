@@ -48,6 +48,22 @@ pub fn build(cli: &str, port: u16, source: &str, expected: &Token) -> Result<Bui
     publish_stage(cli, port, expected, stage, &workspace, &output, result, "build")
 }
 
+/// Observe, never mutate or activate, the exact previously bound native document.
+pub fn refresh_parameters(cli:&str,port:u16,expected:&Token)->Result<crate::execution::ParameterRefresh,String>{
+    let mut desktop=Session::desktop(cli,port,None,&["execute"])?;
+    let before=desktop.native_token()?;
+    if before.document_id!=expected.document_id{return Err("Active CAD document changed; reconnect before Run. No document modified.".into());}
+    let result=desktop.native_call("parameters.list",json!({"filter":"all"}))?;
+    let mut after=desktop.native_token()?;
+    if after.document_id!=before.document_id||after.revision!=before.revision{
+        return Err("CAD document changed while reading parameters; reconnect. No document modified.".into());
+    }
+    let table=result["parameters"].clone();
+    crate::parameters::table::Table::from_snapshot(&table)?;
+    after.host_build=expected.host_build.clone();
+    Ok(crate::execution::ParameterRefresh{token:after,table})
+}
+
 pub fn edit_parameters(cli: &str, port: u16, expected: &Token, snapshot: &[u8],
                        draft: &Draft) -> Result<BuildOutput, String> {
     if draft.binding().document_id != expected.document_id ||
@@ -97,6 +113,9 @@ fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempfile::TempDi
         Ok(current) if current.document_id != expected.document_id && published_tab(&mut desktop, &current, path) => {
             let parameters = desktop.native_call("parameters.list", json!({"filter":"user"}));
             let table = desktop.native_call("parameters.list", json!({"filter":"all"}));
+            // Measure only the exact published design, never a later active-document fallback.
+            let measurement = if operation=="build"{desktop.native_call("inspect.measure",json!({})).ok()
+                .and_then(|value|crate::forge_run::normalize_measurement(&value))}else{None};
             let host_build = desktop.app_build().map(|value| value.as_json());
             match desktop.native_token() {
                 Ok(confirmed) if confirmed.document_id == current.document_id && confirmed.revision == current.revision => {
@@ -108,6 +127,7 @@ fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempfile::TempDi
                             reply["parameter_table"] = value["parameters"].clone();
                         }
                     }
+                    if let Some(value)=measurement{reply["geometry_measurement"]=value;}
                     match parameters {
                         Ok(value) if value["parameters"].is_array() => reply["parameters"] = value["parameters"].clone(),
                         Ok(_) => reply["parameter_warning"] = json!("Unexpected parameter response"),

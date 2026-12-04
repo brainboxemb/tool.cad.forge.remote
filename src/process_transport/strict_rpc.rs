@@ -74,7 +74,12 @@ fn decode_reply(bytes:&[u8],id:u64)->Result<Value,Failure>{
 // original bytes detects duplicate keys before using the normalized Value.
 // Decoding each key with the same parser catches escaped-equivalent names.
 pub(crate) fn strict_json(bytes:&[u8])->Result<Value,Failure>{
-    if bytes.is_empty()||bytes.len()>MAX_FRAME{return Err(Failure::Protocol);}
+    strict_json_with_limit(bytes,MAX_FRAME)
+}
+
+/// Trusted host discovery has a separate, explicitly bounded frame budget.
+pub(super) fn strict_json_with_limit(bytes:&[u8],limit:usize)->Result<Value,Failure>{
+    if bytes.is_empty()||bytes.len()>limit{return Err(Failure::Protocol);}
     let value:Value=serde_json::from_slice(bytes).map_err(|_|Failure::Protocol)?;
     let mut scan=Scan{bytes,pos:0};
     scan.value(0)?;

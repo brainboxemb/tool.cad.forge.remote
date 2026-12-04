@@ -25,9 +25,13 @@ struct Profile {
     arguments:Vec<String>,
 }
 
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+enum Placement { #[default] Docked, Native }
+
 #[derive(Default)]
 pub(super) struct Setup {
     pub(super) open:bool,
+    placement:Placement,
     rows:Option<Vec<Candidate>>,
     pending:Option<Receiver<Vec<Candidate>>>,
     failed:bool,
@@ -39,9 +43,16 @@ pub(super) struct Setup {
     chat:super::assistant_chat::Chat,
 }
 
+impl super::Incoming {
+    pub fn open_assistant_window(&mut self) {
+        self.assistant.open=true;
+        self.assistant.placement=Placement::Native;
+    }
+}
+
 impl Setup {
     pub(super) fn status(&self)->Value {
-        let mut result=json!({"open":self.open,"scanning":self.pending.is_some(),
+        let mut result=json!({"open":self.open,"docked":self.placement==Placement::Docked,"scanning":self.pending.is_some(),
             "scanned":self.rows.is_some(),"failed":self.failed,
             "candidates":self.rows.as_deref().unwrap_or(&[]).iter().map(|r|
                 json!({"id":r.id,"name":r.name,"found":r.found})).collect::<Vec<_>>(),
@@ -64,7 +75,7 @@ impl Setup {
     #[cfg(any(target_os="linux",windows))]
     pub(super) fn access_active(&self)->bool{self.chat.access_active()}
     #[cfg(any(target_os="linux",windows))]
-    pub(super) fn take_connect(&mut self)->Option<(forge_cad_remote::assistant::connection::Launch,bool)>{self.chat.take_request()}
+    pub(super) fn take_connect(&mut self)->Option<(forge_cad_remote::assistant::connection::Launch,super::assistant_chat::GrantChoice)>{self.chat.take_request()}
     #[cfg(any(target_os="linux",windows))]
     pub(super) fn start_connect(&mut self,launch:forge_cad_remote::assistant::connection::Launch,
         grant:Result<Option<forge_cad_remote::assistant::grant::McpGrant>,String>){self.chat.start(launch,grant);}
@@ -85,7 +96,7 @@ impl Setup {
         forge_cad_remote::assistant::connection::executable_supported(&path).then(||(path,row.args.iter().map(|a|(*a).to_owned()).collect()))
     }
 
-    pub(super) fn show(&mut self,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool) {
+    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool,model_mode:bool,tools_state:&str) {
         if let Some(rx)=&self.pending {
             match rx.try_recv(){
                 Ok(rows)=>{
@@ -101,24 +112,49 @@ impl Setup {
         #[cfg(any(target_os="linux",windows))]
         self.chat.repaint(ctx);
         if !self.open{self.close_requested();return;}
+        // Unsupported native viewport backends keep the document unobscured.
+        let native_supported=!ctx.embed_viewports();
+        if !native_supported{
+            self.placement=Placement::Docked;
+        }
         let active=self.busy();
         let mut open=self.open;
         let mut refresh=false;
         let mut close=false;
         let mut add=false;
         let mut remove=None;
-        egui::Window::new("Assistant").open(&mut open).resizable(true)
-            .default_width(560.0).default_height(530.0).vscroll(true).show(ctx,|ui|{
-            let button=ui.button("Close");
-            super::record(controls,"ui.assistant_close",&button);
-            close=button.clicked();
+        let placement=self.placement;
+        let mut next_placement=placement;
+        let was_native=placement==Placement::Native;
+        let native_controls_start=controls.len();
+        // The same Setup and Chat state render in exactly one container.
+        let mut body=|ui:&mut egui::Ui|{
+            ui.horizontal(|ui|{
+                let selected_name=self.rows.as_ref().and_then(|rows|rows.iter().find(|r|Some(r.id)==self.selected.as_deref())).map(|r|r.name)
+                    .or_else(||self.profiles.iter().find(|p|self.selected.as_deref()==Some(format!("profile:{}",p.id).as_str())).map(|p|p.name.as_str()))
+                    .unwrap_or("Choose agent");
+                ui.strong(selected_name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                    let button=ui.button("Close");
+                    super::record(controls,"ui.assistant_close",&button);
+                    close=button.clicked();
+                    let dock=ui.add_enabled(native_supported,
+                        egui::Button::new(if was_native{"Dock"}else{"Undock"}))
+                        .on_hover_text(if native_supported{"Move the Assistant between the document and its own window"}
+                            else{"Separate OS windows are unavailable on this backend"});
+                    super::record(controls,"ui.assistant_dock_toggle",&dock);
+                    if dock.clicked(){
+                        next_placement=if was_native{Placement::Docked}else{Placement::Native};
+                    }
+                });
+            });
             #[cfg(any(target_os="linux",windows))]
             {
                 let selected=if self.form.is_none()&&!waiting{self.selected_launch()}else{None};
                 if waiting{ui.label("Waiting for MCP lifecycle…");}
                 #[cfg(windows)]
                 if !waiting&&self.selected.is_some()&&selected.is_none(){ui.label("Select an .exe or an explicit executable profile; .cmd/.bat adapters are not launched through a shell.");}
-                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant);
+                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant,model_mode,tools_state);
             }
             #[cfg(not(any(target_os="linux",windows)))]
             {
@@ -167,8 +203,45 @@ impl Setup {
             }
             #[cfg(any(target_os="linux",windows))]
             self.chat.show(ui,controls);
+            if was_native {
+                self.show_form(&ui.ctx().clone(),controls);
+            }
 
-        });
+        };
+        if placement==Placement::Docked{
+            let max=assistant_max_width(root.available_width());
+            egui::Panel::right("assistant_dock").resizable(true).default_size(420.0_f32.min(max))
+                .size_range(300.0..=max).show(root,|ui|{
+                    if active{body(ui);}else{
+                        egui::ScrollArea::vertical().id_salt("assistant_docked_setup").show(ui,|ui|body(ui));
+                    }
+                });
+        }else{
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("forge-script-assistant"),
+                egui::ViewportBuilder::default().with_title("ForgeScript Assistant")
+                    .with_inner_size([560.0,580.0]).with_min_inner_size([360.0,400.0]),
+                |ui,_class|{
+                    if ui.input(|input|input.viewport().close_requested()){
+                        open=false;
+                        return;
+                    }
+                    if active{body(ui);}else{
+                        egui::ScrollArea::vertical().id_salt("assistant_native_setup")
+                            .show(ui,|ui|body(ui));
+                    }
+                });
+        }
+        drop(body);
+        if was_native{
+            for control in &mut controls[native_controls_start..]{
+                control["viewport"]=json!("assistant-native");
+            }
+        }
+        if next_placement!=placement || add{
+            ctx.request_repaint();
+        }
+        self.placement=next_placement;
         self.open=open&&!close;
         if !self.open{self.close_requested();return;}
         if let Some(id)=remove{
@@ -187,7 +260,7 @@ impl Setup {
                 let _=tx.send(discovery::scan());repaint.request_repaint();
             }).is_ok(){self.pending=Some(rx);}else{self.failed=true;}
         }
-        self.show_form(ctx,controls);
+        if !was_native{self.show_form(ctx,controls);}
     }
 
     fn available(&self,id:&str)->bool{
@@ -269,4 +342,23 @@ fn valid(form:&Form)->bool{
         !form.name.trim().is_empty()&&!form.name.chars().any(char::is_control)&&
         Path::new(&form.executable).is_absolute()&&!form.executable.chars().any(char::is_control)&&
         form.arguments.lines().count()<=64&&!form.arguments.chars().any(|c|c.is_control()&&c!='\n')
+}
+
+// Reserve a usable document column at the supported minimum window size.
+fn assistant_max_width(available: f32) -> f32 {
+    (available - 400.0).max(300.0)
+}
+
+#[cfg(test)]
+mod workbench_tests {
+    use super::assistant_max_width;
+    #[test]
+    fn assistant_preserves_document_width_at_supported_sizes() {
+        for available in [720.0, 1040.0, 1600.0] {
+            let max = assistant_max_width(available);
+            assert!(max >= 300.0);
+            assert!(available - max >= 400.0);
+        }
+        assert_eq!(assistant_max_width(600.0), 300.0);
+    }
 }

@@ -1,4 +1,4 @@
-from forge import Close, Edges, Hole, Left, Path2D, Plane, Right, Sketch, Start, Up
+from forge import Close, Down, Edges, Hole, Left, Path2D, Plane, Right, Sketch, Start
 
 length_mm = 40
 height_mm = 30
@@ -12,15 +12,15 @@ with Sketch("Profile", plane=Plane.XZ) as sketch:
         [
             Start(0, 0),
             Right(length_mm, name="bottom"),
-            Up(thickness_mm, name="outer"),
+            Down(thickness_mm, name="outer"),
             Left(length_mm - thickness_mm, name="shoulder"),
-            Up(height_mm - thickness_mm, name="inner"),
+            Down(height_mm - thickness_mm, name="inner"),
             Left(thickness_mm, name="top"),
             Close(name="back"),
         ]
     )
 
-body = sketch.extrude(-width_mm)
+body = sketch.extrude(width_mm)
 body = body.fillet(fillet_mm, edges=Edges.between("outer", "shoulder"))
 body = body + Hole(d=hole_diameter_mm, through_all=True).at(25, -15, 0)
 model = body + Hole(d=hole_diameter_mm, through_all=True).at(25, -45, 0)
