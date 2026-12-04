@@ -145,3 +145,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Shared Rust workspace infrastructure
 
 - [0188-cargo-workspace-infrastructure.md](changes/0188-cargo-workspace-infrastructure.md) — issue #179 (follow-up to 0179).
+
+## Windows ACP fixture readiness
+
+- [0198-acp-fixture-readiness.md](changes/0198-acp-fixture-readiness.md) — issue #198.
