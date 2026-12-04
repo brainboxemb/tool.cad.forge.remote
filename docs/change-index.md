@@ -93,3 +93,7 @@ On 2026-12-04 the following legacy paths were renamed. All original document bod
 - [0165-repository-documentation.md](changes/0165-repository-documentation.md)
 
 New changes should be added to the index. Do not create two IDs for the same document. For open PRs based on the old tree, reconcile their change document paths when rebasing/merging.
+
+## Parameter state
+
+- [0167-parameter-state.md](changes/0167-parameter-state.md) — issue #167.

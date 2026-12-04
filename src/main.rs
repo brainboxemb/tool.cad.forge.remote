@@ -18,7 +18,7 @@ mod control;
 use forge_cad_remote::{commands::Command, workspace::Workspace, document_io, execution::{Execution, Mode, NativeBackend, Reply, Work}, native};
 use serde_json::{Value, json};
 use forge_cad_remote::communication;
-use forge_cad_remote::parameters::Draft;
+use forge_cad_remote::{parameters::Draft, parameter_state::ParameterState};
 
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -33,10 +33,8 @@ struct Editor {
     trace: String,
     trace_rows: communication::Snapshot,
     live_trace: Option<communication::LiveTrace>,
-    parameters: Option<Value>,
-    parameter_draft: Option<Draft>,
+    parameter_state: ParameterState,
     pending_run_confirm: bool,
-    parameter_table: Option<Value>,
     parameter_filter: forge_cad_remote::parameters::table::Filter,
     output_tab: OutputTab,
     dock_expanded: bool,
@@ -73,10 +71,8 @@ impl Default for Editor {
             trace: String::new(),
             trace_rows: Default::default(),
             live_trace: None,
-            parameters: None,
-            parameter_draft: None,
+            parameter_state: ParameterState::default(),
             pending_run_confirm: false,
-            parameter_table: None,
             parameter_filter: Default::default(),
             output_tab: OutputTab::Output,
             dock_expanded: true,
@@ -103,13 +99,11 @@ impl Default for Editor {
 
 impl Editor {
     fn draft_dirty(&self) -> bool {
-        self.parameter_draft.as_ref().is_some_and(Draft::dirty)
+        self.parameter_state.dirty()
     }
 
     fn clear_parameters(&mut self) {
-        self.parameters = None;
-        self.parameter_draft = None;
-        self.parameter_table = None;
+        self.parameter_state.clear();
         self.parameter_filter = Default::default();
     }
 
@@ -214,8 +208,8 @@ impl Editor {
                 Ok(json!({"port":port}))
             }
             Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,
-                "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameters,"parameter_table":self.parameter_table,
-                "parameter_pending":self.parameter_draft.as_ref().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
+                "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameter_state.rows(),"parameter_table":self.parameter_state.table(),
+                "parameter_pending":self.parameter_state.draft().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
                 "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems" }})),
@@ -285,7 +279,7 @@ impl Editor {
         if self.close_prompt||self.close_approved{
             self.pending_run_confirm=false;return;
         }
-        let count=self.parameter_draft.as_ref().map_or(0,|d|d.pending().len());
+        let count=self.parameter_state.draft().map_or(0,|d|d.pending().len());
         let response=egui::Modal::new(egui::Id::new("pending-parameter-run")).show(ctx,|ui|{
             ui.heading("Run Python source?");
             ui.label(format!("{count} unapplied parameter change(s). Run uses the Python source, not these temporary values."));
@@ -304,7 +298,7 @@ impl Editor {
         if response.inner!=0||response.should_close(){
             self.pending_run_confirm=false;
             if response.inner==2&&self.local_enabled(Command::Build){
-                if let Some(draft)=self.parameter_draft.as_mut(){draft.revert();}
+                self.parameter_state.revert();
                 self.ui_command(Command::Build,json!({}),ctx);
             }
         }
@@ -417,7 +411,7 @@ impl Editor {
     fn show_parameters(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let binding = self.execution.parameter_binding(self.document.active_id(), self.document.revision());
         let enabled = !self.close_prompt && !self.close_approved && !self.execution.busy();
-        if self.parameters.is_some()&&parameter_ui::refresh_button(ui,enabled&&!self.draft_dirty()&&self.execution.connected()&&self.execution.mode()==Mode::Native,&mut self.ui_controls){
+        if self.parameter_state.rows().is_some()&&parameter_ui::refresh_button(ui,enabled&&!self.draft_dirty()&&self.execution.connected()&&self.execution.mode()==Mode::Native,&mut self.ui_controls){
             match self.execution.begin_parameter_refresh(){
                 Ok(work)=>{
                     self.trace.clear();self.trace_rows=Default::default();
@@ -427,9 +421,10 @@ impl Editor {
                 Err(error)=>self.output=error,
             }
         }
-        if let Some(draft) = self.parameter_draft.as_mut() {
+        let (rows, table, draft) = self.parameter_state.view_mut();
+        if let Some(draft) = draft {
             let action = parameter_ui::show(ui, draft, binding.as_ref(), enabled, &mut self.ui_controls,
-                self.parameter_table.as_ref(), &mut self.parameter_filter);
+                table, &mut self.parameter_filter);
             if action == parameter_ui::Action::Apply {
                 let work = self.execution.begin_parameter_edit(draft, self.document.active_id(), self.document.revision());
                 match work {
@@ -445,8 +440,8 @@ impl Editor {
         } else {
             if self.execution.busy() { ui.label("CAD operation in progress…"); }
             else {
-                if self.parameter_table.as_ref().is_some_and(|table|parameter_ui::show_read_only(ui,&mut self.ui_controls,table,&mut self.parameter_filter)){return;}
-                if let Some(rows) = self.parameters.as_ref().and_then(Value::as_array) {
+                if table.is_some_and(|table|parameter_ui::show_read_only(ui,&mut self.ui_controls,table,&mut self.parameter_filter)){return;}
+                if let Some(rows) = rows.and_then(Value::as_array) {
                             if rows.is_empty() { ui.label("No user parameters in the last generated design."); }
                             else {
                                 egui::Grid::new("parameter_snapshot").striped(true).show(ui, |ui| {
@@ -491,23 +486,10 @@ impl Editor {
                     self.pending = None;
                     self.live_trace=None;
                     self.trace = trace.text(); self.trace_rows=trace;
-                    let built = matches!(&reply, Reply::Built(_));
-                    let refreshed=matches!(&reply,Reply::Refreshed(_));
-                    if let Reply::Refreshed(Ok(observed))=&reply{
-                        self.parameters=observed.table.as_array().map(|rows|Value::Array(rows.iter().filter(|r|r["source"]=="user").cloned().collect()));
-                        self.parameter_table=Some(observed.table.clone());
-                    }
-                    if let Reply::Built(Ok(output)) = &reply {
-                        self.parameters = output.result["parameters"].as_array().map(|_| output.result["parameters"].clone());
-                        self.parameter_table = output.result["parameter_table"].as_array().map(|_| output.result["parameter_table"].clone());
-                    }
-                    let completed=self.execution.complete(reply);
-                    if refreshed&&completed.is_err(){self.clear_parameters();}
-                    self.output=completed.unwrap_or_else(|error|error);
-                    if built||refreshed {
-                        self.parameter_draft = self.execution.parameter_binding(self.document.active_id(), self.document.revision())
-                            .and_then(|binding| self.parameters.as_ref().and_then(|rows| Draft::from_snapshot(binding, rows).ok()));
-                    }
+                    let completed = self.parameter_state.complete(&mut self.execution, reply,
+                        self.document.active_id(), self.document.revision());
+                    if completed.is_err() { self.parameter_filter = Default::default(); }
+                    self.output = completed.unwrap_or_else(|error| error);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
@@ -874,14 +856,14 @@ impl eframe::App for Editor {
                     "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                 if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
                 if self.draft_dirty(){
-                    let count=self.parameter_draft.as_ref().map_or(0,|d|d.pending().len());
+                    let count=self.parameter_state.draft().map_or(0,|d|d.pending().len());
                     ui.separator();
                     ui.colored_label(ui.visuals().warn_fg_color,format!("{count} pending parameter edit(s)"));
                     let r=ui.add_enabled(!busy&&!self.close_prompt&&!self.close_approved&&!self.pending_run_confirm,egui::Button::new("Revert pending"))
                         .on_hover_text("Discard unapplied parameter values and unlock source editing. No CAD changes.");
                     self.ui_controls.push(json!({"command":"ui.parameter_revert_global","enabled":r.enabled(),
                         "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
-                    if r.clicked(){if let Some(draft)=self.parameter_draft.as_mut(){draft.revert();}}
+                    if r.clicked(){self.parameter_state.revert();}
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(format!("v{} · Preview", env!("CARGO_PKG_VERSION")));
