@@ -81,7 +81,7 @@ runner:
   cache_inputs: [ci.yml]
   rust_workspaces:
     - actions: [wasm-cad-test]
-      paths: ["experiments/wasm-cad -> ../../.cache/wasm-cad-target"]
+      paths: ["tests/wasm-cad -> ../../.cache/wasm-cad-target"]
   shared_input_cache:
     name: validation-worker-v1
     actions: [prepare-validation]
