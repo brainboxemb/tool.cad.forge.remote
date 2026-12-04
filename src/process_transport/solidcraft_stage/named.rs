@@ -2,6 +2,7 @@
 //! this transport observes the actual backend and projects only its replies.
 use super::{Budget, CALL, RUN, Session, StageFailure, read_saved};
 use serde_json::{Value,json};
+use crate::execution::StageRequest;
 use std::{collections::{BTreeMap,BTreeSet},path::{Path,PathBuf},time::{Duration,Instant}};
 
 pub struct NamedStage {
@@ -12,6 +13,7 @@ pub struct NamedStage {
     version: String,
     reference_registry: String,
     first: Option<Value>,
+    request: Option<StageRequest>,
 }
 
 impl NamedStage {
@@ -36,7 +38,16 @@ impl NamedStage {
         }
         Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),effects,version:version.to_owned(),
             reference_registry:contract["registry_sha256"].as_str().ok_or(StageFailure::Policy)?.to_owned(),
-            first:None})
+            first:None,request:None})
+    }
+
+    /// Bind the actual private stage to a move-only Run owner request before
+    /// any guest callbacks. The trusted host reads the request source first.
+    pub fn start_bound(request:StageRequest,contract:&Value,schemas:&BTreeMap<String,Value>)->Result<Self,StageFailure>{
+        if Instant::now()>=request.deadline(){return Err(StageFailure::Timeout);}
+        let mut stage=Self::start(request.cli(),contract,schemas)?;
+        stage.request=Some(request);
+        Ok(stage)
     }
 
     pub fn version(&self) -> &str { &self.version }
@@ -65,7 +76,18 @@ impl NamedStage {
     }
 
     /// Independent reopen evidence only. No desktop publication permit.
-    pub fn finish(mut self, deadline: Instant, owned: &BTreeSet<String>) -> Result<Value,StageFailure> {
+    pub fn finish(self, deadline: Instant, owned: &BTreeSet<String>) -> Result<Value,StageFailure> {
+        Ok(self.verify(deadline,owned)?.evidence)
+    }
+
+    pub fn finish_bound(self,owned:&BTreeSet<String>)->Result<VerifiedNamedStage,StageFailure>{
+        let deadline=self.request.as_ref().ok_or(StageFailure::Sequence)?.deadline();
+        let saved=self.verify(deadline,owned)?;
+        if saved.request.is_none(){return Err(StageFailure::Sequence);}
+        Ok(VerifiedNamedStage(saved))
+    }
+
+    fn verify(mut self, deadline:Instant,owned:&BTreeSet<String>)->Result<SavedStage,StageFailure>{
         let first = self.first.take().ok_or(StageFailure::Sequence)?;
         if measured_names(&first).as_ref() != Some(owned) { return Err(StageFailure::Backend); }
         if Instant::now() >= deadline { return Err(StageFailure::Timeout); }
@@ -85,10 +107,12 @@ impl NamedStage {
         if !same_measurements(&first,&second) || read_saved(&path).map_err(|_|StageFailure::Backend)?!=before {
             return Err(StageFailure::Backend);
         }
-        Ok(json!({"stage":stage,"reopen":reopened,"staged_geometry":first,"geometry":second,
+        let evidence=json!({"stage":stage,"reopen":reopened,"staged_geometry":first,"geometry":second,
             "saved_bytes":before.len(),"saved_file_unchanged":true,"published":false,
             "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
-                "live_selected_schemas_matched":true}}))
+                "live_selected_schemas_matched":true}});
+        Ok(SavedStage{workspace:self.workspace,path,bytes:before,evidence,
+            version:self.version,request:self.request})
     }
 
     pub fn discard(mut self) -> Result<Value,StageFailure> {
@@ -97,6 +121,31 @@ impl NamedStage {
         Ok(json!({"stage":stage,"saved":false,"published":false,
             "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
                 "live_selected_schemas_matched":true}}))
+    }
+}
+
+struct SavedStage {
+    workspace:tempfile::TempDir,
+    path:PathBuf,
+    bytes:Vec<u8>,
+    evidence:Value,
+    version:String,
+    request:Option<StageRequest>,
+}
+
+/// Opaque, private, independently reopened bytes; no Clone, raw path or
+/// publication method is exposed to the trusted qualification consumer.
+pub struct VerifiedNamedStage(SavedStage);
+impl VerifiedNamedStage {
+    pub fn evidence(&self)->&Value{&self.0.evidence}
+    pub(crate) fn request(&self)->&StageRequest{self.0.request.as_ref().expect("bound stage")}
+    pub(crate) fn publish(self)->Result<crate::execution::BuildOutput,String>{
+        let SavedStage{workspace,path,bytes,evidence,version,request}=self.0;
+        let request=request.expect("bound stage");
+        let root=crate::cad_publication::canonical_workspace(workspace.path())?;
+        let cli=request.cli().to_str().ok_or("Non-UTF-8 SolidCraft CLI")?;
+        crate::cad_publication::publish_verified_stage(cli,request.port(),request.desktop(),
+            workspace,&root,&path,evidence,&bytes,&version,request.deadline())
     }
 }
 

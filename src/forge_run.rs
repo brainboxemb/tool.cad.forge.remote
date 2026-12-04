@@ -87,7 +87,7 @@ impl History{
                 // Only project the runtime log, not raw CAD transport replies or native paths.
                 capture_log(run,&output.result["build"]["log"]);
                 run.parameters=capture_parameters(&output.result);
-                if output.result["mode"]=="native"&&output.result["operation"]=="build"&&output.result["connection"].is_object(){
+                if matches!(output.result["mode"].as_str(),Some("native"|"wasm"))&&output.result["operation"]=="build"&&output.result["connection"].is_object(){
                     run.measurement=normalize_measurement(&output.result["geometry_measurement"]);
                 }
             }

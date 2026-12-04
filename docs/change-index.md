@@ -185,3 +185,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Actual named WASM CAD stage
 
 - [0217-named-cad-stage.md](changes/0217-named-cad-stage.md) — issue #217.
+
+## Owner-authorized named WASM publication
+
+- [0226-wasm-publication.md](changes/0226-wasm-publication.md) — issue #226.
