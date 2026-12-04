@@ -13,3 +13,5 @@ and peaks. It cannot establish native crash containment. Compare like-for-like
 guest identity, build configuration and runner before selecting packaging.
 Fast tests use a fixture proc tree; actual measurements require the existing
 paired and linked acceptance gates.
+
+Fast run 47368390423 passed. Select the existing paired validation acceptance profile for the first real measurement, then the existing linked validation profile for comparison. No new profile is needed.
