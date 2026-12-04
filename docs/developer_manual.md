@@ -1,6 +1,6 @@
 # Developer manual — Forge CAD Remote
 
-See [design](design.md) for architecture, [handoff](handoff.md) for exact current pins and [plan](plan.md) for active milestones. This manual describes the current development branch, not every historical preview. No code change or new platform qualification is implied by these instructions.
+See the repository [design](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/design.md) for architecture, [handoff](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/handoff.md) for current pins and [plan](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/plan.md) for active milestones. For an extracted preview, its manifest is authoritative; repository dev may have advanced. This manual describes the current development branch, not every historical preview. No code change or new platform qualification is implied by these instructions.
 
 ## Prerequisites
 
@@ -81,7 +81,7 @@ On Linux: `./forge-cad-remote --version-json` and `./forge-cad-remote >remote-st
 
 ## Optional local automation
 
-The local JSON-RPC endpoint is off by default. Explicitly set a random 64-hex-character `FORGE_REMOTE_CONTROL_TOKEN` before launch; read the loopback port from stdout (`FORGE_REMOTE_CONTROL_PORT=<port>`). Send one JSON line per connection with jsonrpc, id, method, params and token. Discover actual schemas using app.commands. Example command IDs: editor.set_source, connection.connect, build.start, build.status, ui.state. Trusted CLI path and port may be set locally with FORGE_REMOTE_CLI and FORGE_REMOTE_CAD_PORT. No remote executable selection; local workspace grant required for remote file operations. Separate incoming HTTP MCP and ACP grants are described in [design](design.md). Do not confuse the control endpoint with the Assistant MCP server. Never log the token.
+The local JSON-RPC endpoint is off by default. Explicitly set a random 64-hex-character `FORGE_REMOTE_CONTROL_TOKEN` before launch; read the loopback port from stdout (`FORGE_REMOTE_CONTROL_PORT=<port>`). Send one JSON line per connection with jsonrpc, id, method, params and token. Discover actual schemas using app.commands. Example command IDs: editor.set_source, connection.connect, build.start, build.status, ui.state. Trusted CLI path and port may be set locally with FORGE_REMOTE_CLI and FORGE_REMOTE_CAD_PORT. No remote executable selection; local workspace grant required for remote file operations. Separate incoming HTTP MCP and ACP grants are described in [design](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/design.md). Do not confuse the control endpoint with the Assistant MCP server. Never log the token.
 
 ## Development and release
 
