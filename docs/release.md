@@ -15,7 +15,7 @@ Record the following for each supported platform/architecture:
 | Forge DEV step, package version and revision | frozen inventory / build_identity.forge; same provenance for modeling reference |
 | Rust toolchain and dependency locks | rust-toolchain.toml, Cargo.lock, pinned runtime lock evidence |
 | SolidCraft target and tested asset | ci.yml and actual native test evidence; distinguish target from connected desktop version |
-| Runtime ABI and guest identity | qualified Runtime compatibility record; current Assistant package records validation worker identity, guest SHA-256 and three lock hashes |
+| Runtime ABI and guest identity | qualified Runtime compatibility record; current Assistant package records validation worker identity, guest SHA-256 and the consolidated Runtime lock hash |
 | Package platform / architecture / features | build_identity and manifest; no implied support for untested platforms |
 | Exact binary and package hashes | existing manifest binary_sha256, validation_worker executable_sha256 where included, and SHA-256 of final ZIP/asset |
 | Automated and manual evidence | exact CI run/artifact, native/Assistant case reports and manual acceptance record |
@@ -56,7 +56,7 @@ This writes build/release-inventory.json from the exact immutable Git commit: pa
 
 Original Remote contributions use MIT. LICENSE, NOTICE.md and LICENSES/solidcraft-MIT.txt and LICENSES/subc-jobobject-MIT.txt retain known source attribution. The current notice explicitly does not cover the complete linked dependency graph. This is not a completed license audit.
 
-Use `python modules/ci/run.py --profile dependency-licenses` to generate `build/dependency-licenses.json` on each supported host. It uses locked Cargo metadata for native/Assistant application and the separate validation worker host/guest graphs, verifies all relevant manifests and locks against exact commits, records declared licenses, bounded notice-file hashes and missing metadata. It neither compiles nor runs CAD. The old worker's independently locked graphs are explicitly separate; the test-only harness is excluded. No legal approval is implied.
+Use `python modules/ci/run.py --profile dependency-licenses` to generate `build/dependency-licenses.json` on each supported host. It uses locked Cargo metadata for native/Assistant application and the separate validation worker host/guest graphs, verifies all relevant manifests and locks against exact commits, records declared licenses, bounded notice-file hashes and missing metadata. It neither compiles nor runs CAD. The worker and guest graphs are separately reported against the same consolidated Runtime workspace lock; the test-only harness is excluded. No legal approval is implied.
 
 For each exact release build record the actually selected target and feature graph. Cargo metadata and cargo tree are inventory inputs, not a proof of legal compliance. After the controller prepares the pinned checkout and sources, examples for Windows x86_64 are:
 
@@ -67,7 +67,7 @@ cargo tree --locked --target x86_64-pc-windows-msvc --edges normal --features in
 
 For Linux use x86_64-unknown-linux-gnu; for a native-only package omit incoming-mcp. Save the exact command, toolchain, lock hash and output per candidate. Distinguish normal target dependencies from build/dev dependencies and review static/native libraries, assets and bundled source not represented by Cargo. Record package, version/revision, provenance, applicable license expression, chosen license where alternatives exist, required notice/license/source obligations and included files. Missing or unknown licenses block release until reviewed.
 
-The separately built current WASM worker has its own native host and guest locks plus the frozen RustPython/Forge/stdlib source inventory. Obtain the actual distribution notices and version/ABI evidence from the independently maintained Runtime (#83); do not duplicate or silently relicense those materials here. Repeat the inventory for the final linked dependency graph if the worker is replaced. SolidCraft is a separate user-installed host, not bundled in the Remote preview; retain attribution for any adapted source regardless.
+The separately built current WASM worker has one Runtime workspace lock covering its host and guest crates, plus the frozen RustPython/Forge/stdlib source inventory. Obtain the actual distribution notices and version/ABI evidence from the independently maintained Runtime (#83); do not duplicate or silently relicense those materials here. Repeat the inventory for the final linked dependency graph if the worker is replaced. SolidCraft is a separate user-installed host, not bundled in the Remote preview; retain attribution for any adapted source regardless.
 
 Review the extracted package contains all required notices and texts, both manuals and exact manifest/evidence. The source and dependency metadata inventory and per-file SHA256SUMS are separate from a complete linked-binary SBOM, signed release artifact and distribution rights review. Final release still requires a checksum of the uploaded archive itself and verified provenance.
 

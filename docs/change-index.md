@@ -154,6 +154,10 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0196-portable-checksums.md](changes/0196-portable-checksums.md) — issue #196.
 
+## Consolidated Runtime workspace
+
+- [0202-runtime-workspace.md](changes/0202-runtime-workspace.md) — issue #202.
+
 ## Document run history
 
 - [0208-run-history.md](changes/0208-run-history.md) — issue #208.

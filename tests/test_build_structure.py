@@ -29,9 +29,6 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(workspace["default-members"], ["."])
         self.assertEqual(set(workspace["exclude"]), {
             ".deps/forge-runtime", "tests/wasm-cad",
-            ".deps/forge-runtime/experiments/wasm-bootstrap",
-            ".deps/forge-runtime/experiments/wasm-forge-fixtures",
-            ".deps/forge-runtime/experiments/wasmtime-probe",
         })
         for key in ("version", "license", "edition", "rust-version", "publish"):
             self.assertEqual(manifest["package"][key], {"workspace": True})
@@ -223,8 +220,14 @@ class StructureTests(unittest.TestCase):
         manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
         self.assertFalse(manifest["package"]["publish"])
         self.assertEqual(manifest["dependencies"]["forge-cad-remote"]["path"], "../..")
-        self.assertEqual(manifest["dependencies"]["forge-wasmtime-probe"]["path"],
-                         "../../.deps/forge-runtime/experiments/wasmtime-probe")
+        spec = manifest["dependencies"]["forge-wasmtime-probe"]
+        self.assertEqual(spec["git"], "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git")
+        self.assertEqual(spec["rev"], config["shared_runtime"]["revision"])
+        self.assertNotIn("path", spec)
+        lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
+        hosts = [p for p in lock["package"] if p["name"] == "forge-wasmtime-probe"]
+        self.assertEqual(len(hosts), 1)
+        self.assertEqual(hosts[0]["source"], f"git+{spec['git']}?rev={spec['rev']}#{spec['rev']}")
         self.assertTrue((root / "Cargo.lock").is_file())
         self.assertFalse(Path("experiments").exists())
         actions = resolve(config["actions"], config["profiles"]["wasm-cad"]["actions"])
