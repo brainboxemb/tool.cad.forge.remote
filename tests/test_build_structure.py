@@ -11,6 +11,16 @@ from buildctl.plan import resolve
 
 
 class StructureTests(unittest.TestCase):
+    def test_actual_mcp_listener_retains_original_sdk_contract(self):
+        manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["dependencies"]["rmcp"]["version"], "=3.12.1")
+        ui = Path("tests/incoming_mcp_ui.py").read_text(encoding="utf-8")
+        for marker in ('modern(first,"server/discover")', 'tools(first)', 'call(first,"app_info")',
+                       'http(first,init)', 'notifications/initialized', 'legacy-protocol',
+                       'missing-auth', 'wrong-auth', 'origin', 'host', 'forwarded',
+                       'oversize', 'malformed', 'unknown-tool', 'qualify_http_parser(first, case)'):
+            self.assertIn(marker, ui)
+
     def test_native_editor_enables_os_clipboard(self):
         manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
         self.assertIn("clipboard", manifest["dependencies"]["eframe"]["features"])

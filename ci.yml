@@ -26,8 +26,6 @@ actions:
   mcp-ui-build: {needs: [stub]}
   mcp-ui-test: {needs: [mcp-ui-build]}
   mcp-windows-test: {needs: [mcp-ui-build]}
-  mcp-sdk-lock: {needs: [validate]}
-  mcp-sdk-probe: {needs: [validate]}
   prepare-runtime: {needs: [validate]}
   dependencies: {needs: [prepare-runtime]}
   unit: {needs: [dependencies]}
@@ -60,8 +58,6 @@ profiles:
   mcp-win: {actions: [mcp-windows-test], platforms: [linux]}
   validation-cross: {actions: [prepare-validation, mcp-ui-test, validation-acceptance], platforms: [linux, windows], secondary_profile: validation-win, gui: true}
   validation-win: {actions: [prepare-validation, mcp-windows-test, validation-acceptance], platforms: [linux]}
-  mcp-sdk-lock: {actions: [mcp-sdk-lock], platforms: [linux]}
-  mcp-sdk: {actions: [mcp-sdk-probe], platforms: [linux]}
   fast: {actions: [stub], platforms: [linux]}
   ui: {actions: [ui-test], platforms: [linux], gui: true}
   runtime: {actions: [runtime], platforms: [linux]}
@@ -81,7 +77,7 @@ profiles:
 
 runner:
   native_workers: {linux: 3, windows: 2, macos: 2}
-  rust_actions: [wasm-cad-lock, wasm-cad-test, prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  rust_actions: [wasm-cad-lock, wasm-cad-test, prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   rust_workspaces:
     - actions: [wasm-cad-test]

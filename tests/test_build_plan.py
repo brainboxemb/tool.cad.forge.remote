@@ -34,11 +34,15 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("desktop-e2e", self.actions("platform"))
         self.assertEqual(self.config["profiles"]["qualify"]["platforms"], ["linux", "windows", "macos"])
 
-    def test_mcp_sdk_isolated(self):
-        self.assertEqual(self.actions("mcp-sdk-lock"), ["validate", "mcp-sdk-lock"])
-        self.assertEqual(self.actions("mcp-sdk"), ["validate", "mcp-sdk-probe"])
-        for profile in ("fast", "ui", "runtime", "preview", "qualify"):
-            self.assertNotIn("mcp-sdk-probe", self.actions(profile))
+    def test_retired_sdk_probe_has_no_active_build_profile(self):
+        for name in ("mcp-sdk-lock", "mcp-sdk"):
+            self.assertNotIn(name, self.config["profiles"])
+        for name in ("mcp-sdk-lock", "mcp-sdk-probe"):
+            self.assertNotIn(name, self.config["actions"])
+        self.assertIn("mcp-ui-test", self.actions("mcp-ui"))
+        self.assertIn("assistant-preview-linux", self.actions("assistant-preview"))
+        self.assertFalse(Path("experiments/mcp-sdk").exists())
+        self.assertFalse(Path("modules/ci/src/buildctl/mcp_sdk.py").exists())
 
     def test_incoming_mcp_is_opt_in(self):
         self.assertEqual(self.actions("mcp-dependency-refresh"), ["validate", "prepare-runtime", "mcp-dependency-refresh"])
