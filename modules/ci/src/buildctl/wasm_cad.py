@@ -235,12 +235,39 @@ def test(cli):
             or [r["published"] for r in publication["cases"]] != [False, False, False, False, False, True, True, False, False]
             or not all(r["original_preserved"] is True for r in publication["cases"])):
         raise ValueError("Incomplete actual desktop publication evidence")
+    # Build the opt-in editor against the very same qualified guest, not a second guest build.
+    build_identity = json.loads((OUTPUT / "build-identity.json").read_text())
+    identity = {"runtime_revision": build_identity["runtime"]["revision"],
+                "forge_revision": build_identity["forge"]["revision"],
+                "forge_step": build_identity["forge"]["step"],
+                "guest_sha256": digest(dynamic)}
+    env = dict(os.environ, FORGE_REMOTE_STAGED_GUEST=str(dynamic.resolve()),
+               FORGE_REMOTE_STAGED_IDENTITY=json.dumps(identity),
+               FORGE_REMOTE_BUILD_IDENTITY=json.dumps(build_identity),
+               FORGE_REMOTE_BUILD_REVISION=build_identity["remote_commit"][:12],
+               CARGO_TARGET_DIR=str(ROOT / "target"))
+    command("cargo", "build", "--locked", "--no-default-features", "--features",
+            "wasm-run-preview", "--bin", "forge-cad-remote", env=env)
+    editor = ROOT / "target/debug/forge-cad-remote"
+    actual_identity = json.loads(subprocess.check_output([str(editor), "--wasm-identity-json"], timeout=10))
+    if actual_identity != identity or digest(dynamic) != identity["guest_sha256"]:
+        raise ValueError("Editor guest identity mismatch")
+    editor_report = OUTPUT / "wasm-editor-results.json"
+    editor_report.unlink(missing_ok=True)
+    command("xvfb-run", "-a", "-s", "-screen 0 1280x900x24", sys.executable,
+            QUALIFICATION / "desktop.py", editor, dynamic, cli, desktops[0].resolve(),
+            editor_report, "--editor", timeout=300)
+    editor_evidence = json.loads(editor_report.read_text())
+    if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [
+            "local-box", "remote-denied", "unsupported-no-publication", "local-recovery"]:
+        raise ValueError("Incomplete actual editor Run qualification")
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
         "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases,
         "publication_cases": publication_cases, "publication_report_sha256": digest(publication_report),
+        "editor_report_sha256": digest(editor_report), "editor_sha256": digest(editor), "editor_identity": identity,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
         "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
 

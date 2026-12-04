@@ -41,7 +41,7 @@ impl Backend for PreviewBackend{
         let path=Path::new(cli);
         if !path.is_absolute()||!path.is_file(){return Err("WASM preview requires the absolute SolidCraft CLI path".into());}
         verify_packaged_identity()?;
-        let check=||{
+        let check=||->Result<Token,String>{
             let token=observe_staged_desktop(cli,port)?;
             if token.host_build.as_ref().is_none_or(|build|build.version!=BACKEND_VERSION){
                 return Err("Connected desktop differs from the qualified named backend".into());
