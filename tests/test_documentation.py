@@ -56,7 +56,8 @@ class DocumentationTests(unittest.TestCase):
 
     def test_current_documentation_relative_links_exist(self):
         paths = ["README.md", "AGENTS.md", "docs/design.md", "docs/plan.md",
-                 "docs/handoff.md", "docs/developer_manual.md", "docs/user_manual.md", "docs/change-index.md"]
+                 "docs/handoff.md", "docs/developer_manual.md", "docs/user_manual.md",
+                 "docs/change-index.md", "docs/release.md"]
         missing = []
         for name in paths:
             path = ROOT / name
