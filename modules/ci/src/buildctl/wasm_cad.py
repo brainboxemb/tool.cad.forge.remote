@@ -260,6 +260,29 @@ def test(cli):
             or any(r["native"]["saved"] is not False for r in generic_rows[3:6])
             or any(r["native"]["saved_file_unchanged"] is not True for r in generic_rows[:3] + generic_rows[6:])):
         raise ValueError("Incomplete real generic Runtime CAD evidence")
+    csg_folder = ROOT / "tests/fixtures/catalog/csg-cube"
+    for filename, expected_blob in (
+            ("model.py", "258e3ac5051fe4773d5c1395245394b26983a890"),
+            ("solidcraft.json", "3fcf60cc3a2f7022fbba8a205c1012627023579a"),
+            ("measurements.json", "9b782ce543ba9c3a6ae695c6b288d1099ac93996"),
+            ("parameter-verification.json", "a59679fd9ac6b1b813b998bc6a76eee8d1ca795f"),
+            ("manifest.json", "42bf419be1c6b13a85a3338ab2d6b4fa9e03bc31"),
+            ("solid.cylinder.json", "ac06632cf4f1eb60fe2aeabc172902f175636f8d"),
+            ("solid.combine.json", "f7d8ba96b8fb1cd26408232ec6b2275baa2a1160")):
+        raw = (csg_folder / filename).read_bytes()
+        if hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest() != expected_blob:
+            raise ValueError(f"Exact CSG fixture identity changed: {filename}")
+    csg_cases = ["csg-original", "csg-size-variant", "csg-foreign-target", "csg-duplicate-tools", "csg-fresh-recovery"]
+    csg_rows = actual["csg_catalog_cases"]
+    if ([r["name"] for r in csg_rows] != csg_cases
+            or [r["metrics"]["status"] for r in csg_rows] != ["completed", "completed", "denied", "denied", "completed"]
+            or [r["metrics"]["delivered"] for r in csg_rows] != [8, 8, 1, 2, 8]
+            or any(r["published"] is not False or r["native"]["published"] is not False
+                   or r["native"]["stage"]["cleanup_verified"] is not True
+                   or r["metrics"]["sink_failed"] or r["metrics"]["events_dropped"] for r in csg_rows)
+            or any(r["native"]["saved"] is not False for r in csg_rows[2:4])
+            or any(r["native"]["saved_file_unchanged"] is not True for r in csg_rows[:2] + csg_rows[4:])):
+        raise ValueError("Incomplete authored CSG Runtime evidence")
     # Keep private qualification separate from actual desktop publication.
     desktops = [p for p in (ROOT / ".host").rglob("solidcraft") if p.is_file()]
     if len(desktops) != 1:
@@ -301,7 +324,7 @@ def test(cli):
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
-        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases,
+        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases, "csg_catalog_cases": csg_cases,
         "publication_cases": publication_cases, "publication_report_sha256": digest(publication_report),
         "editor_report_sha256": digest(editor_report), "editor_sha256": digest(editor), "editor_identity": identity,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,

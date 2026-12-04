@@ -1,5 +1,6 @@
 //! Direct Rust consumer: actual shared Wasmtime guest -> typed CAD adapter.
 mod named;
+mod csg_catalog;
 use forge_cad_remote::wasm_stage::{BoxInput,BoxStage,StageFailure};
 use forge_wasmtime_probe::{staging::{FixedPythonHost,SourcePythonHost,StagePeer},staged_box::{DesktopBinding,Failure,ReopenedBox,StageCommand}};
 use serde_json::{Value,json};
@@ -175,7 +176,8 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
     println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {}",
         state.attempts,state.peer_calls,state.delivered);
     named::qualify(&mut host,cli,report)?;
-    named::qualify_generic(module,cli,report)
+    named::qualify_generic(module,cli,report)?;
+    csg_catalog::qualify(module,cli,report)
 
 }
 
