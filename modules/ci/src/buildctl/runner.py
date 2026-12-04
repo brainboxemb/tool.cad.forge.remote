@@ -12,6 +12,7 @@ import time
 
 from . import identity, preview, runtime_dependency, forge_reference, validation_package
 from .console import echo
+from .ci_support import assistant_desktop
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -142,7 +143,7 @@ class Build:
         self.report["validation_acceptance"] = validation_package.qualify(ROOT, self._executable("forge-cad-remote"), self.identity)
 
     def _assistant_features(self):
-        return ("--features", "incoming-mcp") if any(a in self.actions for a in ("assistant-preview-linux","assistant-preview-windows","package-assistant-preview")) else ()
+        return ("--features", "incoming-mcp") if assistant_desktop(self.actions) else ()
 
     def runtime(self):
         # A combined desktop qualification uses the desktop feature graph once.

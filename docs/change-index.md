@@ -97,3 +97,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Parameter state
 
 - [0167-parameter-state.md](changes/0167-parameter-state.md) — issue #167.
+
+## Rust cache lanes
+
+- [0175-feature-cache-lanes.md](changes/0175-feature-cache-lanes.md) — issue #175.
