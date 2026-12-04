@@ -117,3 +117,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Rust standard alignment
 
 - [0179-rust-standard-narrative-gate.md](changes/0179-rust-standard-narrative-gate.md) — issue #179.
+
+## Superseded MCP SDK probe
+
+- [0181-retire-sdk-probe.md](changes/0181-retire-sdk-probe.md) — issue #181.
