@@ -70,12 +70,21 @@ def verify_lock():
     upstream = host_identities(metadata(HOST / "Cargo.toml", "--features", "staged-abi"),
                                RUNTIME / "Cargo.lock", None)
     actual = host_identities(metadata(QUALIFICATION / "Cargo.toml"), LOCK, source)
-    if actual != upstream:
-        raise ValueError(f"Shared host graph differs: missing={sorted(upstream - actual)}, extra={sorted(actual - upstream)}")
+    graph = compare_host_graphs(upstream, actual)
     accepted = dependencies(ROOT / "Cargo.lock") | dependencies(RUNTIME / "Cargo.lock")
     extra = {row for row in dependencies(LOCK) if row[2] != source} - accepted
     if extra:
         raise ValueError(f"Unaccepted qualification lock identities: {sorted(extra)}")
+    print(f"Locked host graph: {graph}", flush=True)
+    return graph
+
+
+def compare_host_graphs(upstream, actual):
+    """Admit only qualified identities; workspace feature union can add unused edges."""
+    if not actual or not actual <= upstream:
+        raise ValueError(f"Unaccepted host graph identities: {sorted(actual - upstream)}")
+    return {"actual_packages": len(actual), "workspace_packages": len(upstream),
+            "workspace_only": [list(row) for row in sorted(upstream - actual)]}
 
 
 def host_identities(metadata, lock, source):
@@ -109,18 +118,25 @@ def host_identities(metadata, lock, source):
 def test(cli):
     if not cli.is_absolute() or not cli.is_file():
         raise ValueError("Expected qualified native CLI")
-    verify_lock()
+    host_graph = verify_lock()
     before = digest(LOCK)
     # The runner has independently built and qualified the shared module.
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
     module = RUNTIME / "build/forge_staged_python.wasm"
     if (proof["result"], proof["wat_cases"], proof["python_cases"], proof["guest_sha256"]) != (
-            "passed", 18, 9, digest(module)):
+            "passed", 25, 9, digest(module)):
         raise ValueError("Shared guest qualification mismatch")
+    if proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]:
+        raise ValueError("Shared guest lock identity mismatch")
     dynamic = RUNTIME / "build/forge_staged_source.wasm"
     dynamic_proof = json.loads((RUNTIME / "build/staged-source-verification.json").read_text())
     if (dynamic_proof["result"] != "passed" or dynamic_proof["guest_sha256"] != digest(dynamic)
-            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]):
+            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]
+            or dynamic_proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]
+            or dynamic_proof.get("parameter_cases") != ["direct-reference", "bad-parameter-reply", "unknown-reference",
+                "default-mode-denial", "parameter-fresh-recovery"]
+            or dynamic_proof.get("hole_cases") != ["four-countersinks", "simple-hole", "edge-denied",
+                "overlap-denied", "default-hole-denied", "hole-fresh-recovery"]):
         raise ValueError("Shared dynamic guest qualification mismatch")
     target = ROOT / ".cache/wasm-cad-target"
     command("cargo", "build", "--locked", "--manifest-path", QUALIFICATION / "Cargo.toml",
@@ -144,6 +160,7 @@ def test(cli):
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
+        "host_graph": host_graph,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
         "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
 
