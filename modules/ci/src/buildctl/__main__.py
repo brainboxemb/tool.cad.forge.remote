@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 
+from .change_scope import select_profile
 from .ci_support import ci_profile, dispatch_profile, provision_runner, runner_plan, write_outputs
 from .plan import load_config, resolve, select
 from .runner import Build
@@ -24,7 +25,12 @@ def main() -> int:
     if args.action and (args.github_output or args.prepare_runner):
         parser.error("CI uses a configured profile, not an action override")
     config = load_config(ROOT / "build.yml")
-    profile = select(config, dispatch_profile(config, ci_profile(config, args.profile, args.extended), args.target))
+    normal = ci_profile(config, args.profile, args.extended)
+    # The event base is supplied only by the automatic CI planning job.
+    if args.dry_run and args.github_output:
+        normal = select_profile(config, normal, args.profile, args.target, args.action,
+                                ROOT, os.environ.get("BUILD_DIFF_BASE", ""))
+    profile = select(config, dispatch_profile(config, normal, args.target))
     spec = config["profiles"][profile]
     actions = resolve(config["actions"], args.action or spec["actions"])
     runtime = "runtime" in actions

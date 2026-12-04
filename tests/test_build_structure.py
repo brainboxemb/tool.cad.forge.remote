@@ -70,6 +70,10 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(triggers["pull_request"]["types"], ["opened", "synchronize", "reopened"])
         self.assertEqual(triggers["push"]["branches"], ["dev"])
         jobs = workflow["jobs"]
+        self.assertEqual(jobs["plan"]["steps"][0]["with"]["fetch-depth"], 2)
+        step = next(s for s in jobs["plan"]["steps"] if s.get("id") == "plan")
+        self.assertEqual(step["env"]["BUILD_DIFF_BASE"],
+                         "${{ github.event.pull_request.base.sha || github.event.before || '' }}")
         self.assertEqual(jobs["verify"]["needs"], "plan")
         self.assertEqual(jobs["qualify"]["needs"], "plan")
         self.assertEqual(set(jobs["result"]["needs"]), {"plan", "verify", "qualify"})
@@ -141,7 +145,7 @@ class StructureTests(unittest.TestCase):
             write_outputs(output, plan)
             self.assertIn("rust_cache_lane=full", output.read_text())
         action = (Path(".github/actions/build/action.yml")).read_text(encoding="utf-8")
-        self.assertIn("shared-key: ${{ steps.plan.outputs.rust_cache_lane }}", action)
+        self.assertIn("shared-key: ${{ steps.plan.outputs.rust_cache_lane || steps.plan.outputs.cache_lane }}", action)
         self.assertIn("inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-", action)
 
     def test_validation_cache_same_exact_key_across_real_profiles(self):
