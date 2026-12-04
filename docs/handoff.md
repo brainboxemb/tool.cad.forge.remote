@@ -12,8 +12,8 @@ Updated 2026-12-04. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AG
 
 ## Next actions (in order)
 
-1. Complete repository audit #165: numbered changes, current manuals/design, independent test entry points and release readiness. See [plan](plan.md).
-2. Refactor Remote-only modules in small behavior-preserving slices, using existing headless interfaces and real GUI regression tests. No new runtime work in this session.
+1. Documentation baseline #166 merged (`5a8b2492`), fast [47307494423](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47307494423) green: canonical design, manuals, historical archive, 64 byte-identical renames and all 74 numbered documents indexed. Continue #165 with [release readiness](release.md) and actual module boundaries. No new portable artifact from this documentation gate.
+2. Remote-only #167/#168 moves confirmed parameter observations/draft handling into a headless module. Accept only after actual consumer and MCP UI gates. Continue small independent module refactors; no new runtime work in this session.
 3. Runtime #83 is separately owned work. Resume Remote #164 only after a cleaned, independently qualified runtime library is available. Current draft contains candidate lock and adapter changes; CI has failed at planning, so no successful linked build yet.
 4. Reconcile open experimental branches #154/#156 (typed fixture staging) and #115/#117 (file transactions/live communication) against accepted dev and target design before further integration. No stale branch merge or grant expansion.
 5. Produce a new exact integrated Linux/Windows preview only after its full gate; manual acceptance and release are separate.
