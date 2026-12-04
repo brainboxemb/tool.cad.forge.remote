@@ -405,6 +405,76 @@ fn fixture_cad(port:u16,method:&str,params:Value)->Result<Value,String>{
     Ok(value["result"].clone())
 }
 
+/// Actual public generic Runtime -> existing consumer stage. These are real
+/// SolidCraft measurements, separate from the retained legacy compatibility cases.
+pub(super) fn qualify_generic(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+    use forge_cad_remote::{communication,wasm_execution::{load_runtime,run_private,metrics_json}};
+    use forge_wasmtime_probe::RunStatus;
+    let bytes=std::fs::read(module).map_err(super::string)?;
+    let manifest:Value=serde_json::from_slice(&std::fs::read(module.with_file_name("execution-guest.json"))
+        .map_err(super::string)?).map_err(super::string)?;
+    let mut runtime=load_runtime(&bytes,&manifest["identity"])?;
+    let (contract,schemas)=forge_cad_remote::wasm_contract::reviewed()?;
+    let box_source="from forge import Box\nprint('generic-runtime-output')\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let sphere_source="from forge import Sphere\nmodel = Sphere(r=5,name='RoundBody').move(x=12,y=-3,z=7)\n";
+    let mixed="from forge import Box, Sphere\nplate = Box(60,40,10,name='FixtureBody')\nball = Sphere(r=5,name='RoundBody').move(x=80,y=-3,z=7)\n";
+    let denied="from forge import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let duplicate=r#"from forge import Sphere
+from _forge_host import call
+try:
+    call('solid.sphere','{"radius":3,"radius":4,"center":[0,0,0],"body_name":"RoundBody","operation":"new"}')
+except RuntimeError:
+    pass
+model = Sphere(r=5,name='RoundBody')
+"#;
+    let partial=r#"from _forge_host import call
+call('solid.box','{"length":60,"width":40,"height":10,"corner":[-30,-20,-5],"body_name":"FixtureBody","operation":"new"}')
+try:
+    call('document.open','{}')
+except RuntimeError:
+    pass
+"#;
+    report["generic_cases"]=json!([]);
+    for (name,source,status,dispatched,delivered,geometry) in [
+        ("generic-box",box_source,RunStatus::Completed,2,2,Some("named-box")),
+        ("generic-sphere",sphere_source,RunStatus::Completed,2,2,Some("named-sphere")),
+        ("generic-mixed",mixed,RunStatus::Completed,3,3,Some("named-mixed")),
+        ("generic-caught-denial",denied,RunStatus::Denied,1,0,None),
+        ("generic-malformed-json",duplicate,RunStatus::InvalidTransport,0,0,None),
+        ("generic-partial-denial",partial,RunStatus::Denied,2,1,None),
+        ("generic-fresh-recovery",sphere_source,RunStatus::Completed,2,2,Some("named-sphere")),
+    ]{
+        let stage=NamedStage::start(cli,&contract,&schemas).map_err(super::debug)?;
+        communication::begin();
+        let (stage,run)=run_private(&mut runtime,source,name,stage)?;
+        let trace=communication::finish_snapshot();
+        if run.status!=status||run.metrics.dispatched!=dispatched||run.metrics.delivered!=delivered
+            ||run.sink_failed||run.events_dropped!=0||trace.dropped!=0
+            ||!trace.text().contains(if run.completed(){"run.completed"}else{"run.failed"}){
+            return Err(format!("{name}: public Runtime outcome mismatch: {run:?}"));
+        }
+        let evidence=if let Some(geometry)=geometry{
+            if !stage.ready_to_finish(){return Err("Successful run lacks terminal private measurement".into());}
+            let owned=stage.owned_bodies().clone();
+            let evidence=stage.finish(Instant::now()+Duration::from_secs(15),&owned).map_err(super::debug)?;
+            let guest=run.guest.as_ref().ok_or("Missing actual guest result")?;
+            verify_geometry(geometry,&evidence["geometry"],guest)?;
+            if name=="generic-box"&&!guest["log"]["text"].as_str().is_some_and(|s|s.contains("generic-runtime-output")){
+                return Err("Missing actual buffered guest output".into());
+            }
+            evidence
+        }else{
+            let evidence=stage.discard().map_err(super::debug)?;
+            if evidence["saved"]!=false{return Err("Denied generic run saved a model".into());}
+            evidence
+        };
+        report["generic_cases"].as_array_mut().unwrap().push(json!({"name":name,
+            "metrics":metrics_json(&run),"native":evidence,"trace":trace.as_json(),"published":false}));
+        println!("Actual generic public Runtime CAD verified: {name}");
+    }
+    Ok(())
+}
+
 fn verify_geometry(name:&str,geometry:&Value,guest:&Value)->Result<(),String> {
     let rows=geometry["bodies"].as_array().ok_or("Missing actual named measurements")?;
     let sphere=4.0/3.0*std::f64::consts::PI*125.0;

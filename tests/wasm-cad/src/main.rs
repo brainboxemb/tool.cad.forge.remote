@@ -174,7 +174,8 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         "authorized":false,"published":false,"native":evidence,"fuel_used":run.fuel_used}));
     println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {}",
         state.attempts,state.peer_calls,state.delivered);
-    named::qualify(&mut host,cli,report)
+    named::qualify(&mut host,cli,report)?;
+    named::qualify_generic(module,cli,report)
 
 }
 

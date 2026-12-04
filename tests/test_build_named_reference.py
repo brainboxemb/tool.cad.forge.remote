@@ -1,5 +1,6 @@
 """Verify the exact reviewed named fixture before running expensive CAD qualification."""
 import shutil
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -27,6 +28,16 @@ class NamedReferenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "reviewed blob"):
                     wasm_cad.verify_named_reference()
                 path.write_bytes(exact)
-                upstream.write_bytes(upstream.read_bytes() + b" ")
+                # The compatibility host may have extra authority, which never expands ours.
+                data = json.loads(upstream.read_text(encoding="utf-8"))
+                data["commands"]["solid.sphere"]["variants"][0]["radius"] = "length_ref"
+                upstream.write_text(json.dumps(data), encoding="utf-8")
+                self.assertEqual(wasm_cad.verify_named_reference(), proof)
+                data["commands"]["solid.sphere"]["blob"] = "0" * 40
+                upstream.write_text(json.dumps(data), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "pinned Runtime"):
+                    wasm_cad.verify_named_reference()
+                manifest = folder / "manifest.json"
+                manifest.write_bytes(manifest.read_bytes() + b" ")
+                with self.assertRaisesRegex(ValueError, "reviewed policy"):
                     wasm_cad.verify_named_reference()

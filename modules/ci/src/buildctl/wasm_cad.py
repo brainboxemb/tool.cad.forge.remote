@@ -128,12 +128,22 @@ def host_identities(metadata, lock, source):
 
 
 def verify_named_reference():
-    """Exact upstream manifest and record bytes, independently from live checks."""
+    """Consumer's independently reviewed literal policy; upstream only binds schema provenance."""
     folder = CONTRACTS
-    upstream = HOST / "contracts/solidcraft-0.54.1.json"
-    if (folder / "manifest.json").read_bytes() != upstream.read_bytes():
-        raise ValueError("Named manifest differs from pinned Runtime")
-    manifest = json.loads(upstream.read_text(encoding="utf-8"))
+    upstream = json.loads((HOST / "contracts/solidcraft-0.54.1.json").read_text(encoding="utf-8"))
+    manifest_path = folder / "manifest.json"
+    raw = manifest_path.read_bytes()
+    blob = hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest()
+    if blob != "3237d2647d485cc23cc6e9037b3aa8370c5a21c0":
+        raise ValueError("Consumer literal manifest differs from reviewed policy")
+    manifest = json.loads(raw)
+    for key in ("schema", "backend_version", "reference_revision", "registry_sha256"):
+        if manifest[key] != upstream[key]:
+            raise ValueError("Reviewed schema provenance differs from pinned Runtime reference")
+    # Newer compatibility Runtime may grant more operations. That is not our grant.
+    for name, row in manifest["commands"].items():
+        if any(row[key] != upstream["commands"].get(name, {}).get(key) for key in ("blob", "bytes")):
+            raise ValueError("Reviewed schema provenance differs from pinned Runtime reference")
     expected = {"manifest.json"}
     for name, row in manifest["commands"].items():
         filename = name + ".json"
@@ -146,7 +156,7 @@ def verify_named_reference():
         raise ValueError("Unexpected named reference inventory")
     return {"reference_revision": manifest["reference_revision"],
             "reviewed_registry_sha256": manifest["registry_sha256"],
-            "manifest_sha256": digest(upstream),
+            "manifest_sha256": digest(manifest_path),
             "records": {name: row["blob"] for name, row in manifest["commands"].items()}}
 
 
@@ -193,13 +203,25 @@ def test(cli):
             or dynamic_proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]
             or dynamic_proof.get("named_cases") != ["named-box", "named-sphere", "named-denied",
                 "named-duplicate", "named-foreign-body", "named-malformed-reply", "named-foreign-measure",
-                "named-host-failure", "named-fresh-recovery", "named-mixed"]
+                "named-host-failure", "named-fresh-recovery", "named-mixed", "named-length-mixed",
+                "named-length-bad-ack", "named-length-unknown", "named-length-expression", "named-length-recovery"]
             or dynamic_proof.get("named_backend_mismatch_denied") is not True
             or dynamic_proof.get("parameter_cases") != ["direct-reference", "bad-parameter-reply", "unknown-reference",
                 "default-mode-denial", "parameter-fresh-recovery"]
             or dynamic_proof.get("hole_cases") != ["four-countersinks", "simple-hole", "edge-denied",
                 "overlap-denied", "default-hole-denied", "hole-fresh-recovery"]):
         raise ValueError("Shared dynamic guest qualification mismatch")
+    # The upstream dynamic qualification built the exact public execution guest.
+    # Require the manifest's full pinned identity and actual module/lock digest.
+    build_identity = json.loads((OUTPUT / "build-identity.json").read_text())
+    identity = json.loads((RUNTIME / "build/execution-guest.json").read_text())
+    if (identity["schema"] != 1 or identity["guest"] != dynamic.name
+            or identity["identity"] != {"runtime_revision": build_identity["runtime"]["revision"],
+                                        "forge_revision": build_identity["forge"]["revision"],
+                                        "sha256": digest(dynamic), "abi": 1}
+            or identity["lock_sha256"] != digest(RUNTIME / "Cargo.lock")):
+        raise ValueError("Public execution guest identity mismatch")
+    identity["forge_step"] = build_identity["forge"]["step"]
     target = ROOT / ".cache/wasm-cad-target"
     command("cargo", "build", "--locked", "--manifest-path", QUALIFICATION / "Cargo.toml",
             env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
@@ -226,6 +248,18 @@ def test(cli):
             or any(r["native"]["saved"] is not False for r in consumer_rows[:-1])
             or consumer_rows[-1]["native"]["geometry"]["body_count"] != 1):
         raise ValueError("Incomplete independent consumer admission evidence")
+    generic_cases = ["generic-box", "generic-sphere", "generic-mixed", "generic-caught-denial",
+                     "generic-malformed-json", "generic-partial-denial", "generic-fresh-recovery"]
+    generic_rows = actual["generic_cases"]
+    if ([r["name"] for r in generic_rows] != generic_cases
+            or [r["metrics"]["status"] for r in generic_rows] !=
+                ["completed", "completed", "completed", "denied", "invalid_transport", "denied", "completed"]
+            or any(r["published"] is not False or r["native"]["published"] is not False
+                   or r["native"]["stage"]["cleanup_verified"] is not True
+                   or r["metrics"]["sink_failed"] or r["metrics"]["events_dropped"] for r in generic_rows)
+            or any(r["native"]["saved"] is not False for r in generic_rows[3:6])
+            or any(r["native"]["saved_file_unchanged"] is not True for r in generic_rows[:3] + generic_rows[6:])):
+        raise ValueError("Incomplete real generic Runtime CAD evidence")
     # Keep private qualification separate from actual desktop publication.
     desktops = [p for p in (ROOT / ".host").rglob("solidcraft") if p.is_file()]
     if len(desktops) != 1:
@@ -243,11 +277,6 @@ def test(cli):
             or not all(r["original_preserved"] is True for r in publication["cases"])):
         raise ValueError("Incomplete actual desktop publication evidence")
     # Build the opt-in editor against the very same qualified guest, not a second guest build.
-    build_identity = json.loads((OUTPUT / "build-identity.json").read_text())
-    identity = {"runtime_revision": build_identity["runtime"]["revision"],
-                "forge_revision": build_identity["forge"]["revision"],
-                "forge_step": build_identity["forge"]["step"],
-                "guest_sha256": digest(dynamic)}
     env = dict(os.environ, FORGE_REMOTE_STAGED_GUEST=str(dynamic.resolve()),
                FORGE_REMOTE_STAGED_IDENTITY=json.dumps(identity),
                FORGE_REMOTE_BUILD_IDENTITY=json.dumps(build_identity),
@@ -257,7 +286,7 @@ def test(cli):
             "wasm-run-preview", "--bin", "forge-cad-remote", env=env)
     editor = ROOT / "target/debug/forge-cad-remote"
     actual_identity = json.loads(subprocess.check_output([str(editor), "--wasm-identity-json"], timeout=10))
-    if actual_identity != identity or digest(dynamic) != identity["guest_sha256"]:
+    if actual_identity != identity or digest(dynamic) != identity["identity"]["sha256"]:
         raise ValueError("Editor guest identity mismatch")
     editor_report = OUTPUT / "wasm-editor-results.json"
     editor_report.unlink(missing_ok=True)
@@ -272,7 +301,7 @@ def test(cli):
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
-        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases,
+        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases, "consumer_admission_cases": consumer_cases, "generic_cases": generic_cases,
         "publication_cases": publication_cases, "publication_report_sha256": digest(publication_report),
         "editor_report_sha256": digest(editor_report), "editor_sha256": digest(editor), "editor_identity": identity,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
