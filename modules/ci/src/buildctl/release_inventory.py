@@ -62,10 +62,18 @@ def describe(revision: str, read) -> dict:
         raise ValueError("Expected pinned local Runtime dependency; review Git migration")
     harness_path = "tests/wasm-cad/Cargo.toml"
     harness_bytes = read(harness_path)
-    harness = _package(tomllib.loads(harness_bytes.decode()), require_license=False)
+    harness_manifest = tomllib.loads(harness_bytes.decode())
+    harness = _package(harness_manifest, require_license=False)
     if harness["name"] != "forge-wasm-cad-qualification":
         raise ValueError("Unexpected qualification package")
     harness_lock = _lock(read("tests/wasm-cad/Cargo.lock"), "tests/wasm-cad/Cargo.lock", harness)
+    host = harness_manifest["dependencies"]["forge-wasmtime-probe"]
+    url = f"https://github.com/{runtime['repository']}.git"
+    expected_source = f"git+{url}?rev={runtime['revision']}#{runtime['revision']}"
+    host_rows = [p for p in harness_lock["locked_packages"] if p["name"] == "forge-wasmtime-probe"]
+    if (host.get("git") != url or host.get("rev") != runtime["revision"] or "path" in host
+            or len(host_rows) != 1 or host_rows[0].get("source") != expected_source):
+        raise ValueError("Qualification host does not resolve the exact Runtime Git revision")
     return {
         "schema": 2, "kind": "source-inventory", "remote_revision": revision,
         "application": product, "rust_toolchain": toolchain,
