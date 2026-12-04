@@ -19,3 +19,5 @@ Fast run 47368390423 passed. Select the existing paired validation acceptance pr
 Paired validation cross-platform 47368791836 passed. Select the existing linked validation profile for the corresponding real measurement; report measurements as diagnostics, not containment. Both acceptance reports remain archived.
 
 Reconciled with qualified API-browser dev. Earlier linked selection had no recorded workflow; rerun it on this head. Emit the already archived identity-bound resource report as one machine-readable CI log line as well, so paired/linked results can be inspected without downloading a ZIP. No change to measured process or acceptance thresholds. Requalify paired after linked to obtain a directly comparable logged observation.
+
+Linked cross-platform 47371423719 passed. Linux Step0077 same pinned guest e686f9cd: binary 158020224 bytes, 34.003 s, sampled aggregate RSS 657391616 bytes (338/338 complete samples, zero descendants observed). Windows acceptance passed with resource observation unavailable. Run paired adapter on this same pinned baseline and logged report before comparing; no default worker change.
