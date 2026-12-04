@@ -28,3 +28,14 @@ declaration, fresh recovery. Verify actual callbacks, native rows,
 measurements, cleanup and absence of publication. No new runtime or
 worker. Candidate pin migrates to the independently qualified revision;
 extended preview is required after integration.
+
+## Qualification 2026-12-04
+
+Real WASM/CAD candidate b60a803c passed 47287878998 (job 144888913783,
+artifact 15819946466): all 13 original and six new cases. Measured volumes
+24000 → 32000, 1071 → 2331 and 36000 → 64000 mm³, native references
+preserved, unknown and duplicate declarations denied, recovery passed.
+Original saved bytes unchanged and no publication. #150 merged at ec8e6528
+with identical tree to its qualified reconciled head and original stacked
+parent. Reconcile ancestry without changing qualified implementation;
+re-run exact candidate gate before merge.
