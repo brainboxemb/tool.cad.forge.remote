@@ -185,3 +185,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Validation resource observation
 
 - [0222-validation-resource-observation.md](changes/0222-validation-resource-observation.md) — issue #222.
+
+## Controlled validation resource comparison
+
+- [0228-validation-comparison.md](changes/0228-validation-comparison.md) — issue #228.

@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from .configuration import read_config
 
-ACTIONS = frozenset("validate release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance prepare-linked-validation linked-validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
+ACTIONS = frozenset("validate release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance validation-comparison prepare-linked-validation linked-validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
 PLATFORMS = ("linux", "windows", "macos")
 
 
@@ -45,6 +45,10 @@ def load_config(path):
             gates=[a for a in ("assistant-preview-linux","assistant-preview-windows") if a in selected]
             if len(gates)!=1 or selected.index(gates[0])>selected.index("package-assistant-preview"):
                 raise ValueError(f"Assistant packaging requires preceding platform gate: {name}")
+        if "validation-comparison" in selected and (
+                name != "validation-comparison" or profile["platforms"] != ["linux"]
+                or profile["actions"] != ["validation-comparison"] or profile.get("gui")):
+            raise ValueError(f"Comparison is an isolated Linux-only qualification: {name}")
         if "prepare-validation" in selected:
             builds=[a for a in ("desktop-build","mcp-ui-build") if a in selected]
             if len(builds)!=1 or "validation-acceptance" not in selected or not (
