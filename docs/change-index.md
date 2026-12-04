@@ -177,3 +177,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Root-layout Forge snapshot and modeling reference
 
 - [0210-root-forge-s85.md](changes/0210-root-forge-s85.md) — issue #210.
+
+## Actual named WASM CAD stage
+
+- [0217-named-cad-stage.md](changes/0217-named-cad-stage.md) — issue #217.
