@@ -1,0 +1,5 @@
+# Change 0196 — Standard portable file checksums
+
+Refs #196/#169/#179. Emit standard sorted SHA256SUMS for every regular file in the existing qualified preview directory except the checksum list itself. Verify the copied application and validation worker against original qualified hashes, then verify the complete file set and contents. Reject changed, missing, extra, symlink, junction, non-regular, case-ambiguous and non-portable names. No new executable, archive format, dependency, profile, lock, Runtime pin or publication authority. Integrity is not authenticity or licensing approval.
+
+Acceptance: independent tests for deterministic standard output and denial cases, existing package fixture verifies the real packaging function, fast; actual native/Assistant Linux and Windows portable integration remains required, including artifact checksum list. Do not claim a final GitHub ZIP hash from the pre-upload directory. Reconcile pending #188 workspace and #192 metadata before integration.

@@ -31,7 +31,7 @@ The existing build controller creates `build/preview/` only after checking the e
 | experimental-native-preview | Default native editor, real geometry, manuals, examples, changelog, project license/notices and native evidence. No Assistant/validation worker. |
 | experimental-assistant-preview | Combined native and incoming-mcp build; actual platform-specific Assistant evidence, exact paired validation-worker identity/hash and validation-acceptance, plus original native evidence. |
 
-The Assistant variant includes validation-worker.json, validation-acceptance.json and assistant-preview-evidence.json. Windows GUI/provider acceptance is still manual, not equivalent to Windows native/process tests. The packager also emits BUILD_ID.txt and manifest.json. See [developer manual](developer_manual.md) for the local build profiles.
+The Assistant variant includes validation-worker.json, validation-acceptance.json and assistant-preview-evidence.json. Windows GUI/provider acceptance is still manual, not equivalent to Windows native/process tests. The packager also emits BUILD_ID.txt, manifest.json and SHA256SUMS. The standard checksum list covers every regular packaged file except itself, and the complete inventory is verified after copying qualified binaries. On Linux, run `sha256sum -c SHA256SUMS` inside the extracted preview; on Windows, `Get-FileHash -Algorithm SHA256 <file>` can compare individual entries. Checksums detect corruption, not authenticity or release authorization. See [developer manual](developer_manual.md) for the local build profiles.
 
 ## Release candidate gates
 
@@ -67,7 +67,7 @@ For Linux use x86_64-unknown-linux-gnu; for a native-only package omit incoming-
 
 The separately built current WASM worker has its own native host and guest locks plus the frozen RustPython/Forge/stdlib source inventory. Obtain the actual distribution notices and version/ABI evidence from the independently maintained Runtime (#83); do not duplicate or silently relicense those materials here. Repeat the inventory for the final linked dependency graph if the worker is replaced. SolidCraft is a separate user-installed host, not bundled in the Remote preview; retain attribution for any adapted source regardless.
 
-Review the extracted package contains all required notices and texts, both manuals and exact manifest/evidence. Add a machine-readable inventory and per-file checksum manifest when a release candidate is prepared, with actual package tests. These are future implementation tasks, not present in the existing preview contract.
+Review the extracted package contains all required notices and texts, both manuals and exact manifest/evidence. The source and dependency metadata inventory and per-file SHA256SUMS are separate from a complete linked-binary SBOM, signed release artifact and distribution rights review. Final release still requires a checksum of the uploaded archive itself and verified provenance.
 
 ## Defect and rollback
 
