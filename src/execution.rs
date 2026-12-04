@@ -7,6 +7,8 @@ use std::sync::Arc;
 mod staged;
 #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
 pub use staged::{StageRequest,AuthorizedPublication,observe_staged_desktop};
+#[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+pub(crate) use staged::StageTicket;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {

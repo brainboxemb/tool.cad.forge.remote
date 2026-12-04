@@ -35,8 +35,13 @@ impl Drop for OwnerStage {
 /// the consumer. Its shared identity is private to the Execution controller.
 pub struct StageRequest(Arc<StageBinding>);
 
+/// Internal job identity, never an externally constructible publication grant.
+pub(crate) struct StageTicket(Arc<StageBinding>);
+
 impl StageRequest {
     pub fn source(&self)->&str{&self.0.source}
+    pub(crate) fn run_id(&self)->RunId{self.0.id}
+    pub(crate) fn ticket(&self)->StageTicket{StageTicket(self.0.clone())}
     pub fn cli(&self)->&Path{Path::new(&self.0.cli)}
     pub fn deadline(&self)->Instant{self.0.deadline}
     pub(crate) fn desktop(&self)->&mcp::Token{&self.0.desktop}
@@ -56,6 +61,7 @@ impl StageRequest {
 pub struct AuthorizedPublication(VerifiedNamedStage);
 impl AuthorizedPublication {
     pub fn publish(self)->Reply{Reply::Built(self.0.publish())}
+    pub(crate) fn matches(&self,ticket:&StageTicket)->bool{Arc::ptr_eq(&self.0.request().0,&ticket.0)}
 }
 
 /// Actual experimental connect uses the existing desktop MCP session.

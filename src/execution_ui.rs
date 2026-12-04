@@ -36,6 +36,32 @@ impl Editor {
                 if completed.is_err() { self.parameter_filter = Default::default(); }
                 self.output = completed.unwrap_or_else(|error| error);
             }
+            #[cfg(all(target_os="linux",feature="wasm-staging"))]
+            Event::StageReady(id,stage,trace)=>{
+                if let Some(trace)=trace{self.set_trace(trace);}
+                let result=if self.close_prompt||self.close_approved{
+                    Err("Run publication cancelled by window close".into())
+                }else{
+                    self.execution.authorize_staged_publication(stage,&self.document.active_model())
+                        .and_then(|permit|self.pending.as_mut().expect("active job").authorize(permit))
+                };
+                if let Err(error)=result{
+                    self.pending=None;
+                    let _=self.execution.reject_staging(id,&error);
+                    if self.execution.busy(){self.execution.worker_lost();}
+                    self.clear_parameters();
+                    self.output=error;
+                }
+            }
+            #[cfg(all(target_os="linux",feature="wasm-staging"))]
+            Event::StageFailed(id,error,trace)=>{
+                self.pending=None;
+                self.set_trace(trace);
+                let _=self.execution.reject_staging(id,&error);
+                if self.execution.busy(){self.execution.worker_lost();}
+                self.clear_parameters();
+                self.output=error;
+            }
             Event::Lost(trace) => {
                 self.pending = None;
                 if let Some(trace) = trace { self.set_trace(trace); }
