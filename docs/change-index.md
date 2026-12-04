@@ -105,3 +105,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## File operations
 
 - [0114-file-worker.md](changes/0114-file-worker.md) — issue #114.
+
+## Execution scheduling
+
+- [0177-execution-job.md](changes/0177-execution-job.md) — issue #177.

@@ -7,6 +7,7 @@ mod parameter_ui;
 mod validation_ui;
 mod communication_ui;
 mod file_ui;
+mod execution_ui;
 #[cfg(feature="incoming-mcp")]
 mod incoming_mcp;
 #[cfg(feature="incoming-mcp")]
@@ -16,25 +17,24 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REVISION: &str = match option_env!("FORGE_REMOTE_BUILD_REVISION") { Some(value) => value, None => "local build" };
 mod control;
 
-use forge_cad_remote::{commands::Command, workspace::Workspace, document_io, execution::{Execution, Mode, NativeBackend, Reply, Work}, native};
+use forge_cad_remote::{commands::Command, workspace::Workspace, document_io, execution::{Execution, Mode}, execution_job::Job as ExecutionJob, native};
 use serde_json::{Value, json};
 use forge_cad_remote::communication;
 use forge_cad_remote::{parameters::Draft, parameter_state::ParameterState, file_worker::Action as FileAction};
 
 use eframe::egui;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::Receiver;
 
 struct Editor {
     document: Workspace,
     validation: Option<forge_cad_remote::validation::ValidationService>,
     execution: Execution,
     output: String,
-    pending: Option<Receiver<(Reply, communication::Snapshot)>>,
+    pending: Option<ExecutionJob>,
     file_pending: Option<file_ui::PendingFile>,
     trace: String,
     trace_rows: communication::Snapshot,
-    live_trace: Option<communication::LiveTrace>,
     parameter_state: ParameterState,
     pending_run_confirm: bool,
     parameter_filter: forge_cad_remote::parameters::table::Filter,
@@ -73,7 +73,6 @@ impl Default for Editor {
             file_pending: None,
             trace: String::new(),
             trace_rows: Default::default(),
-            live_trace: None,
             parameter_state: ParameterState::default(),
             pending_run_confirm: false,
             parameter_filter: Default::default(),
@@ -170,7 +169,7 @@ impl Editor {
                 self.trace.clear(); self.trace_rows=Default::default();
                 self.clear_parameters();
                 self.output_tab = OutputTab::Output;
-                self.start(work, ctx);
+                self.start(work, ctx)?;
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
@@ -179,7 +178,7 @@ impl Editor {
                 self.trace.clear(); self.trace_rows=Default::default();
                 self.clear_parameters();
                 self.output_tab = OutputTab::Output;
-                self.start(work, ctx);
+                self.start(work, ctx)?;
                 Ok(self.execution.build_status())
             }
             Command::BuildStatus => Ok(self.execution.build_status()),
@@ -352,7 +351,8 @@ impl Editor {
             match self.execution.begin_parameter_refresh(){
                 Ok(work)=>{
                     self.trace.clear();self.trace_rows=Default::default();
-                    self.output="Reading current SolidCraft parameters…".into();self.start(work,ctx);
+                    self.output="Reading current SolidCraft parameters…".into();
+                    if let Err(error)=self.start(work,ctx) {self.output=error;}
                     return;
                 }
                 Err(error)=>self.output=error,
@@ -369,7 +369,7 @@ impl Editor {
                         self.clear_parameters();
                         self.trace.clear(); self.trace_rows=Default::default();
                         self.output = "Applying parameters to a new CAD tab…".into();
-                        self.start(work, ctx);
+                        if let Err(error)=self.start(work,ctx) {self.output=error;}
                     }
                     Err(error) => self.output = error,
                 }
@@ -400,46 +400,7 @@ impl Editor {
         }
     }
 
-    fn start(&mut self, work: Work, ctx: &egui::Context) {
-        let (tx, rx) = mpsc::channel();
-        self.pending = Some(rx);
-        let live=communication::LiveTrace::default();
-        self.live_trace=Some(live.clone());
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            communication::begin_live(live);
-            let reply = work.run(&NativeBackend);
-            let _ = tx.send((reply, communication::finish_snapshot()));
-            ctx.request_repaint();
-        });
-    }
 
-    fn poll(&mut self) {
-        if let Some(trace)=self.live_trace.as_ref().and_then(communication::LiveTrace::rows_snapshot){
-            self.trace=trace.text(); self.trace_rows=trace;
-        }
-        if let Some(rx) = &self.pending {
-            match rx.try_recv() {
-                Ok((reply, trace)) => {
-                    self.pending = None;
-                    self.live_trace=None;
-                    self.trace = trace.text(); self.trace_rows=trace;
-                    let completed = self.parameter_state.complete(&mut self.execution, reply,
-                        self.document.active_id(), self.document.revision());
-                    if completed.is_err() { self.parameter_filter = Default::default(); }
-                    self.output = completed.unwrap_or_else(|error| error);
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.pending = None;
-                    self.live_trace=None;
-                    self.execution.worker_lost();
-                    self.clear_parameters();
-                    self.output = "Worker ended. Reconnect and verify the CAD document.".into();
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
-        }
-    }
 }
 
 impl Editor {
