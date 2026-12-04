@@ -79,9 +79,12 @@ runner:
   native_workers: {linux: 3, windows: 2, macos: 2}
   rust_actions: [prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
+  shared_input_cache:
+    name: validation-worker-v1
+    actions: [prepare-validation]
+    paths: [.cache/validation-worker-targets]
+    identity: [shared_runtime.revision, toolchain.rust]
   input_caches:
-    - actions: [prepare-validation]
-      paths: [.cache/validation-worker-targets]
     - actions: [prepare-forge]
       paths: [.cache/shared-runtime]
     - actions: [host]
