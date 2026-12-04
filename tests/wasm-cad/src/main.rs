@@ -12,6 +12,9 @@ impl StagePeer for RealPeer{
                 dimensions:[spec.length,spec.width,spec.height],corner:spec.corner,name:spec.body_name,
             },remaining),
             StageCommand::Measure=>self.stage.measure(remaining),
+            // This regression retains the deliberately Box-only capability.
+            // New typed operations require their own real CAD acceptance.
+            StageCommand::AddLength(_) | StageCommand::ParametricBox(_) | StageCommand::Hole(_) => return Err(Failure::Policy),
         }.map_err(|error|match error{
             StageFailure::Timeout=>Failure::Timeout,StageFailure::Quota=>Failure::Quota,
             StageFailure::Sequence=>Failure::Sequence,StageFailure::Policy=>Failure::Policy,_=>Failure::Host,
