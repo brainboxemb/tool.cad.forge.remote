@@ -71,6 +71,9 @@ def describe(revision: str, read) -> dict:
     url = f"https://github.com/{runtime['repository']}.git"
     expected_source = f"git+{url}?rev={runtime['revision']}#{runtime['revision']}"
     host_rows = [p for p in harness_lock["locked_packages"] if p["name"] == "forge-wasmtime-probe"]
+    product_hosts = [p for p in lock["locked_packages"] if p["name"] == "forge-wasmtime-probe"]
+    if len(product_hosts) != 1 or product_hosts[0].get("source") != expected_source:
+        raise ValueError("Optional product host does not resolve the exact Runtime Git revision")
     if (host.get("git") != url or host.get("rev") != runtime["revision"] or "path" in host
             or len(host_rows) != 1 or host_rows[0].get("source") != expected_source):
         raise ValueError("Qualification host does not resolve the exact Runtime Git revision")
