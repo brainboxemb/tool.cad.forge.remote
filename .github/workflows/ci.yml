@@ -15,7 +15,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  # A docs-only dev push must not cancel an in-flight full qualification.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 jobs:
   plan:
@@ -45,6 +46,9 @@ jobs:
   verify:
     name: verify (ubuntu-latest)
     needs: plan
+    concurrency:
+      group: ci-verify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ needs.plan.outputs.profile == 'plan' && 'narrative' || 'build' }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -61,6 +65,9 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    concurrency:
+      group: ci-qualify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ matrix.os }}
+      cancel-in-progress: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
