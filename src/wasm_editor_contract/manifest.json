@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "backend_version": "0.54.1",
+  "registry_sha256": "1883398767850a3cfd8c38bae09bff0e0b8bc5ab0efea8e1d418f2f71f79ea57",
+  "reference_revision": "b5633d4c4b6efdb476801b701d3f27d3c0b98a69",
+  "commands": {
+    "solid.box": {
+      "effect": "create_body",
+      "blob": "af699cd6ac0cc3cf664edb8a381c2165845ac59b",
+      "bytes": 11128,
+      "variants": [
+        {
+          "length": "length",
+          "width": "length",
+          "height": "length",
+          "corner": "point"
+        },
+        {
+          "length": "length",
+          "width": "length",
+          "height": "length",
+          "center": "point"
+        },
+        {
+          "length": "length_ref",
+          "width": "length_ref",
+          "height": "length_ref",
+          "center": "point_expr"
+        }
+      ]
+    },
+    "solid.sphere": {
+      "effect": "create_body",
+      "blob": "4f157579a9807d4678c353994e52024f17dd3fed",
+      "bytes": 9864,
+      "variants": [
+        {
+          "radius": "length",
+          "center": "point"
+        }
+      ]
+    },
+    "inspect.measure": {
+      "effect": "measure",
+      "blob": "7c28fdfb2c42ae532b48917ca89549a6362745a3",
+      "bytes": 32660,
+      "variants": [
+        {}
+      ]
+    },
+    "parameters.add": {
+      "effect": "create_parameter",
+      "blob": "57fb73276271b4ad2b8a129955b69d163c917780",
+      "bytes": 5625,
+      "variants": [
+        {
+          "name": "identifier",
+          "expression": "length",
+          "unit": "mm"
+        }
+      ]
+    }
+  }
+}

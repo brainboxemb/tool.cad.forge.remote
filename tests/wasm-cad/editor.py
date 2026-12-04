@@ -162,6 +162,41 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
             recovered = run("success")
             assert recovered["run_history"]["selected"]["runtime"]["status"] == "completed"
             assert abs(execute("inspect.measure")["bodies"][0]["volume_mm3"] - 1071) < .001
+            # The same editor, actual catalog source, and read-only parameter observation.
+            catalog_path = Path(__file__).resolve().parents[1] / "fixtures/catalog/simple-box/model.py"
+            exact = catalog_path.read_bytes()
+            catalog = exact.decode("utf-8")
+            assert catalog.count("height_mm = 10.0") == 1
+            catalog_results = []
+            for height, authored in [(10, catalog), (15, catalog.replace("height_mm = 10.0", "height_mm = 15.0"))]:
+                execute("document.activate", {"document_id": original["document_id"]})
+                assert cad("document.revision")["revision"] == original["revision"]
+                assert execute("inspect.measure") == original_geometry
+                connect()
+                source(authored)
+                rpc("build.start", error=-32000)
+                observed = run("success")
+                retained_catalog = observed["run_history"]["selected"]
+                assert retained_catalog["runtime"]["status"] == "completed"
+                assert retained_catalog["runtime"]["delivered"] == 5
+                assert retained_catalog["current_revision"] is True
+                assert retained_catalog["parameters"]["state"] == "available"
+                expected_values = {"length_mm": 40, "width_mm": 30, "height_mm": height}
+                for rows in (observed["parameters"], retained_catalog["parameters"]["parameters"]):
+                    user = {r["name"]: r for r in rows if r["source"] == "user"}
+                    assert set(user) == set(expected_values), user
+                    for name, value in expected_values.items():
+                        assert user[name]["unit"] == "mm"
+                        assert float(user[name]["expression"]) == value
+                assert observed["parameter_pending"] is None
+                geometry_catalog = execute("inspect.measure")
+                body = geometry_catalog["bodies"][0]
+                assert geometry_catalog["body_count"] == 1 and body["closed"]
+                assert abs(body["volume_mm3"] - 40 * 30 * height) < .001
+                for actual, expected in zip(body["bbox"]["min"] + body["bbox"]["max"], [-20,-15,0,20,15,height]):
+                    assert abs(actual - expected) < .00001
+                catalog_results.append({"height_mm": height, "geometry": geometry_catalog, "retained": retained_catalog})
+            assert catalog_path.read_bytes() == exact
             focus()
             ticket = rpc("ui.screenshot")
             capture = wait(lambda: rpc("ui.screenshot_status", {"capture_id": ticket["capture_id"]}),
@@ -169,7 +204,8 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
             assert capture["state"] == "success", capture
             Path("build/wasm-editor.png").write_bytes(base64.b64decode(capture["image"]["base64"], validate=True))
             report.write_text(json.dumps({"result": "passed", "cases": [
-                "local-box", "remote-denied", "unsupported-no-publication", "local-recovery"],
+                "local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
+                "local-catalog-box", "local-catalog-height-variant"], "catalog": catalog_results,
                 "source_revision": revision, "original_geometry": original_geometry,
                 "published_geometry": geometry, "retained": retained,
                 "recovery": recovered["run_history"]["selected"]}, indent=2))
