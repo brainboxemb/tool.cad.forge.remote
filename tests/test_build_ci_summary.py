@@ -1,6 +1,8 @@
 """Timing evidence remains readable without becoming an alternative CI gate."""
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
+from buildctl.runner import Build
 import unittest
 
 from buildctl.ci_summary import duration, read_json, render
@@ -20,6 +22,27 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("Cases passed: 1/2", text)
         self.assertIn("Recorded build actions", text)
         self.assertIn("1m 43.7s", text)
+
+    def test_subprocess_timing_includes_success_failure_and_safe_labels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("buildctl.runner.ROOT", Path(directory)):
+                build = Build({"toolchain": {}}, "fast", ["unit"])
+                build._current_action = "unit"
+                with patch.object(build, "_execute_command") as execute:
+                    build._command("core-unit", "cargo", "test")
+                    execute.side_effect = RuntimeError("fixture failure")
+                    with self.assertRaises(RuntimeError):
+                        build._command("failed-fixture", "private argument")
+                commands = build.report["commands"]
+                self.assertEqual([(c["action"], c["name"], c["result"]) for c in commands],
+                                 [("unit", "core-unit", "passed"), ("unit", "failed-fixture", "failed")])
+                self.assertTrue(all(c["seconds"] >= 0 for c in commands))
+                text = render(build.report, {}, {}, "fast")
+                self.assertIn("Subprocess timings", text)
+                self.assertIn("unit / core-unit", text)
+                self.assertIn("unit / failed-fixture", text)
+                self.assertNotIn("private argument", text)
+                self.assertNotIn("fixture failure", text)
 
     def test_partial_failed_evidence_and_untrusted_labels(self):
         text = render({"profile": "<script>", "actions": [{"name": "raw|data", "seconds": -1,
