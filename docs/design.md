@@ -31,6 +31,7 @@ Main document window (egui)
 | `workspace.rs`, `forge_model.rs`, `document.rs` | Sole owner of source identity, revisions, dirty state and tab selection. |
 | `commands.rs`, `document_commands.rs`, `document_io.rs` | Shared semantic command contract, pure availability, in-memory edits and guarded file operations. |
 | `file_worker.rs`, `file_ui.rs` | Internal asynchronous file transaction and thin owner/UI adapter; compare complete original Workspace before committing. |
+| `execution_job.rs`, `execution_ui.rs` | Internal bounded asynchronous CAD work and live/final trace; injected backend and wake, no GUI in job. |
 | `execution.rs`, `forge_run.rs`, `parameters.rs`, `parameter_state.rs` | Asynchronous run coordination, immutable run history, accepted parameter observations and revision-bound drafts. |
 | `validation.rs`, `validation_worker.rs` | Debounced syntax and explicit semantic checks; current process adapter and strict diagnostic contract. |
 | `assistant.rs` and children | ACP conversation, discovery, process lifecycle, session-scoped model authorization. |
