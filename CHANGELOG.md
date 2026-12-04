@@ -1,12 +1,13 @@
 # Changelog
 
-All notable changes to Forge CAD Remote are recorded here. Entries under Unreleased are candidates until their linked PR is accepted. No versioned release has been published.
+All notable changes to Forge CAD Remote are recorded here. Entries under Unreleased describe changes on the development branch, not a released product. No versioned release has been published.
 
 ## [Unreleased]
+
+### Added
 - Upgrade the shared runtime and its exact generated modeling contract together to Forge DEV Step0077; all 105 public modeling operations discoverable (#134).
 - Assistant authoring: version-bound Forge DEV API index and lookup from the existing qualified modeling contract (#132).
 
-### Added
 - Document-first workbench: Assistant opens beside the editor by default, with document diagnostics in the left column. Undock/Dock moves the same Assistant session to/from a real OS window; no overlapping internal document or Assistant windows (#128).
 - Shared isolated validation worker, revision-bound model validation and Problems pane for human and Assistant source edits (#134).
 
@@ -14,7 +15,6 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Retain verified parameters and body measurements for the exact source run, accessible through scoped MCP tools (#119).
 - Connect the Assistant without requiring a working directory; an explicit override remains optional (#119).
 
-### Added
 - Assistant agent picker with GitHub Copilot CLI, missing-agent hints and temporary Add agent profiles (#91).
 - Structured live Communication timeline with logical MCP link and request IDs (#89).
 - Native Named/Dimensions parameter metadata table with counts, key markers and filter; staged numeric editing unchanged (#85).
@@ -39,6 +39,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Separate current documentation, historical evidence and application design; clarify independent developer test profiles and current preview limitations (#165).
 - Conversation-first Assistant dialog with readable user bubbles, selectable replies, elapsed time, activity groups, compact settings and bottom composer (#128).
 - Assistant Connect automatically establishes scoped ForgeScript model access and supplies grant-aware CAD context; read-only and chat-only are advanced alternatives (#127).
 - Qualify frozen Forge DEV Step0063 standard Enum inputs and three native geometry variants (#62).
@@ -61,8 +62,6 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Enable eframe's real OS clipboard backend (previously simulated in-app only), so copying to and pasting from other applications can work.
 - Show the actual endpoint and configured executable on relevant connection failures; capture bounded, redacted CLI stderr instead of discarding it.
 - Clear stale parameter snapshots when the source or connection configuration changes.
-
-Related: [#3](https://github.com/brainboxemb/tool.cad.forge.remote/issues/3). Automated qualification and manual Windows retest pending.
 
 ## Initial portable preview — 2026-12-02
 
