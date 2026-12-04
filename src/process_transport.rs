@@ -76,7 +76,7 @@ impl Peer{
         Self::launch_inner(command,limits,false,false)
     }
 
-    #[cfg(any(all(test,target_os="linux"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(any(target_os="linux",windows),feature="incoming-mcp")))]
     pub(crate) fn launch_group(command:Command,limits:Limits)->Result<Self,Failure>{
         Self::launch_group_inner(command,limits,false)
     }
@@ -88,7 +88,7 @@ impl Peer{
         Self::launch_group_inner(command,limits,true)
     }
 
-    #[cfg(any(all(test,target_os="linux"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(any(target_os="linux",windows),feature="incoming-mcp")))]
     fn launch_group_inner(mut command:Command,limits:Limits,streaming:bool)->Result<Self,Failure>{
         #[cfg(target_os="linux")]
         {
@@ -265,7 +265,7 @@ impl Peer{
         let mut killed=false;
         // Reserve the leader PID until the final group signal. Do not reap first:
         // a surviving descendant could still own our pipes. No sandbox claim.
-        #[cfg(all(target_os="linux",any(test,feature="incoming-mcp")))]
+        #[cfg(all(target_os="linux",any(test,feature="incoming-mcp",feature="wasm-staging")))]
         if self.group {
             use nix::{errno::Errno,sys::signal::{killpg,Signal},unistd::Pid};
             let pid=i32::try_from(self.child.id()).ok().filter(|p|*p>1);
@@ -516,8 +516,8 @@ mod windows_tests{
     }
 }
 
-#[cfg(all(test,target_os="linux"))]
-mod solidcraft_stage;
+#[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+pub(crate) mod solidcraft_stage;
 
 #[cfg(test)]
 mod stream_queue_tests{

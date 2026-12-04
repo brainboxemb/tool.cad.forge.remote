@@ -40,6 +40,8 @@ actions:
   host: {needs: [validate]}
   staging-host-observe: {needs: [host]}
   staging-host-adapter: {needs: [stub, host]}
+  wasm-cad-lock: {needs: [prepare-runtime]}
+  wasm-cad-test: {needs: [staging-host-adapter, prepare-forge]}
   native-test: {needs: [worker-build, host]}
   ui-build: {needs: [stub]}
   ui-test: {needs: [ui-build]}
@@ -66,6 +68,8 @@ profiles:
   native: {actions: [native-test], platforms: [linux]}
   staging-host-observe: {actions: [staging-host-observe], platforms: [linux]}
   staging-host-adapter: {actions: [staging-host-adapter], platforms: [linux]}
+  wasm-cad-lock: {actions: [wasm-cad-lock], platforms: [linux]}
+  wasm-cad: {actions: [wasm-cad-test], platforms: [linux]}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
   platform: {actions: [package-preview], platforms: [linux]}
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
@@ -77,8 +81,11 @@ profiles:
 
 runner:
   native_workers: {linux: 3, windows: 2, macos: 2}
-  rust_actions: [prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  rust_actions: [wasm-cad-lock, wasm-cad-test, prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
+  rust_workspaces:
+    - actions: [wasm-cad-test]
+      paths: ["experiments/wasm-cad -> ../../.cache/wasm-cad-target"]
   input_caches:
     - actions: [prepare-validation]
       paths: [.cache/validation-worker-targets]
