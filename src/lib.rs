@@ -4,6 +4,7 @@ pub mod commands;
 pub mod communication;
 pub mod control_transport;
 pub mod document;
+pub mod diagnostic_navigation;
 pub mod document_commands;
 pub mod editor_comments;
 pub mod editor_regions;

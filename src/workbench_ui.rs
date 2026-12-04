@@ -319,7 +319,9 @@ impl eframe::App for Editor {
                         &mut self.selected_run, &mut self.ui_controls),
                     OutputTab::Problems => {
                         let blocked=!self.enabled(Command::SetSource);
-                        validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls);
+                        if let Some(target)=validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls){
+                            self.diagnostic_jump=Some(target);
+                        }
                         if self.validation.as_ref().is_some_and(|s|s.busy()){
                             ctx.request_repaint_after(std::time::Duration::from_millis(50));
                         }

@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Problems diagnostics with valid source lines can navigate to and select the line in the exact editor revision (#224).
 - Explicit Linux-only experimental WASM Run build: shared guest, existing asynchronous Run and owner-authorized separate-tab publication for the named Box/Sphere subset, with retained history and live Communication. No default, parameter-edit or Assistant permission change (#231).
 - Forge DEV Step0085 root snapshot and exact generated authoring API: hole composition/transforms, Loft, sketch revolve and AxisLine; preserve original build provenance (#210).
 - Help > Forge API reference: browse the installed version-bound modeling contract, search operations and geometry types, and copy signatures without editing or executing source (#219).
