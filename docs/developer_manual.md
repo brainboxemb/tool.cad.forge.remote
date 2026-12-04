@@ -32,6 +32,19 @@ cargo build --locked --bin forge-cad-remote
 
 The runtime profile prepares .deps/forge-runtime and frozen sources before Cargo runs. The last Cargo command builds the default native editor; it does not by itself package the Assistant validation worker. Start `target/debug/forge-cad-remote.exe` on Windows or `target/debug/forge-cad-remote` on Linux. For host setup see [user manual](user_manual.md). A failed build is not permission to regenerate the lock. If the prepared runtime differs from the pin, remove .deps/forge-runtime explicitly after ensuring no local work is stored there, then repeat the controller action.
 
+## Standard Cargo workspace
+
+The root application uses the same workspace metadata convention as Forge Runtime. Version, license, edition and MSRV are inherited from root workspace.package; dependency constraints are in workspace.dependencies and Cargo.lock fixes resolution. Keep ordinary incremental builds in target/. The legacy tests/wasm-cad crate and immutable .deps/forge-runtime checkout still have separate locks; they are excluded explicitly until the shared host dependency migration is qualified. Do not copy or concatenate their locks.
+
+After preparing the pinned runtime once, ordinary core and desktop iterations can use standard Cargo commands:
+
+```sh
+cargo test --locked -p forge-cad-remote --no-default-features --lib
+cargo build --locked -p forge-cad-remote --bin forge-cad-remote
+```
+
+The controller remains responsible for verified source/guest preparation, actual CAD tests, platform-specific packaging and acceptance evidence. It does not replace Cargo dependency resolution. See [Rust standard](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/rust_standard.md).
+
 ## Tests by responsibility
 
 | Profile | Verifies | Requires |

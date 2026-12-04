@@ -54,7 +54,7 @@ def describe(revision: str, read) -> dict:
     product = _package(manifest)
     if product["name"] != "forge-cad-remote" or product["license"] != "MIT":
         raise ValueError("Unexpected application package identity")
-    if manifest.get("workspace", {}).get("members", ["."]) != ["."]:
+    if manifest.get("workspace", {}).get("members", []) not in ([], ["."]):
         raise ValueError("Update inventory for additional workspace members")
     lock = _lock(read("Cargo.lock"), "Cargo.lock", product)
     runtime_rows = [p for p in lock["locked_packages"] if p["name"] == "forge-runtime"]

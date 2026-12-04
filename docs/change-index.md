@@ -138,6 +138,14 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0193-standard-cache-scheduling.md](changes/0193-standard-cache-scheduling.md) — issue #193.
 
+## Dependency license metadata
+
+- [0191-dependency-licenses.md](changes/0191-dependency-licenses.md) — issue #191.
+
+## Shared Rust workspace infrastructure
+
+- [0188-cargo-workspace-infrastructure.md](changes/0188-cargo-workspace-infrastructure.md) — issue #179 (follow-up to 0179).
+
 ## Portable package checksums
 
 - [0196-portable-checksums.md](changes/0196-portable-checksums.md) — issue #196.

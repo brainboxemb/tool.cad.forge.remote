@@ -21,7 +21,7 @@ def create(root: Path, runtime: Path, config: dict) -> dict:
     forge_revision = source["commit"]
     if not re.fullmatch(r"[0-9a-f]{40}", forge_revision):
         raise ValueError("Invalid Forge revision")
-    app_version = _version(root)
+    app_version = package_version(root)
     machine = platform.machine().lower()
     arch = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64"}.get(machine, machine)
     system = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}[platform.system()]
@@ -43,9 +43,22 @@ def create(root: Path, runtime: Path, config: dict) -> dict:
         "forge": {"repository": source["repo"], "step": step, "revision": forge_revision,
                   "package_version": source.get("package_version")},
         "runtime": {"repository": config["shared_runtime"]["repository"],
-                    "revision": runtime_revision, "version": _version(runtime)},
+                    "revision": runtime_revision, "version": package_version(runtime)},
         "solidcraft_target": config["toolchain"]["solidcraft"],
     }
+
+
+def package_version(root: Path) -> str:
+    """Resolve a standalone or workspace-root Cargo version, without running Cargo."""
+    manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+    value = manifest["package"]["version"]
+    if isinstance(value, dict):
+        if value != {"workspace": True}:
+            raise ValueError("Invalid inherited Cargo version")
+        value = manifest.get("workspace", {}).get("package", {}).get("version")
+    if not isinstance(value, str) or not value:
+        raise ValueError("Missing or invalid Cargo package version")
+    return value
 
 
 def _revision(root: Path) -> str:
@@ -53,7 +66,3 @@ def _revision(root: Path) -> str:
     if not re.fullmatch(r"[0-9a-f]{40}", value):
         raise ValueError("Expected full checkout commit")
     return value
-
-
-def _version(root: Path) -> str:
-    return tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
