@@ -1,0 +1,11 @@
+# Retire superseded synthetic MCP SDK probe (#181)
+
+Related #179/#165 and original #33. The 15 independent fixed-tool SDK cases were qualified in [47065779782](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47065779782), exact head [75328bfa](https://github.com/brainboxemb/tool.cad.forge.remote/tree/75328bfa8d0b0815acee5f3d6e925edb5fc5e39b/experiments/mcp-sdk). Preserve source, lock and proof in Git history, not in the active application tree.
+
+The production application uses the same pinned rmcp 3.12.1. Its actual independent client `tests/incoming_mcp_ui.py` already verifies all former SDK semantics: legacy initialize/initialized/list/call, modern discover/list/call, unknown tool, absent/wrong authorization, Origin/Host/Forwarded, oversized and malformed requests. `tests/incoming_mcp_http.py` additionally exercises raw header/body/parser limits and recovery. The integrated Linux preview [47314908499](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47314908499/job/144979665811) passed these cases with actual app lifecycle, permission and revocation tests.
+
+Remove only the obsolete synthetic crate, standalone lock/bootstrap helper and its isolated profiles. Actual app, production Cargo.lock, pinned runtime, actual test scripts, security policies and all real integration gates unchanged. Keep structural checks that the active build no longer exposes the retired profiles and the actual listener contract remains present. Qualify actual mcp-ui on Linux, then restore fast; integrated preview remains required. WASM CAD harness is not retired by this change: it proves independent real native staging and must migrate with the qualified shared runtime library.
+
+## Qualification
+
+Exact head `fde3ae951dfe53863b6aaad13bec4b524bfeb153`: [mcp-ui 47322930085](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47322930085) green, verify 223 s. 57 controller, 124 core, six stub, 128 MCP-feature and eight desktop tests. Actual listener passed legacy/modern calls, all seven former HTTP admission failures, unknown tool, eleven raw parser/deadline cases and lifecycle/permission suite. No product test script changed. Reconcile narrative-only #183 and restore fast; no runtime/lock changes.

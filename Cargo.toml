@@ -1,10 +1,10 @@
 [package]
 name = "forge-cad-remote"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.99"
-publish = false
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
 
 [features]
 default = ["desktop", "native-runtime"]
@@ -12,8 +12,6 @@ desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
 native-runtime = ["dep:forge-runtime"]
 # Experimental direct Wasmtime consumer adapter, no product execution grant.
 wasm-staging = []
-# Opt-in library integration; ordinary fast/headless tests do not compile Wasmtime.
-linked-validation = ["incoming-mcp", "dep:forge-wasm-host"]
 
 incoming-mcp = ["desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom", "dep:subc-jobobject"]
 
@@ -28,30 +26,29 @@ path = "examples/native_worker.rs"
 required-features = ["native-runtime"]
 
 [dependencies]
-eframe = { optional = true, version = "0.37", default-features = false, features = ["clipboard", "default_fonts", "wgpu", "x11", "wayland"] }
-serde_json = "1"
-rfd = { version = "0.17", optional = true }
-tempfile = "3"
-base64 = { version = "0.22", optional = true }
-png = { version = "0.18", optional = true }
-forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"], optional = true }
-forge-wasm-host = { package = "forge-wasmtime-probe", path = ".deps/forge-runtime/experiments/wasmtime-probe", optional = true }
+eframe = { workspace = true, optional = true }
+serde_json = { workspace = true }
+rfd = { workspace = true, optional = true }
+tempfile = { workspace = true }
+base64 = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
+forge-runtime = { workspace = true, optional = true }
 
 # Opt-in incoming read-only server; never part of the current native preview.
-rmcp = { version = "=3.12.1", optional = true, default-features = false, features = ["server", "transport-streamable-http-server"] }
-axum = { version = "=0.8.9", optional = true, default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "=1.54.1", optional = true, features = ["rt", "net", "time", "sync", "macros"] }
-hyper = { version = "=1.13.0", optional = true, features = ["server", "http1"] }
-hyper-util = { version = "=0.1.21", optional = true, features = ["tokio"] }
-tower = { version = "=0.5.3", optional = true, features = ["util"] }
-getrandom = { version = "=0.4.3", optional = true }
+rmcp = { workspace = true, optional = true }
+axum = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+hyper = { workspace = true, optional = true }
+hyper-util = { workspace = true, optional = true }
+tower = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
 
 # Linux bounded ACP process groups, same existing locked nix version.
 [target.'cfg(target_os = "linux")'.dependencies]
-nix = { version = "=0.31.4", default-features = false, features = ["signal", "process"] }
+nix = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-subc-jobobject = { version = "=0.2.4", optional = true }
+subc-jobobject = { workspace = true, optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -62,23 +59,40 @@ debug = 0
 [profile.test]
 debug = 0
 
-# Wasmtime JIT compilation of the frozen RustPython guest needs optimized compiler code.
-# Keep unrelated application and UI dependencies at the normal dev settings.
-[profile.dev.package.wasmtime]
-opt-level = 2
-[profile.dev.package.wasmtime-environ]
-opt-level = 2
-[profile.dev.package.wasmtime-internal-cranelift]
-opt-level = 2
-[profile.dev.package.cranelift-codegen]
-opt-level = 2
-[profile.dev.package.cranelift-frontend]
-opt-level = 2
-[profile.dev.package.cranelift-native]
-opt-level = 2
-[profile.dev.package.cranelift-assembler-x64]
-opt-level = 2
-[profile.dev.package.regalloc2]
-opt-level = 2
-[profile.dev.package.pulley-interpreter]
-opt-level = 2
+[workspace]
+resolver = "3"
+# The root package is an implicit member. Explicit "." would override nested exclusions.
+members = []
+default-members = ["."]
+# Compatibility checkouts retain independent locks until the qualified
+# shared Runtime Git dependency and generic host migration are complete.
+exclude = [
+    ".deps/forge-runtime",
+    "tests/wasm-cad",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+# Preserve existing constraints and feature selections; Cargo.lock remains authoritative.
+eframe = { version = "0.37", default-features = false, features = ["clipboard", "default_fonts", "wgpu", "x11", "wayland"] }
+serde_json = "1"
+rfd = { version = "0.17" }
+tempfile = "3"
+base64 = { version = "0.22" }
+png = { version = "0.18" }
+forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"] }
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
+hyper = { version = "=1.13.0", features = ["server", "http1"] }
+hyper-util = { version = "=0.1.21", features = ["tokio"] }
+tower = { version = "=0.5.3", features = ["util"] }
+getrandom = { version = "=0.4.3" }
+nix = { version = "=0.31.4", default-features = false, features = ["signal", "process"] }
+subc-jobobject = { version = "=0.2.4" }

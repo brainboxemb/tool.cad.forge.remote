@@ -20,7 +20,7 @@ Prepare a temporary folder, save existing work in SolidCraft, and use only trust
 
 | ID | Action | Expected observation | Result / notes |
 | --- | --- | --- | --- |
-| W01 | Extract the ZIP and verify the hash | Executable, both manuals, manifest, native evidence and six examples present | |
+| W01 | Extract the ZIP and verify the hash | Executable, both manuals, manifest, native evidence, examples and license notices present | |
 | W02 | Start Remote with no control token | Native editor opens; no installer or system Python required; Remote Control disabled | |
 | W03 | Open examples/box.py and edit/save a copy | Local file round trip; no automatic CAD build | |
 | W04 | Start SolidCraft 0.54.1 with control and connect | Correct desktop connected; Run available | |
@@ -60,7 +60,7 @@ Test normal SolidCraft Preferences control enablement and token-file discovery, 
 - Drag the visible diagnostics grip up and down. Collapse and Expand must preserve the preferred expanded height and leave the status bar visible. Check at minimum window size, then maximize and resize again.
 - Check that menu Copy/Paste operate on the source editor and do not execute a model. Run output and Communication retain their own copy actions.
 
-## Step0062 preview acceptance (#64)
+## Historical Step0062 preview acceptance (#64)
 
 - Test Comment/Uncomment on a selected group and undo/redo.
 - Toggle a top-level region, save/reopen, restore original source, explicitly Run both states. No automatic build.
@@ -68,8 +68,27 @@ Test normal SolidCraft Preferences control enablement and token-file discovery, 
 - Verify closing through the window cross, including dirty-source prompt.
 - Incoming MCP is not part of this default portable preview. Windows GUI remains manual.
 
-## Step0063 preview acceptance
+## Historical Step0063 preview acceptance
 
 - Verify the manifest contains all 21 cases, including component_enum_fillet, component_enum_chamfer and component_enum_sharp.
 - Run each Enum variant from the example. Compare one closed body and the appropriate corner modification. Verify Named/Dimensions/Key filtering, confirmed expression/value metadata and request-ID correlation in Communication.
 - Same-document editing, replacement destination and Windows Assistant are still outside this preview. Do not mark those accepted.
+
+## Assistant and validation preview (current variant)
+
+Only apply these rows to manifest status experimental-assistant-preview. Record the actual binary and worker SHA-256, exact Forge/runtime/guest identity and agent adapter/version. This extends the manual template; no row has been marked passed here.
+
+| ID | Action | Expected observation | Result / notes |
+| --- | --- | --- | --- |
+| A01 | Extract the complete package, verify both executable hashes | Matching validation-worker.json and validation-acceptance.json; no system Python needed | |
+| A02 | Open a trusted source, introduce invalid Python syntax | Problems reports current revision and source location; no CAD tab created | |
+| A03 | Correct syntax but use a nonexistent Forge API, then Validate model | Syntax-valid does not imply model-valid; model diagnostic; no CAD | |
+| A04 | Correct model and validate again | Model valid on exact revision; no automatic Run | |
+| A05 | Open Assistant beside an active document, resize both columns | Document, Problems and Assistant reachable without overlapping internal windows | |
+| A06 | Undock, move to another monitor, resize, then Dock | Same model and conversation; no duplicated state | |
+| A07 | Connect the installed provider, send a prompt with model authoring | Real provider can discover installed Forge API, edit scoped in-memory source and validate it; no implicit Run or disk write | |
+| A08 | Switch to a private/ungranted document; disconnect Assistant | Scope does not widen; disconnect revokes model access | |
+| A09 | Close Assistant OS window with dirty document | Main window and dirty source remain; grant revoked | |
+| A10 | Start a separate disposable copy without the matching validator | Reports unavailable; no native fallback or misleading success | |
+
+Do not infer real Windows/provider usability from Linux GUI, headless validation or Windows subprocess tests. Treat A10 as a negative check in a disposable copy only. Preserve original package bytes for the remaining rows.

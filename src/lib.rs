@@ -2,12 +2,15 @@
 pub mod assistant;
 pub mod commands;
 pub mod communication;
+pub mod control_transport;
 pub mod document;
 pub mod document_commands;
 pub mod editor_comments;
 pub mod editor_regions;
 pub mod document_io;
 pub mod execution;
+pub mod execution_job;
+pub mod file_worker;
 pub mod forge_model;
 pub mod forge_run;
 pub mod mcp;
@@ -18,6 +21,7 @@ mod forge_reference;
 pub mod mcp_proposal;
 pub mod mcp_http_policy;
 pub mod parameters;
+pub mod parameter_state;
 pub mod process;
 #[cfg(any(test,all(target_os="linux",feature="wasm-staging"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
 mod process_transport;

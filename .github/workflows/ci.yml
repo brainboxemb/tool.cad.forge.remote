@@ -15,7 +15,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  # A docs-only dev push must not cancel an in-flight full qualification.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 jobs:
   plan:
@@ -30,6 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -38,11 +40,15 @@ jobs:
         id: plan
         env:
           BUILD_PROFILE: ${{ inputs.profile || '' }}
+          BUILD_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
           BUILD_EXTENDED: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.base_ref == 'main')) && '1' || '0' }}
         run: python modules/ci/run.py --dry-run --github-output "$GITHUB_OUTPUT"
   verify:
     name: verify (ubuntu-latest)
     needs: plan
+    concurrency:
+      group: ci-verify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ needs.plan.outputs.profile == 'plan' && 'narrative' || 'build' }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -59,6 +65,9 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    concurrency:
+      group: ci-qualify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ matrix.os }}
+      cancel-in-progress: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:

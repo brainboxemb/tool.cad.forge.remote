@@ -46,9 +46,11 @@ runs:
     - if: steps.plan.outputs.rust_enabled == 'true'
       uses: Swatinem/rust-cache@v2
       with:
-        shared-key: ${{ steps.plan.outputs.cache_lane }}
+        shared-key: ${{ steps.plan.outputs.rust_cache_lane || steps.plan.outputs.cache_lane }}
         workspaces: ${{ steps.plan.outputs.rust_workspaces }}
-        cache-on-failure: true
+        cache-workspace-crates: 'false'
+        cache-bin: 'false'
+        cache-on-failure: 'false'
     - if: steps.plan.outputs.cache_paths != ''
       uses: actions/cache@v4
       with:

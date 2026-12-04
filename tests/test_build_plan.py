@@ -17,6 +17,20 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.actions("fast"), ["validate", "prepare-runtime", "dependencies", "unit", "stub"])
         self.assertEqual(self.config["profiles"]["fast"]["platforms"], ["linux"])
 
+    def test_dependency_license_inventory_uses_metadata_not_builds(self):
+        for profile in ("dependency-licenses", "dependency-licenses-platform"):
+            self.assertEqual(self.actions(profile),
+                             ["validate", "prepare-runtime", "dependencies", "dependency-licenses"])
+        self.assertEqual(self.config["profiles"]["dependency-licenses"]["platforms"],
+                         ["linux", "windows"])
+        self.assertNotIn("dependency-licenses", self.actions("fast"))
+
+    def test_release_inventory_is_python_only(self):
+        self.assertEqual(self.actions("release-inventory"), ["validate", "release-inventory"])
+        self.assertFalse(set(self.actions("release-inventory")).intersection(
+            self.config["runner"]["rust_actions"]))
+        self.assertNotIn("release-inventory", self.actions("fast"))
+
     def test_profile_selection(self):
         self.assertEqual(select(self.config, "native"), "native")
         self.assertEqual(select(self.config, "ui"), "ui")
@@ -34,11 +48,15 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("desktop-e2e", self.actions("platform"))
         self.assertEqual(self.config["profiles"]["qualify"]["platforms"], ["linux", "windows", "macos"])
 
-    def test_mcp_sdk_isolated(self):
-        self.assertEqual(self.actions("mcp-sdk-lock"), ["validate", "mcp-sdk-lock"])
-        self.assertEqual(self.actions("mcp-sdk"), ["validate", "mcp-sdk-probe"])
-        for profile in ("fast", "ui", "runtime", "preview", "qualify"):
-            self.assertNotIn("mcp-sdk-probe", self.actions(profile))
+    def test_retired_sdk_probe_has_no_active_build_profile(self):
+        for name in ("mcp-sdk-lock", "mcp-sdk"):
+            self.assertNotIn(name, self.config["profiles"])
+        for name in ("mcp-sdk-lock", "mcp-sdk-probe"):
+            self.assertNotIn(name, self.config["actions"])
+        self.assertIn("mcp-ui-test", self.actions("mcp-ui"))
+        self.assertIn("assistant-preview-linux", self.actions("assistant-preview"))
+        self.assertFalse(Path("experiments/mcp-sdk").exists())
+        self.assertFalse(Path("modules/ci/src/buildctl/mcp_sdk.py").exists())
 
     def test_incoming_mcp_is_opt_in(self):
         self.assertEqual(self.actions("mcp-dependency-refresh"), ["validate", "prepare-runtime", "mcp-dependency-refresh"])
@@ -65,17 +83,6 @@ class PlanTests(unittest.TestCase):
             self.assertNotIn("desktop-native",actions)
         for profile in ("fast","mcp-cross","native"):
             self.assertNotIn("prepare-validation",self.actions(profile))
-
-    def test_linked_validation_profile_is_opt_in(self):
-        for profile in ("linked-validation-cross", "linked-validation-win"):
-            actions = self.actions(profile)
-            self.assertLess(actions.index("prepare-linked-validation"), actions.index("mcp-ui-build"))
-            self.assertLess(actions.index("mcp-ui-build"), actions.index("linked-validation-acceptance"))
-            self.assertNotIn("prepare-validation", actions)
-            self.assertNotIn("host", actions)
-            self.assertNotIn("desktop-native", actions)
-        for profile in ("fast", "mcp-cross", "validation-cross", "assistant-preview", "native"):
-            self.assertNotIn("prepare-linked-validation", self.actions(profile))
 
     def test_staging_host_observation_isolated(self):
         self.assertEqual(self.actions("staging-host-observe"), ["validate", "host", "staging-host-observe"])

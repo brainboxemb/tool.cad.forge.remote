@@ -12,6 +12,7 @@ import time
 
 from . import identity, preview, runtime_dependency, forge_reference, validation_package
 from .console import echo
+from .ci_support import assistant_desktop
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -27,11 +28,13 @@ class Build:
         self.logs = self.output / "logs"
         self.logs.mkdir(parents=True, exist_ok=True)
         self.report = {"profile": profile, "platform": SYSTEM[platform.system()],
-                       "toolchain": config["toolchain"], "result": "failed", "actions": []}
+                       "toolchain": config["toolchain"], "result": "failed", "actions": [], "commands": []}
+        self._current_action = "standalone"
 
     def run(self):
         try:
             for name in self.actions:
+                self._current_action = name
                 started = time.monotonic()
                 entry = {"name": name, "result": "failed"}
                 self.report["actions"].append(entry)
@@ -55,11 +58,11 @@ class Build:
         self._command("build-plan-tests", sys.executable, "-m", "unittest", "discover",
                       "-s", "tests", "-p", "test_build_*.py")
 
-    def mcp_sdk_lock(self):
-        self._command("mcp-sdk-lock", sys.executable, "-m", "buildctl.mcp_sdk", "lock")
+    def dependency_licenses(self):
+        self._command("dependency-licenses", sys.executable, "-m", "buildctl.dependency_licenses")
 
-    def mcp_sdk_probe(self):
-        self._command("mcp-sdk-probe", sys.executable, "-m", "buildctl.mcp_sdk", "probe")
+    def release_inventory(self):
+        self._command("release-inventory", sys.executable, "-m", "buildctl.release_inventory")
 
     def prepare_runtime(self):
         self.runtime_path = runtime_dependency.checkout(ROOT, self.config["shared_runtime"])
@@ -83,20 +86,16 @@ class Build:
             print(encoded[start:start+120])
         print("MCP_PRODUCT_LOCK_BASE64_END")
 
-    def _mcp_features(self):
-        return "incoming-mcp,linked-validation" if "prepare-linked-validation" in self.actions else "incoming-mcp"
-
     def mcp_ui_build(self):
-        features = self._mcp_features()
-        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", features, "--lib")
-        self._cargo("mcp-ui-unit", "test", "--no-default-features", "--features", features, "--bin", "forge-cad-remote")
-        self._cargo("mcp-ui-build", "build", "--no-default-features", "--features", features, "--bin", "forge-cad-remote")
+        self._cargo("mcp-feature-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--lib")
+        self._cargo("mcp-ui-unit", "test", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
+        self._cargo("mcp-ui-build", "build", "--no-default-features", "--features", "incoming-mcp", "--bin", "forge-cad-remote")
 
     def mcp_windows_test(self):
         if platform.system() != "Windows":
             raise ValueError("Windows ACP gate requires Windows")
         env=dict(os.environ,FORGE_TEST_PYTHON=sys.executable)
-        self._cargo("mcp-windows-acp", "test", "--no-default-features", "--features", self._mcp_features(), "--lib", "windows_tests", "--", "--ignored", "--test-threads=1", "--nocapture", env=env)
+        self._cargo("mcp-windows-acp", "test", "--no-default-features", "--features", "incoming-mcp", "--lib", "windows_tests", "--", "--ignored", "--test-threads=1", "--nocapture", env=env)
         self.assistant_native_windows_test()
 
     def assistant_native_windows_test(self):
@@ -142,20 +141,11 @@ class Build:
         self.validation_identity = validation_package.build(ROOT, self.runtime_path, self.identity, self._command)
         self.report["validation_identity"] = self.validation_identity
 
-    def prepare_linked_validation(self):
-        self.validation_identity, self.validation_guest = validation_package.build_guest(
-            ROOT, self.runtime_path, self.identity, self._command)
-        self.report["validation_identity"] = self.validation_identity
-
-    def linked_validation_acceptance(self):
-        self.report["linked_validation_acceptance"] = validation_package.qualify_linked(
-            ROOT, self._executable("forge-cad-remote"), self.identity)
-
     def validation_acceptance(self):
         self.report["validation_acceptance"] = validation_package.qualify(ROOT, self._executable("forge-cad-remote"), self.identity)
 
     def _assistant_features(self):
-        return ("--features", "incoming-mcp") if any(a in self.actions for a in ("assistant-preview-linux","assistant-preview-windows","package-assistant-preview")) else ()
+        return ("--features", "incoming-mcp") if assistant_desktop(self.actions) else ()
 
     def runtime(self):
         # A combined desktop qualification uses the desktop feature graph once.
@@ -293,9 +283,6 @@ class Build:
         env = dict(os.environ if env is None else env)
         env.setdefault("FORGE_TEST_PYTHON", sys.executable)
         env.pop("FORGE_REMOTE_VALIDATION_IDENTITY", None)
-        env.pop("FORGE_REMOTE_VALIDATION_GUEST", None)
-        if getattr(self,"validation_guest",None):
-            env["FORGE_REMOTE_VALIDATION_GUEST"] = str(self.validation_guest)
         if getattr(self,"validation_identity",None):
             env["FORGE_REMOTE_VALIDATION_IDENTITY"] = json.dumps(self.validation_identity,separators=(",",":"))
         env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
@@ -309,6 +296,17 @@ class Build:
         (self.output / "report.json").write_text(json.dumps(self.report, indent=2), encoding="utf-8")
 
     def _command(self, label, *args, env=None):
+        """Measure each subprocess separately, including failures and timeouts."""
+        entry = {"name": label, "action": self._current_action, "result": "failed"}
+        self.report["commands"].append(entry)
+        started = time.monotonic()
+        try:
+            self._execute_command(label, *args, env=env)
+            entry["result"] = "passed"
+        finally:
+            entry["seconds"] = round(time.monotonic() - started, 3)
+
+    def _execute_command(self, label, *args, env=None):
         command = [str(arg) for arg in args]
         env = dict(os.environ if env is None else env)
         env["PYTHONIOENCODING"] = "utf-8"

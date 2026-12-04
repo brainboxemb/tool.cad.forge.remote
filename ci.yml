@@ -19,23 +19,21 @@ toolchain:
       sha256: 447eb6fd9fd2a4df44682a64aee8d5ec7191cc817c38e9c2d150d04ace2142c4
 shared_runtime:
   repository: brainboxemb/lib.rs.cad.forge.runtime
-  revision: c83d761ae6ef3f133e03e0b053a8897c6a653106
+  revision: c8a7b0ddb169c85d9a92737101f045a018533f99
 actions:
   validate: {needs: []}
+  release-inventory: {needs: [validate]}
+  dependency-licenses: {needs: [dependencies]}
   mcp-dependency-refresh: {needs: [prepare-runtime]}
   mcp-ui-build: {needs: [stub]}
   mcp-ui-test: {needs: [mcp-ui-build]}
   mcp-windows-test: {needs: [mcp-ui-build]}
-  mcp-sdk-lock: {needs: [validate]}
-  mcp-sdk-probe: {needs: [validate]}
   prepare-runtime: {needs: [validate]}
   dependencies: {needs: [prepare-runtime]}
   unit: {needs: [dependencies]}
   stub: {needs: [unit]}
   prepare-forge: {needs: [prepare-runtime]}
   prepare-validation: {needs: [prepare-runtime]}
-  prepare-linked-validation: {needs: [prepare-runtime]}
-  linked-validation-acceptance: {needs: []}
   validation-acceptance: {needs: []}
   runtime: {needs: [stub, prepare-forge]}
   worker-build: {needs: [runtime]}
@@ -56,16 +54,15 @@ actions:
   package-assistant-preview: {needs: [desktop-native]}
 profiles:
   plan: {actions: [validate], platforms: [linux]}
+  release-inventory: {actions: [release-inventory], platforms: [linux]}
+  dependency-licenses: {actions: [dependency-licenses], platforms: [linux, windows], secondary_profile: dependency-licenses-platform}
+  dependency-licenses-platform: {actions: [dependency-licenses], platforms: [linux]}
   mcp-dependency-refresh: {actions: [mcp-dependency-refresh], platforms: [linux]}
   mcp-ui: {actions: [mcp-ui-test], platforms: [linux], gui: true}
   mcp-cross: {actions: [mcp-ui-test], platforms: [linux, windows], secondary_profile: mcp-win, gui: true}
   mcp-win: {actions: [mcp-windows-test], platforms: [linux]}
   validation-cross: {actions: [prepare-validation, mcp-ui-test, validation-acceptance], platforms: [linux, windows], secondary_profile: validation-win, gui: true}
-  linked-validation-cross: {actions: [prepare-linked-validation, mcp-ui-test, linked-validation-acceptance], platforms: [linux, windows], secondary_profile: linked-validation-win, gui: true}
-  linked-validation-win: {actions: [prepare-linked-validation, mcp-windows-test, linked-validation-acceptance], platforms: [linux]}
   validation-win: {actions: [prepare-validation, mcp-windows-test, validation-acceptance], platforms: [linux]}
-  mcp-sdk-lock: {actions: [mcp-sdk-lock], platforms: [linux]}
-  mcp-sdk: {actions: [mcp-sdk-probe], platforms: [linux]}
   fast: {actions: [stub], platforms: [linux]}
   ui: {actions: [ui-test], platforms: [linux], gui: true}
   runtime: {actions: [runtime], platforms: [linux]}
@@ -85,14 +82,14 @@ profiles:
 
 runner:
   native_workers: {linux: 3, windows: 2, macos: 2}
-  rust_actions: [wasm-cad-lock, wasm-cad-test, prepare-validation, prepare-linked-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,mcp-sdk-lock, mcp-sdk-probe, dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  rust_actions: [dependency-licenses, wasm-cad-lock, wasm-cad-test, prepare-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   rust_workspaces:
     - actions: [wasm-cad-test]
-      paths: ["experiments/wasm-cad -> ../../.cache/wasm-cad-target"]
+      paths: ["tests/wasm-cad -> ../../.cache/wasm-cad-target"]
   shared_input_cache:
     name: validation-worker-v1
-    actions: [prepare-validation, prepare-linked-validation]
+    actions: [prepare-validation]
     paths: [.cache/validation-worker-targets]
     identity: [shared_runtime.revision, toolchain.rust]
   input_caches:

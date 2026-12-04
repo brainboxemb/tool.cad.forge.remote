@@ -55,6 +55,10 @@ impl Command {
         Self::ALL.into_iter().find(|c| c.id() == id)
     }
 
+    pub fn file_io(self) -> bool {
+        matches!(self, Self::Open | Self::Save | Self::SaveAs)
+    }
+
     // Executable configuration is local-only; remote file commands also require a workspace grant.
     pub fn remote(self) -> bool {
         !matches!(self, Self::Configure | Self::Save)
@@ -106,6 +110,7 @@ impl Command {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Availability {
     pub execution_busy: bool,
+    pub file_busy: bool,
     pub close_prompt: bool,
     pub close_approved: bool,
     pub pending_run_confirm: bool,
@@ -118,7 +123,7 @@ pub struct Availability {
 
 impl Availability {
     pub fn enabled(&self, command: Command) -> bool {
-        let idle = !self.execution_busy && !self.close_prompt && !self.close_approved && !self.pending_run_confirm;
+        let idle = !self.execution_busy && !self.file_busy && !self.close_prompt && !self.close_approved && !self.pending_run_confirm;
         match command {
             Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle && !self.parameter_draft_dirty,
             Command::Save | Command::SaveAs => idle,
@@ -133,7 +138,7 @@ impl Availability {
     pub fn local_enabled(&self, command: Command) -> bool {
         if self.pending_run_confirm { return false; }
         if command == Command::Build {
-            !self.execution_busy && !self.close_prompt && !self.close_approved && self.connected && self.can_build
+            !self.execution_busy && !self.file_busy && !self.close_prompt && !self.close_approved && self.connected && self.can_build
         } else {
             self.enabled(command)
         }
@@ -176,6 +181,7 @@ mod tests {
         for command in Command::ALL { assert!(!pending.local_enabled(command)); }
         for blocked in [
             Availability { execution_busy: true, ..ready },
+            Availability { file_busy: true, ..ready },
             Availability { close_prompt: true, ..ready },
             Availability { close_approved: true, ..ready },
             Availability { connected: false, ..ready },
@@ -207,5 +213,12 @@ mod tests {
         assert!(!busy.enabled(Command::SaveAs));
         assert!(busy.enabled(Command::Screenshot));
         assert!(busy.enabled(Command::Source));
+        let file_busy = Availability { file_busy:true, ..granted };
+        for command in [Command::New,Command::Open,Command::SaveAs,Command::Save,Command::SetSource,Command::Connect,Command::Build] {
+            assert!(!file_busy.enabled(command));
+            assert!(!file_busy.local_enabled(command));
+        }
+        assert!(file_busy.enabled(Command::Source));
+        assert!(file_busy.enabled(Command::Screenshot));
     }
 }

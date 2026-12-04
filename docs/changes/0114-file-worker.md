@@ -1,0 +1,11 @@
+# Asynchronous document file operations (#114)
+
+Reconciles existing draft #115 onto the current document-first application, #160/#162 shared commands, #168 parameter state and #172 headless control transport. Prior candidate and evidence remain at immutable commit `67aaa9be3e0d81ec10f493183e21c08ec953f21e`. Use one internal Rust thread per accepted file transaction, no additional process or executable. File worker owns a snapshot, performs existing Workspace/document_io operations; owner commits exact matching completion only. Compare full Workspace (including origin, saved/path state and all tabs), not merely global revision/active ID: some metadata changes do not increment the revision. No new document store, CAD/Runtime dependency or grant.
+
+UI uses same command availability/schema/grants for local and JSON-RPC paths. While pending, block conflicting mutations/Run/parameter operations, keep read/control UI responsive. Queue/reply is bounded, no wait/join on owner; deadline expiry may leave unknown disk outcome, no auto retry. Native dialogs remain modal; Save All chooses untitled destinations before scheduling, cancellation before scheduling writes nothing; partial disk success remains reflected when later save fails. Cancel Close during pending save cancels close intent, not OS IO. Current Assistant model authorization unchanged. Exact workspace guard rejects stale completion without pretending disk writes can be rolled back.
+
+Core tests: delayed completion, same-revision origin and path changes, no-clobber/AI-origin preservation, partial save-all. Keep existing actual Linux UI/control and Windows compilation/ACP/window qualification, with later integrated native preview on dev. No new runtime pin, lock or geometry change.
+
+## Evidence
+
+Exact head `98e6d982005e6cb84f71873f0588f58350d4c2d5`, [mcp-cross 47312651480](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47312651480) passed Linux (144971737438, 198s verify wall) and Windows (144971737517, 263s qualify wall). Four direct file-worker cases passed on both platforms in core and feature configurations; 121/118 core, 125/122 feature, eight desktop tests per platform, six/five explicit stub cases and actual Linux GUI/control plus Windows ACP/native-window checks. Restore fast. No CAD acceptance implied by this gate; later integrated preview required.

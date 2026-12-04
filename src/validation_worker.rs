@@ -1,19 +1,29 @@
-//! Shared validation adapter and exact result contract for Editor and Assistant.
-use crate::validation::{Diagnostic,Mode,Outcome,ValidationService};
+//! Private transport to the immutable packaged Forge validation worker.
+//! Call only from the revision-bound ValidationService worker, not the UI.
+use crate::{
+    process::quiet_command,
+    process_transport::{Limits,Peer},
+    validation::{Diagnostic,Mode,Outcome,ValidationService},
+};
 use serde_json::{Value,json};
-use std::time::{Duration,Instant};
+use std::{path::PathBuf,process::Command,time::{Duration,Instant}};
 
-#[cfg(any(test,not(feature="linked-validation")))]
-mod process;
-#[cfg(feature="linked-validation")]
-mod linked;
+const MAX_REQUEST:usize=400*1024-1;
+const MAX_REPLY:usize=32*1024;
+const MAX_CALLS:usize=256;
+const RECYCLE_AFTER:Duration=Duration::from_secs(8*60);
+const STARTUP:Duration=Duration::from_secs(90);
 
-/// Select the explicitly compiled validation adapter. No silent native fallback.
+struct Spec { executable:PathBuf, identity:Value }
+
+/// No shell lookup, model-provided path, or fallback to native Python.
+/// Unpackaged or mismatched builds expose no installed validator.
 pub fn spawn_packaged()->Result<ValidationService,String>{
-    #[cfg(feature="linked-validation")]
-    { linked::spawn() }
-    #[cfg(not(feature="linked-validation"))]
-    { process::spawn() }
+    let spec=installed_spec()?;
+    let mut client=Client::new(spec.identity);
+    ValidationService::spawn(move|mode,source|{
+        client.validate(mode,source,||quiet_command(&spec.executable))
+    })
 }
 
 pub fn packaged_identity()->Option<Value>{
@@ -21,7 +31,7 @@ pub fn packaged_identity()->Option<Value>{
 }
 
 /// Fixed, noninteractive qualification of the actual Remote binary and its
-/// selected packaged validation adapter. It accepts no authored input and grants no CAD access.
+/// packaged sibling. It accepts no authored input and grants no CAD access.
 pub fn self_test()->Result<Value,String>{
     use crate::{workspace::Workspace,forge_model::Origin,execution::Execution,mcp_bridge::ReadOwner};
     let mut service=spawn_packaged()?;
@@ -82,6 +92,16 @@ pub fn self_test()->Result<Value,String>{
     Ok(json!({"result":"passed","identity":packaged_identity(),"cases":cases}))
 }
 
+fn installed_spec()->Result<Spec,String>{
+    let identity=packaged_identity().ok_or("Validation worker is not packaged in this build")?;
+    let raw=option_env!("FORGE_REMOTE_BUILD_IDENTITY").ok_or("Untracked Remote build")?;
+    let build:Value=serde_json::from_str(raw).map_err(|_|"Invalid Remote build identity")?;
+    check_identity(&identity,&build)?;
+    let executable=std::env::current_exe().map_err(|_|"Remote executable unavailable")?
+        .with_file_name(if cfg!(windows){"forge-validation-worker.exe"}else{"forge-validation-worker"});
+    Ok(Spec{executable,identity})
+}
+
 fn check_identity(identity:&Value,build:&Value)->Result<(),String>{
     let valid_hash=|key:&str,n:usize|identity[key].as_str().is_some_and(|s|
         s.len()==n&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')));
@@ -94,6 +114,61 @@ fn check_identity(identity:&Value,build:&Value)->Result<(),String>{
         return Err("Validation worker identity does not match installed Forge runtime".into());
     }
     Ok(())
+}
+
+struct Session { peer:Peer, started:Instant, requests:usize }
+struct Client { expected:Value, session:Option<Session>, failed:bool }
+
+impl Client{
+    fn new(expected:Value)->Self{Self{expected,session:None,failed:false}}
+
+    fn validate(&mut self,mode:Mode,source:&str,command:impl FnOnce()->Command)->Outcome{
+        if source.is_empty()||source.len()>64*1024{return unavailable("Invalid validation source size");}
+        if self.failed{return unavailable("Validation worker unavailable");}
+        if self.session.as_ref().is_some_and(|s|s.requests>=MAX_CALLS||s.started.elapsed()>=RECYCLE_AFTER){
+            self.session.take(); // bounded transport kills/reaps on drop, only on worker thread
+        }
+        let outcome=self.request(mode,source,command);
+        match outcome{
+            Ok(result)=>result,
+            Err(_)=>{
+                self.session.take();
+                // Do not repeatedly launch a mismatched/broken executable for each edit.
+                self.failed=true;
+                unavailable("Validation worker unavailable or protocol rejected")
+            }
+        }
+    }
+
+    fn request(&mut self,mode:Mode,source:&str,command:impl FnOnce()->Command)->Result<Outcome,String>{
+        if self.session.is_none(){
+            let limits=Limits{request:MAX_REQUEST,reply:MAX_REPLY,total_in:(MAX_REQUEST+1)*MAX_CALLS,
+                total_out:(MAX_REPLY+1)*(MAX_CALLS+1),stderr:16384,requests:MAX_CALLS,
+                frames:MAX_CALLS+1,call:Duration::from_secs(40),run:Duration::from_secs(10*60),
+                cleanup:Duration::from_secs(2)};
+            let started=Instant::now();
+            let mut peer=Peer::launch_group(command(),limits).map_err(failure)?;
+            let raw=peer.read_frame(started+STARTUP).map_err(failure)?;
+            let hello:Value=serde_json::from_slice(&raw).map_err(|_|"Invalid validation handshake")?;
+            if !exact(&hello,&["schema","kind","identity"])||hello["schema"]!=1||
+                hello["kind"]!="ready"||hello["identity"]!=self.expected{
+                return Err("Validation worker handshake identity mismatch".into());
+            }
+            self.session=Some(Session{peer,started,requests:0});
+        }
+        let s=self.session.as_mut().expect("initialized session");
+        let id=s.requests+1;
+        let request=json!({"request_id":id,"mode":if mode==Mode::Syntax{"syntax"}else{"model"},"source":source});
+        let bytes=serde_json::to_vec(&request).map_err(|_|"Invalid validation request")?;
+        let raw=s.peer.exchange(&bytes).map_err(failure)?;
+        s.requests=id;
+        let reply:Value=serde_json::from_slice(&raw).map_err(|_|"Invalid validation response")?;
+        if !exact(&reply,&["schema","kind","request_id","outcome"])||reply["schema"]!=1||
+            reply["kind"]!="result"||reply["request_id"]!=id{
+            return Err("Unexpected validation response identity".into());
+        }
+        decode(&reply["outcome"],mode)
+    }
 }
 
 fn decode(value:&Value,mode:Mode)->Result<Outcome,String>{
@@ -133,10 +208,12 @@ fn bounded_text(value:&Value,max:usize)->Result<String,String>{
         .map(str::to_owned).ok_or_else(||"Invalid validation text".into())
 }
 fn unavailable(message:&str)->Outcome{Outcome::Unavailable(message.into())}
+fn failure(reason:crate::process_transport::Failure)->String{format!("{reason:?}")}
+
 #[cfg(test)]
 mod tests{
     use super::*;
-    pub(super) fn identity()->Value{json!({"runtime_revision":"a".repeat(40),"forge_step":"step0077",
+    fn identity()->Value{json!({"runtime_revision":"a".repeat(40),"forge_step":"step0077",
         "forge_revision":"b".repeat(40),"guest_sha256":"c".repeat(64)})}
 
     #[test]
@@ -153,4 +230,26 @@ mod tests{
         assert!(decode(&json!({"status":"model_unavailable","message":"limit"}),Mode::Model).is_ok());
     }
 
+    #[test]
+    fn serial_peer_handshake_reply_identity_and_failure_latch(){
+        let expected=identity();
+        let mut client=Client::new(expected.clone());
+        let python=std::env::var("FORGE_TEST_PYTHON").expect("runner supplies Python");
+        let script=r#"import json,sys
+print(json.dumps({"schema":1,"kind":"ready","identity":json.loads(sys.argv[1])}),flush=True)
+for line in sys.stdin:
+    r=json.loads(line)
+    ident=r["request_id"]
+    result={"status":"syntax_valid" if r["mode"]=="syntax" else "model_valid"}
+    if r["source"]=="wrong": ident+=1
+    print(json.dumps({"schema":1,"kind":"result","request_id":ident,"outcome":result}),flush=True)
+"#;
+        let command=||{let mut cmd=quiet_command(&python);cmd.args(["-u","-c",script,&expected.to_string()]);cmd};
+        assert_eq!(client.validate(Mode::Syntax,"x",command),Outcome::SyntaxValid);
+        assert_eq!(client.validate(Mode::Model,"x",||panic!("must reuse the same peer")),Outcome::ModelValid);
+        assert!(matches!(client.validate(Mode::Model,"wrong",||panic!("must reuse peer")),Outcome::Unavailable(_)));
+        assert!(matches!(client.validate(Mode::Model,"x",||panic!("must not relaunch rejected peer")),Outcome::Unavailable(_)));
+        let mut wrong=Client::new(json!({"different":true}));
+        assert!(matches!(wrong.validate(Mode::Syntax,"x",command),Outcome::Unavailable(_)));
+    }
 }
