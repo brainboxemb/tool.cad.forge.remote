@@ -65,7 +65,7 @@ def test(cli):
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
     module = RUNTIME / "build/forge_staged_python.wasm"
     if (proof["result"], proof["wat_cases"], proof["python_cases"], proof["guest_sha256"]) != (
-            "passed", 18, 9, digest(module)):
+            "passed", 25, 9, digest(module)):
         raise ValueError("Shared guest qualification mismatch")
     dynamic = RUNTIME / "build/forge_staged_source.wasm"
     dynamic_proof = json.loads((RUNTIME / "build/staged-source-verification.json").read_text())
