@@ -86,3 +86,7 @@ The local JSON-RPC endpoint is off by default. Explicitly set a random 64-hex-ch
 ## Development and release
 
 Read AGENTS, current handoff/design/plan and applicable change. Work from dev in a short-lived issue branch. Use ordinary modules and dependency injection, keep fast lightweight, select actual gate by changed behavior. Commit locks only for explicit dependency work. Update documentation and changelog in the same milestone; historical CI records go to log or change evidence. Reconcile main/dev through normal qualified promotion. Release requires explicit authorization, complete license inventory, exact compatible runtime/Forge/CAD identities, actual integrated platform gates, manual acceptance record and checksummed packages. No versioned release has been authorized.
+
+### Development build timing
+
+Use the smallest relevant profile. The CI job summary and build/report.json show per-action and subprocess timings; build/runner-setup.json measures provisioning separately. Subprocess durations are included in action totals. Compare identical profile/target, source and cache state before interpreting a change. The fast gate includes controller and documentation checks, headless core and explicit MCP stub tests, not GUI, interpreter or CAD. See [measured reference](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/changes/0173-fast-gate-observability.md). Do not use reduced coverage to claim equivalent qualification.

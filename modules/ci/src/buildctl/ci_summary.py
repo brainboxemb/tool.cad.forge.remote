@@ -55,6 +55,15 @@ def render(report, setup, native, requested):
         lines.append(f"| **Recorded build actions** | **{duration(elapsed)}** | |")
     if not actions:
         lines.append("| Build actions | — | not-recorded |")
+    commands = report.get("commands", [])
+    if isinstance(commands, list) and commands:
+        lines += ["", "### Subprocess timings", "",
+                  "Included in action durations above; do not add these again.",
+                  "", "| Action / command | Duration | Status |", "|---|---:|---|"]
+        for command in commands:
+            if isinstance(command, dict):
+                lines.append(f"| `{label(command.get('action'))} / {label(command.get('name'))}` | "
+                             f"{duration(command.get('seconds'))} | {label(command.get('result'))} |")
     if setup:
         lines += ["", f"Explicit Linux packages requested: {count(setup.get('requested_packages'))}; "
                        f"missing before provisioning: {count(setup.get('missing_packages'))}. "
