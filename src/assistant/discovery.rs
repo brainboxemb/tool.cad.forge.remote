@@ -155,10 +155,13 @@ mod tests {
 #[cfg(all(test,windows,feature="incoming-mcp"))]
 mod windows_tests{
     use super::*;
-    use crate::assistant::{Phase,Event,connection::{Command,Connection,Launch,Snapshot}};
+    use crate::assistant::{Phase,Event,connection::{Command,Connection,Launch,Snapshot,FIXTURE_READY_BUDGET}};
     use std::{thread,time::{Duration,Instant}};
     fn wait(c:&Connection,check:impl Fn(&Snapshot)->bool){
-        let deadline=Instant::now()+Duration::from_secs(15);
+        wait_within(c,Duration::from_secs(15),check)
+    }
+    fn wait_within(c:&Connection,budget:Duration,check:impl Fn(&Snapshot)->bool){
+        let deadline=Instant::now()+budget;
         loop{
             let state=c.snapshot();
             assert_ne!(state.phase,Phase::Failed,"Node ACP fixture failed: {:?}",state.error);
@@ -186,7 +189,7 @@ mod windows_tests{
         assert_eq!(candidate.args.len(),1);
         assert!(Path::new(&candidate.args[0]).is_absolute());
         let mut c=Connection::start(Launch{executable,arguments:candidate.args,directory:dir.path().into()}).unwrap();
-        wait(&c,|s|s.phase==Phase::Ready);
+        wait_within(&c,FIXTURE_READY_BUDGET,|s|s.phase==Phase::Ready);
         c.submit(Command::Prompt("node fixture".into())).unwrap();
         wait(&c,|s|s.phase==Phase::Ready&&s.turns.len()==1);
         assert_eq!(c.snapshot().turns[0].events,vec![Event::Text("Node adapter works".into()),Event::Ended]);

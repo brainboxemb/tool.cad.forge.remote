@@ -137,3 +137,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Shared standard cache and scheduling
 
 - [0193-standard-cache-scheduling.md](changes/0193-standard-cache-scheduling.md) — issue #193.
+
+## Windows ACP fixture readiness
+
+- [0198-acp-fixture-readiness.md](changes/0198-acp-fixture-readiness.md) — issue #198.
