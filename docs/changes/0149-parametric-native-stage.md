@@ -18,3 +18,5 @@ time, frame-size, output, workspace and cleanup limits.
 Qualification: staging-host-adapter profile, real SolidCraft; no shared
 runtime pin change. A later change may wire the typed guest mode only
 after both this native evidence and the runtime revision qualify.
+
+Runtime #66 merged at 64ce67e4c2780d62cda9b2d795a5d812c375fb93 after the combined WASM and fast core gates; integration extended qualification is in progress. This native fixture still uses the existing runtime pin. The draft targets dev for CI but must not merge ahead of #124.
