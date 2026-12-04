@@ -4,7 +4,7 @@ Updated 2026-12-04. GitHub issues are the work queue. This is a forward roadmap;
 
 | Priority | Milestone | Status / acceptance |
 | --- | --- | --- |
-| 1 | Repository documentation and change inventory (#165) | In progress. Current README, handoff, plan, design and manuals; historic evidence preserved, numbering and links verified. Fast gate for docs; packaging/manual validation at next full preview. |
+| 1 | Repository documentation and change inventory (#165) | Documentation baseline #166 merged: current README, handoff, plan, design, manuals; history archived, all 74 changes numbered and indexed, fast green. Release contract #169 and full distribution audit/manual preview acceptance remain separate. |
 | 2 | Headless application modules (#157) | Document commands #160 and availability #162 merged. Separate owner orchestration and presentation where justified; direct unit tests and actual Linux mcp-ui, preserve previous cases. |
 | 3 | Local developer reproducibility and CI | Use existing fast/ui/mcp/native profiles; document Windows/Linux requirements and actual artifacts; measure gate costs. No fake geometry acceptance or unnecessary runner profiles. |
 | 4 | Runtime library integration (#163/#164) | Blocked on separately managed Runtime #83 cleanup. Use its qualified interface and immutable pin; no default worker removal until linked validation, native containment tradeoff and actual cross-platform acceptance. |
