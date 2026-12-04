@@ -134,6 +134,10 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0189-release-inventory.md](changes/0189-release-inventory.md) — issue #189.
 
+## Shared standard cache and scheduling
+
+- [0193-standard-cache-scheduling.md](changes/0193-standard-cache-scheduling.md) — issue #193.
+
 ## Dependency license metadata
 
 - [0191-dependency-licenses.md](changes/0191-dependency-licenses.md) — issue #191.
