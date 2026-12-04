@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 from . import validation_package, package_checksums
@@ -115,6 +116,21 @@ def verify_wasm(proof, private, editor, publication, features, digest, identity,
     if system != "Windows" or features != {
             "native_runtime": False, "incoming_mcp": False, "assistant_connect": False}:
         raise ValueError("WASM preview requires the separately qualified Windows feature set")
+    def sha256(value):
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+    # Missing hashes must never compare equal simply because both are absent.
+    required = ("cli_sha256", "consumer_sha256", "experimental_lock_sha256")
+    if (identity.get("platform") != "windows"
+            or not sha256(digest) or not sha256(guest.get("lock_sha256"))
+            or not sha256(guest.get("identity", {}).get("sha256"))
+            or guest.get("forge_step") != identity["forge"]["step"]
+            or guest.get("identity", {}).get("abi") != 1
+            or any(not sha256(proof.get(key)) or private.get(key) != proof[key] for key in required)
+            or any(not sha256(proof.get(key)) for key in
+                   ("private_verification_sha256", "editor_report_sha256", "publication_report_sha256"))
+            or not sha256(private.get("report_sha256"))):
+        raise ValueError("Missing or invalid exact Windows qualification identities")
     if (proof.get("result") != "passed"
             or proof.get("scope") != "actual Windows owner publication and local editor; no package"
             or proof.get("editor_sha256") != digest or proof.get("build_identity") != identity
@@ -128,8 +144,6 @@ def verify_wasm(proof, private, editor, publication, features, digest, identity,
     if (private.get("result") != "passed" or private.get("platform") != "win32"
             or private.get("scope") != "public Runtime private CAD; no publication"
             or private.get("build_identity") != identity or private.get("identity") != guest
-            or any(private.get(key) != proof.get(key) for key in
-                   ("cli_sha256", "consumer_sha256", "experimental_lock_sha256"))
             or editor.get("result") != "passed" or editor.get("cases") != proof["editor_cases"]
             or publication.get("result") != "passed"
             or [r.get("case") for r in publication.get("cases", [])] != PUBLICATION_CASES
@@ -163,10 +177,14 @@ def package_wasm(root: Path, binary: Path, config: dict) -> dict:
     guest = embedded("--wasm-identity-json")
     features = embedded("--features-json")
     verify_wasm(proof, private, editor, publication, features, digest, identity, guest, platform.system())
-    for path, expected in ((private_path, proof["private_verification_sha256"]),
-                           (private_report, private["report_sha256"]),
-                           (editor_path, proof["editor_report_sha256"]),
-                           (publication_path, proof["publication_report_sha256"]),
+    report_hashes = {
+        proof_path: package_checksums.digest(proof_path),
+        private_path: proof["private_verification_sha256"],
+        private_report: private["report_sha256"],
+        editor_path: proof["editor_report_sha256"],
+        publication_path: proof["publication_report_sha256"],
+    }
+    for path, expected in (*report_hashes.items(),
                            (root / "tests/wasm-cad/Cargo.lock", proof["experimental_lock_sha256"])):
         if package_checksums.digest(path) != expected:
             raise ValueError(f"WASM preview qualification input changed: {path.name}")
@@ -181,8 +199,11 @@ def package_wasm(root: Path, binary: Path, config: dict) -> dict:
         shutil.copy2(root / "tests/fixtures/catalog" / model / "model.py", examples / (model + ".py"))
     (examples / "box.py").write_text("from forge import Box\nmodel = Box(20, 10, 5)\n", encoding="utf-8")
     # Only bounded qualification reports, not the host process logs or CAD files.
-    for path in (proof_path, private_path, private_report, editor_path, publication_path):
-        shutil.copy2(path, output / path.name)
+    for path, expected in report_hashes.items():
+        destination = output / path.name
+        shutil.copy2(path, destination)
+        if package_checksums.digest(destination) != expected:
+            raise ValueError(f"Copied qualification report changed: {path.name}")
     manifest = {
         "status": "experimental-wasm-preview", "platform": "Windows",
         "version": package_version(root), "remote_commit": revision,
@@ -191,6 +212,7 @@ def package_wasm(root: Path, binary: Path, config: dict) -> dict:
         "binary_sha256": digest, "features": features, "runtime_guest": guest,
         "editor_cases": proof["editor_cases"], "publication_cases": proof["publication_cases"],
         "private_cases": [name for group in cases for name in group],
+        "qualification_sha256": {path.name: expected for path, expected in report_hashes.items()},
         "manual_acceptance": "not-run", "distribution_audit": "open; developer preview only",
         "mode": "explicit WASM (experimental); Native and Assistant not included",
     }
