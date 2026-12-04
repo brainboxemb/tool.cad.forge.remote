@@ -12,14 +12,13 @@ class NamedReferenceTests(unittest.TestCase):
     def test_exact_schema_blobs_and_manifest_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            qualification = root / "qualification"
             host = root / "host"
-            folder = qualification / "fixtures/named"
-            shutil.copytree(Path("tests/wasm-cad/fixtures/named"), folder)
+            folder = root / "contract"
+            shutil.copytree(Path("src/wasm_contract"), folder)
             upstream = host / "contracts/solidcraft-0.54.1.json"
             upstream.parent.mkdir(parents=True)
             shutil.copyfile(folder / "manifest.json", upstream)
-            with patch.multiple(wasm_cad, QUALIFICATION=qualification, HOST=host):
+            with patch.multiple(wasm_cad, CONTRACTS=folder, HOST=host):
                 proof = wasm_cad.verify_named_reference()
                 self.assertEqual(set(proof["records"]), {"solid.box", "solid.sphere", "inspect.measure"})
                 path = folder / "solid.box.json"

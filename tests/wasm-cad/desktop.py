@@ -10,7 +10,10 @@ import time
 
 
 def main():
-    binary, module, cli, desktop, report = map(Path, sys.argv[1:])
+    binary, module, cli, desktop, report = map(Path, sys.argv[1:6])
+    editor = sys.argv[6:] == ["--editor"]
+    if sys.argv[6:] and not editor:
+        raise ValueError("Unexpected desktop fixture argument")
     with tempfile.TemporaryDirectory(prefix="wasm-publication-") as directory:
         root = Path(directory)
         with socket.socket() as sock:
@@ -21,7 +24,7 @@ def main():
                    XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
                    XDG_CACHE_HOME=str(root / "cache"), WINIT_UNIX_BACKEND="x11")
         env.pop("SOLIDCRAFT_CONTROL_TOKEN", None)
-        with Path("build/logs/wasm-publication-desktop.log").open("w", encoding="utf-8") as log:
+        with Path("build/logs/wasm-editor-desktop.log" if editor else "build/logs/wasm-publication-desktop.log").open("w", encoding="utf-8") as log:
             host = subprocess.Popen([str(desktop), "--control", str(port)], env=env,
                                     stdout=log, stderr=subprocess.STDOUT)
             try:
@@ -45,8 +48,12 @@ def main():
                     if time.monotonic() >= deadline:
                         raise TimeoutError("Publication desktop startup")
                     time.sleep(.2)
-                subprocess.run([str(binary), "--publication", str(module), str(cli),
-                                str(port), str(report)], env=env, check=True, timeout=180)
+                if editor:
+                    from editor import qualify
+                    qualify(binary, cli, port, token, report, env, root)
+                else:
+                    subprocess.run([str(binary), "--publication", str(module), str(cli),
+                                    str(port), str(report)], env=env, check=True, timeout=180)
             finally:
                 if host.poll() is None:
                     host.terminate()

@@ -189,3 +189,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Owner-authorized named WASM publication
 
 - [0226-wasm-publication.md](changes/0226-wasm-publication.md) — issue #226.
+
+## Asynchronous editor WASM Run job
+
+- [0231-editor-wasm-run.md](changes/0231-editor-wasm-run.md) — issue #231.

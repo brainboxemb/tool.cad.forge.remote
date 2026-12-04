@@ -33,8 +33,8 @@ fn main(){
             let result=(||->Result<(),String>{
                 let port=args[3].to_str().ok_or("Non-UTF-8 port")?.parse::<u16>().map_err(string)?;
                 let bytes=fs::read(Path::new(&args[1])).map_err(string)?;
-                let mut host=SourcePythonHost::new(&bytes)?;
-                named::qualify_publication(&mut host,Path::new(&args[2]),port,&mut report)
+                let host=SourcePythonHost::new(&bytes)?;
+                named::qualify_publication(host,Path::new(&args[2]),port,&mut report)
             })();
             if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
             fs::write(Path::new(&args[4]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
