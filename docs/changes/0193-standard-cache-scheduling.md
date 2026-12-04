@@ -5,3 +5,7 @@ Refs #193/#179/#175; Runtime #104 Change0056. Adopt the exact common workflow/ac
 Separate workflow concurrency for pull requests (same PR supersedes stale work) from push jobs. After planning, narrative and build verification on dev have separate groups, and secondary platform jobs have per-platform groups. A documentation-only push must not cancel an in-flight heavy integration. Required aggregate ci remains; narrative success is not new binary evidence.
 
 Acceptance: identical shared YAML blobs, direct structure assertions, actual fast, coordinate #104 acceptance and exercise actual code-change integration plus a narrative push while the integration is in flight. Inspect cache restore/save time and actual compiler work; no speed guarantee or deleted tests. No Runtime pin, dependencies, lock, product or release change.
+
+## Implementation checkpoint
+
+Exact shared YAML parity against Runtime #104 candidate, both fast gates passed. Remote #194 merged at `206adc60` after [47329814124](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47329814124). Integrated dev [47330168468](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47330168468) started; this follow-up narrative-only change is intentionally separate and does not qualify a new binary. Record actual overlap and outcomes before closing #193.
