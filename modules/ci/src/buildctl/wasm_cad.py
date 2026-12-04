@@ -126,10 +126,56 @@ def host_identities(metadata, lock, source):
     return identities
 
 
+def verify_named_reference():
+    """Exact upstream manifest and record bytes, independently from live checks."""
+    folder = QUALIFICATION / "fixtures/named"
+    upstream = HOST / "contracts/solidcraft-0.54.1.json"
+    if (folder / "manifest.json").read_bytes() != upstream.read_bytes():
+        raise ValueError("Named manifest differs from pinned Runtime")
+    manifest = json.loads(upstream.read_text(encoding="utf-8"))
+    expected = {"manifest.json"}
+    for name, row in manifest["commands"].items():
+        filename = name + ".json"
+        expected.add(filename)
+        raw = (folder / filename).read_bytes()
+        blob = hashlib.sha1(f"blob {len(raw)}\\0".encode("ascii") + raw).hexdigest()
+        if len(raw) != row["bytes"] or blob != row["blob"]:
+            raise ValueError(f"Named schema record differs from reviewed blob: {name}")
+    if {p.name for p in folder.iterdir()} != expected:
+        raise ValueError("Unexpected named reference inventory")
+    return {"reference_revision": manifest["reference_revision"],
+            "reviewed_registry_sha256": manifest["registry_sha256"],
+            "manifest_sha256": digest(upstream),
+            "records": {name: row["blob"] for name, row in manifest["commands"].items()}}
+
+
+def verify_named_results(actual):
+    expected = ["named-box", "named-sphere", "named-mixed", "named-denied", "named-duplicate",
+                "named-partial-denial", "named-foreign-body", "named-malformed-reply",
+                "named-foreign-measure", "named-peer-error", "named-fresh-recovery"]
+    rows = actual["named_cases"]
+    if [r["name"] for r in rows] != expected:
+        raise ValueError("Incomplete real named CAD gate")
+    for row in rows:
+        native = row["native"]
+        if (row["published"] is not False or native["published"] is not False
+                or native["backend"]["live_selected_schemas_matched"] is not True
+                or native["stage"]["cleanup_verified"] is not True):
+            raise ValueError("Named stage evidence incomplete")
+        if row["finished"]:
+            if (row["failure"] is not None or native["saved_file_unchanged"] is not True
+                    or native["reopen"]["cleanup_verified"] is not True or native["saved_bytes"] <= 0):
+                raise ValueError("Named reopen evidence incomplete")
+        elif native["saved"] is not False:
+            raise ValueError("Denied named run saved a model")
+    return expected
+
+
 def test(cli):
     if not cli.is_absolute() or not cli.is_file():
         raise ValueError("Expected qualified native CLI")
     host_graph = verify_lock()
+    named_reference = verify_named_reference()
     before = digest(LOCK)
     # The runner has independently built and qualified the shared module.
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
@@ -171,11 +217,12 @@ def test(cli):
         raise ValueError("Experimental gate must not publish")
     if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True, False]:
         raise ValueError("Unexpected authorization")
+    named_cases = verify_named_results(actual)
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
-        "host_graph": host_graph,
+        "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases,
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
         "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
 
