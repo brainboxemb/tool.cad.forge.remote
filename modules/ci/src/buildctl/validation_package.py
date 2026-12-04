@@ -10,7 +10,7 @@ import sys
 
 NAME = "forge-validation-worker" + (".exe" if os.name == "nt" else "")
 CASES = {"private-denied", "syntax-error", "guessed-api", "valid-model", "stale-denied", "no-cad-run"}
-LOCKS = ("Cargo.lock", "experiments/wasm-forge-fixtures/Cargo.lock", "experiments/wasmtime-probe/Cargo.lock")
+LOCKS = ("Cargo.lock",)
 
 
 def digest(path: Path) -> str:
@@ -19,7 +19,7 @@ def digest(path: Path) -> str:
 
 
 def verify_worker(root: Path, manifest: dict, identity: dict, lock_hashes=None) -> dict:
-    if (manifest.get("schema") != 1 or manifest.get("result") != "passed"
+    if (manifest.get("schema") != 2 or manifest.get("result") != "passed"
             or manifest.get("executable") != NAME):
         raise ValueError("Unqualified validation worker package")
     expected = manifest.get("identity", {})
@@ -30,7 +30,10 @@ def verify_worker(root: Path, manifest: dict, identity: dict, lock_hashes=None) 
             or expected["forge_revision"] != identity["forge"]["revision"]
             or not re.fullmatch(r"[0-9a-f]{64}", str(expected["guest_sha256"]))):
         raise ValueError("Worker Forge/runtime identity mismatch")
-    if lock_hashes is not None and manifest.get("lock_sha256") != lock_hashes:
+    hashes = manifest.get("lock_sha256")
+    if (not isinstance(hashes, list) or len(hashes) != len(LOCKS)
+            or any(not re.fullmatch(r"[0-9a-f]{64}", str(value)) for value in hashes)
+            or (lock_hashes is not None and hashes != lock_hashes)):
         raise ValueError("Worker lock identity mismatch")
     binary = root / NAME
     if not binary.is_file() or digest(binary) != manifest.get("executable_sha256"):
@@ -50,15 +53,16 @@ def build(root: Path, runtime: Path, identity: dict, command) -> dict:
     cache.mkdir(parents=True, exist_ok=True)
     local = runtime / ".cache"
     local.mkdir(exist_ok=True)
-    names = ("wasm-forge-target", "wasmtime-probe-target")
+    # The consolidated Runtime uses its standard Cargo target directory.
+    target = runtime / "target"
+    cached_target = cache / "target"
     source_cache = cache / "python-sources"
     source_local = local / "python-sources"
     if source_cache.is_dir():
         shutil.copytree(source_cache, source_local, dirs_exist_ok=True)
     try:
-        for name in names:
-            if (cache / name).is_dir() and not (local / name).exists():
-                (cache / name).rename(local / name)
+        if cached_target.is_dir() and not target.exists():
+            cached_target.rename(target)
         env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
         command("shared-runtime-validation-worker", sys.executable, runtime / "modules/ci/run.py",
                 "--profile", "validation-worker-platform", "--action", "validation-worker-build", env=env)
@@ -76,11 +80,10 @@ def build(root: Path, runtime: Path, identity: dict, command) -> dict:
     finally:
         if source_local.is_dir():
             shutil.copytree(source_local, source_cache, dirs_exist_ok=True)
-        for name in names:
-            if (local / name).is_dir():
-                if (cache / name).exists():
-                    shutil.rmtree(cache / name)
-                (local / name).rename(cache / name)
+        if target.is_dir():
+            if cached_target.exists():
+                shutil.rmtree(cached_target)
+            target.rename(cached_target)
 
 
 def embedded_identity(binary: Path) -> dict:

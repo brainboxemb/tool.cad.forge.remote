@@ -68,9 +68,6 @@ default-members = ["."]
 # shared Runtime Git dependency and generic host migration are complete.
 exclude = [
     ".deps/forge-runtime",
-    ".deps/forge-runtime/experiments/wasm-bootstrap",
-    ".deps/forge-runtime/experiments/wasm-forge-fixtures",
-    ".deps/forge-runtime/experiments/wasmtime-probe",
     "tests/wasm-cad",
 ]
 
