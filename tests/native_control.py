@@ -45,6 +45,8 @@ def main():
         peer=Path(__file__).parent/"fixtures"/"acp_chat_peer.py"
         adapter.write_text(f"#!{sys.executable}\n"+peer.read_text(encoding="utf-8"),encoding="utf-8")
         adapter.chmod(0o700)
+        from reference_expectations import write_reference_expectations
+        write_reference_expectations(adapter.parent)
         adapter.with_suffix(".expected_cwd").write_text(str(Path(sys.argv[1]).resolve().parent),encoding="utf-8")
         env["PATH"]=str(agent_dir)+os.pathsep+env.get("PATH","")
         env.update(FORGE_REMOTE_CLI=str(cli), FORGE_REMOTE_CAD_PORT=str(cad_port),
