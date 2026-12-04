@@ -94,4 +94,10 @@ On 2026-12-04 the following legacy paths were renamed. All original document bod
 
 New changes should be added to the index. Do not create two IDs for the same document. For open PRs based on the old tree, reconcile their change document paths when rebasing/merging.
 
+## Parameter state
+
+- [0167-parameter-state.md](changes/0167-parameter-state.md) — issue #167.
+
+## CI feedback and timing
+
 - [0173-fast-gate-observability.md](changes/0173-fast-gate-observability.md) — issue #173.
