@@ -241,6 +241,24 @@ class Build:
                       str(candidates[0].resolve()))
 
 
+    def wasm_cad_private(self):
+        system = platform.system()
+        if system not in {"Linux", "Windows"}:
+            raise ValueError("Public Runtime private CAD gate requires Linux or Windows")
+        root = ROOT / ".host" / self.config["toolchain"]["solidcraft"]
+        executable = "solidcraft-cli.exe" if system == "Windows" else "solidcraft-cli"
+        candidates = [p for p in root.rglob(executable) if p.is_file()]
+        if len(candidates) != 1:
+            raise ValueError("Expected one checksum-qualified SolidCraft CLI")
+        # Use the upstream public consumer gate already supported on Windows.
+        # The legacy fixed/staged guest regressions and full GUI remain in wasm-cad.
+        env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
+        self._command("wasm-cad-shared-consumer", sys.executable,
+                      self.runtime_path / "modules/ci/run.py",
+                      "--profile", "git-consumer-platform", env=env)
+        self._command("wasm-cad-private", sys.executable, "-m", "buildctl.wasm_cad",
+                      "test-generic-private", str(candidates[0].resolve()))
+
     def native_test(self):
         self._native_test(self._executable("examples/native_worker"))
 
