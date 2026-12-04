@@ -463,3 +463,6 @@ fn actual_host_parametric_box(){
     std::fs::write("build/staging-parameter-evidence.json",evidence.to_string()).unwrap();
     println!("{evidence}");
 }
+
+#[cfg(test)]
+mod actual_host_catalog;

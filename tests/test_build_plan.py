@@ -95,6 +95,14 @@ class PlanTests(unittest.TestCase):
         for profile in ("fast", "mcp-cross", "validation-cross", "assistant-preview", "native"):
             self.assertNotIn("prepare-linked-validation", self.actions(profile))
 
+    def test_validation_comparison_is_explicit_and_isolated(self):
+        self.assertEqual(self.actions("validation-comparison"),
+                         ["validate", "prepare-runtime", "dependencies", "unit", "stub", "validation-comparison"])
+        self.assertEqual(self.config["profiles"]["validation-comparison"]["platforms"], ["linux"])
+        for profile in self.config["profiles"]:
+            if profile != "validation-comparison":
+                self.assertNotIn("validation-comparison", self.actions(profile))
+
     def test_staging_host_observation_isolated(self):
         self.assertEqual(self.actions("staging-host-observe"), ["validate", "host", "staging-host-observe"])
         for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):
