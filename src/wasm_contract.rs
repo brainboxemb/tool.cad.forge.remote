@@ -1,5 +1,5 @@
-//! Exact version-bound backend schema records. The shared Runtime owns policy;
-//! this module only loads the reviewed schema bytes used by the real adapter.
+//! Consumer-owned exact version-bound backend schema records and literal grants.
+//! Runtime owns transport, not CAD authority.
 use serde_json::Value;
 use std::collections::BTreeMap;
 

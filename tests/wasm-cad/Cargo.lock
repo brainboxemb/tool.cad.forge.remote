@@ -375,6 +375,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 name = "forge-cad-remote"
 version = "0.1.0"
 dependencies = [
+ "forge-wasmtime-probe",
  "nix",
  "serde_json",
  "tempfile",
@@ -392,10 +393,11 @@ dependencies = [
 [[package]]
 name = "forge-wasmtime-probe"
 version = "0.1.0"
-source = "git+https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git?rev=047b3cb82f7ed2468fb508ceacf670e257d87153#047b3cb82f7ed2468fb508ceacf670e257d87153"
+source = "git+https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git?rev=24351490284465c5debe08dcd7ea4c0eaf1f14c3#24351490284465c5debe08dcd7ea4c0eaf1f14c3"
 dependencies = [
  "getrandom",
  "serde_json",
+ "sha2",
  "wasmtime",
 ]
 

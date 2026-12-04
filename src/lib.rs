@@ -40,6 +40,8 @@ pub mod wasm_stage {
 
 #[cfg(all(target_os="linux",feature="wasm-staging"))]
 pub mod wasm_contract;
+#[cfg(all(target_os="linux",feature="wasm-execution"))]
+pub mod wasm_execution;
 #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
 pub mod wasm_preview;
 #[cfg(all(not(target_os="linux"),feature="wasm-run-preview"))]

@@ -95,6 +95,9 @@ impl NamedStage {
         Ok(normalized)
     }
 
+    pub fn owned_bodies(&self)->&BTreeSet<String>{self.policy.bodies()}
+    pub fn ready_to_finish(&self)->bool{self.failure.is_none()&&self.policy.finished()&&self.first.is_some()}
+
     /// Independent reopen evidence only. No desktop publication permit.
     pub fn finish(self, deadline: Instant, owned: &BTreeSet<String>) -> Result<Value,StageFailure> {
         Ok(self.verify(deadline,owned)?.evidence)
@@ -168,6 +171,11 @@ struct SavedStage {
 pub struct VerifiedNamedStage(SavedStage);
 impl VerifiedNamedStage {
     pub fn evidence(&self)->&Value{&self.0.evidence}
+    #[cfg(feature="wasm-execution")]
+    pub(crate) fn attach_runtime_report(&mut self,metrics:Value,log:Value){
+        self.0.evidence["runtime_metrics"]=metrics;
+        self.0.evidence["log"]=log;
+    }
     pub(crate) fn request(&self)->&StageRequest{self.0.request.as_ref().expect("bound stage")}
     pub(crate) fn publish(self)->Result<crate::execution::BuildOutput,String>{
         let SavedStage{workspace,path,bytes,evidence,version,request}=self.0;

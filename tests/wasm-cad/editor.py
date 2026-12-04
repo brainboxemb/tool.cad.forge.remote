@@ -116,7 +116,7 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
             click("ui.execution_mode.wasm-preview")
             wait(lambda: rpc("connection.status"), lambda v: v["mode"] == "wasm-preview")
             connect()
-            box = "from forge import Box\nmodel = Box(60,40,10,name='FixtureBody')\n"
+            box = "from forge import Box\nprint('generic-editor-output')\nmodel = Box(60,40,10,name='FixtureBody')\n"
             revision = source(box)
             commands = {v["id"]: v for v in rpc("app.commands")}
             assert commands["build.start"]["enabled"] and not commands["build.start"]["remote"]
@@ -124,9 +124,16 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
             rpc("build.start", error=-32000)
             assert execute("document.list") == before
             state = run("success")
-            assert "Shared WASM named Run" in state["communication"]
-            assert "Approved named CAD callback: solid.box" in state["communication"]
+            assert "Shared WASM generic Run" in state["communication"]
+            assert "command.request call=1 solid.box" in state["communication"]
+            assert "command.response call=1 solid.box" in state["communication"]
+            assert "run.completed" in state["communication"]
             retained = state["run_history"]["selected"]
+            assert retained["runtime"]["status"] == "completed"
+            assert retained["runtime"]["dispatched"] == retained["runtime"]["delivered"] == 2
+            assert retained["runtime"]["request_bytes"] > 0 and retained["runtime"]["response_bytes"] > 0
+            assert retained["runtime"]["events_dropped"] == 0 and retained["runtime"]["sink_failed"] is False
+            assert "generic-editor-output" in retained["output"]
             assert retained["current_revision"] is True
             assert retained["measurement"]["state"] == "available"
             assert abs(retained["measurement"]["measurement"]["bodies"][0]["volume_mm3"] - 24000) < .001
@@ -144,12 +151,16 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
             tabs = execute("document.list")
             failed = run("unknown_or_failed")
             assert failed["run_history"]["selected"]["measurement"]["state"] == "unavailable"
+            assert failed["run_history"]["selected"]["runtime"]["status"] == "denied"
+            assert failed["run_history"]["selected"]["runtime"]["delivered"] == 0
+            assert "command.denied" in failed["communication"]
             assert "private stage discarded" in failed["communication"]
             assert execute("document.list") == tabs
             assert execute("inspect.measure") == original_geometry
             connect()
             source("from forge import Box\nmodel = Box(17,21,3,name='RecoveredBody')\n")
             recovered = run("success")
+            assert recovered["run_history"]["selected"]["runtime"]["status"] == "completed"
             assert abs(execute("inspect.measure")["bodies"][0]["volume_mm3"] - 1071) < .001
             focus()
             ticket = rpc("ui.screenshot")
