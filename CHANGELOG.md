@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Problems diagnostics with valid source lines can navigate to and select the line in the exact editor revision (#224).
 - Help > Forge API reference: browse the installed version-bound modeling contract, search operations and geometry types, and copy signatures without editing or executing source (#219).
 - Runs panel compares body counts and measured closed-body volume sums against the preceding retained source run, without inspecting the live CAD document (#214).
 - Document Runs panel: inspect retained source revisions, run status, logs and verified historical body/parameter snapshots without querying the active CAD document (#208).

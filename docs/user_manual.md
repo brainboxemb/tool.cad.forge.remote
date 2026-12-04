@@ -69,3 +69,7 @@ Run output toont resultaat en diagnostiek; Copy output kopieert de tekst. Commun
 | Startprobleem | [Developer manual](developer_manual.md) voor versie en loguitvoer |
 
 Rapporteer een minimale reproductie, platform, exacte manifestidentiteit en verwachte/werkelijke uitkomst. Deel nooit tokens of credentials. Zie [Windows-acceptatierecord in de repository](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/acceptance/windows-preview.md) voor handmatige teststappen.
+
+### Navigeren vanuit Problems
+
+Klik bij een diagnose met een geldige bronregel op **Go to line**. De editor selecteert de volledige regel in de actieve bronrevisie en scrolt ernaartoe. Verouderde diagnoses of diagnoses zonder een geldige regel bieden geen navigatie. De kolom wordt getoond zoals gerapporteerd; de selectie gebruikt geen aanname over kolomeenheden. Dit verandert geen broncode en voert geen CAD-model uit.

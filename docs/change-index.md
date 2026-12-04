@@ -177,3 +177,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Human-facing Forge API reference
 
 - [0219-reference-browser.md](changes/0219-reference-browser.md) — issue #219.
+
+## Diagnostic source navigation
+
+- [0224-diagnostic-navigation.md](changes/0224-diagnostic-navigation.md) — issue #224.

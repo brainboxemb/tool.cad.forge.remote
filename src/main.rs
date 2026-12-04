@@ -55,6 +55,7 @@ struct Editor {
     about_open: bool,
     source_widget_id: Option<egui::Id>,
     source_selection: Option<(u64,u64,egui::text::CCursorRange)>,
+    diagnostic_jump: Option<forge_cad_remote::diagnostic_navigation::Target>,
 
     control: Option<Receiver<control::Request>>,
     ui_controls: Vec<Value>,
@@ -95,6 +96,7 @@ impl Default for Editor {
             about_open: false,
             source_widget_id: None,
             source_selection: None,
+            diagnostic_jump: None,
 
             control: None,
             ui_controls: Vec::new(),

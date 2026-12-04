@@ -624,6 +624,24 @@ def main():
         click("ui.assistant_close")
         wait(status,lambda v:not v["assistant"]["open"])
         case("assistant-model-authoring-without-view-coupling")
+        if worker_identity:
+            before=rpc("editor.get_source")
+            bad="# café\nx = )\n"
+            rpc("editor.set_source",{"source":bad,"expected_revision":before["revision"],"replace_dirty":True})
+            exact=rpc("editor.get_source")
+            invalid=wait(lambda:rpc("ui.state")["validation"],lambda v:v["status"]=="invalid" and
+                         any(row["line"]==2 for row in v["diagnostics"]),30)
+            index=next(i for i,row in enumerate(invalid["diagnostics"]) if row["line"]==2)
+            click("ui.editor_validation_status")
+            click(f"ui.diagnostic_jump.{index}")
+            selected=wait(lambda:rpc("ui.state"),lambda v:v["source_selection"]=={"anchor":7,"cursor":12},10)
+            assert rpc("editor.get_source")==exact and selected["ai_origin"]
+            screenshot("diagnostic-source-navigation")
+            rpc("editor.set_source",{"source":"x = 1\n","expected_revision":exact["revision"],"replace_dirty":True})
+            wait(lambda:rpc("ui.state"),lambda v:v["validation"]["status"]=="valid" and
+                 not any(c["command"].startswith("ui.diagnostic_jump.") for c in v["controls"]),30)
+            assert rpc("ui.state")["ai_origin"]
+            case("diagnostic-navigation-exact-revision")
         fifth=enable()
         request_close(focus())
         wait(lambda:rpc("ui.state"),lambda v:v["close_prompt"] and not v["incoming_mcp"]["dialog_open"])

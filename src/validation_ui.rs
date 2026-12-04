@@ -34,10 +34,11 @@ pub fn label(status:&Value)->&'static str{
 }
 
 pub fn show(ui:&mut egui::Ui,workspace:&Workspace,service:Option<&mut ValidationService>,
-    blocked:bool,controls:&mut Vec<Value>){
+    blocked:bool,controls:&mut Vec<Value>)->Option<forge_cad_remote::diagnostic_navigation::Target>{
     let model=workspace.active_model();
     let mut service=service;
     let status=snapshot(service.as_deref(),workspace);
+    let mut jump=None;
     ui.horizontal_wrapped(|ui|{
         ui.strong(label(&status));
         ui.label(format!("{} · revision {}",model.summary.name,model.summary.revision));
@@ -63,17 +64,26 @@ pub fn show(ui:&mut egui::Ui,workspace:&Workspace,service:Option<&mut Validation
         ui.add(egui::Label::new(message).selectable(true).wrap());
     }
     if let Some(rows)=status["diagnostics"].as_array(){
-        for row in rows{
+        for (index,row) in rows.iter().enumerate(){
             ui.separator();
             ui.horizontal_wrapped(|ui|{
                 ui.colored_label(ui.visuals().error_fg_color,row["code"].as_str().unwrap_or("Validation error"));
                 if let Some(line)=row["line"].as_u64(){
                     ui.label(match row["column"].as_u64(){Some(column)=>format!("Line {line}, column {column}"),None=>format!("Line {line}")});
+                    if let Some(target)=forge_cad_remote::diagnostic_navigation::Target::from_row(workspace,&status,index){
+                        let r=ui.add_enabled(!blocked,egui::Button::new("Go to line"));
+                        if ui.is_rect_visible(r.rect){
+                            controls.push(json!({"command":format!("ui.diagnostic_jump.{index}"),"enabled":r.enabled(),
+                                "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+                        }
+                        if r.clicked(){jump=Some(target);}
+                    }
                 }
             });
             ui.add(egui::Label::new(row["message"].as_str().unwrap_or("")).selectable(true).wrap());
         }
     }
+    jump
 }
 
 #[cfg(test)]
