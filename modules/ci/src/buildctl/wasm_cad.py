@@ -70,7 +70,9 @@ def test(cli):
     dynamic = RUNTIME / "build/forge_staged_source.wasm"
     dynamic_proof = json.loads((RUNTIME / "build/staged-source-verification.json").read_text())
     if (dynamic_proof["result"] != "passed" or dynamic_proof["guest_sha256"] != digest(dynamic)
-            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]):
+            or dynamic_proof["cases"] != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]
+            or dynamic_proof.get("parameter_cases") != ["direct-reference", "bad-parameter-reply", "unknown-reference",
+                "default-mode-denial", "parameter-fresh-recovery"]):
         raise ValueError("Shared dynamic guest qualification mismatch")
     target = ROOT / ".cache/wasm-cad-target"
     command("cargo", "build", "--locked", "--manifest-path", EXPERIMENT / "Cargo.toml",
@@ -83,13 +85,19 @@ def test(cli):
     rows = actual["cases"]
     expected = ["actual-box", "caught-denial", "caught-excess", "syntax-error", "stale-binding", "fresh-recovery",
                 "source-a", "source-b", "source-syntax-error", "source-caught-denial", "source-stale", "source-fresh-recovery",
-                "source-symbolic-unsupported"]
+                "source-symbolic-unsupported", "parametric-single", "parametric-multiple", "parametric-repeated",
+                "parametric-unknown", "parametric-duplicate", "parametric-recovery"]
     if actual["result"] != "passed" or [r["name"] for r in rows] != expected:
         raise ValueError("Incomplete real CAD gate")
     if any(r["published"] is not False for r in rows):
         raise ValueError("Experimental gate must not publish")
-    if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True, False]:
+    if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True, False] + [False] * 6:
         raise ValueError("Unexpected authorization")
+    parameter_rows = rows[-6:]
+    if ([r["calls"] for r in parameter_rows] != [3, 5, 3, 1, 1, 3]
+            or [r["delivered"] for r in parameter_rows] != [3, 5, 3, 1, 1, 3]
+            or [r["failure"] for r in parameter_rows] != [None, None, None, "Policy", "Policy", None]):
+        raise ValueError("Incomplete real parameter callback qualification")
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({

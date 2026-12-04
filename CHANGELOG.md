@@ -7,6 +7,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Assistant authoring: version-bound Forge DEV API index and lookup from the existing qualified modeling contract (#132).
 
 ### Added
+- Experimental private WASM-to-SolidCraft length declarations and direct Box references with native associative recompute; no desktop publication or new Run permission (#153).
 - Document-first workbench: Assistant opens beside the editor by default, with document diagnostics in the left column. Undock/Dock moves the same Assistant session to/from a real OS window; no overlapping internal document or Assistant windows (#128).
 - Shared isolated validation worker, revision-bound model validation and Problems pane for human and Assistant source edits (#134).
 

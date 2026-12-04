@@ -1,6 +1,7 @@
 //! Direct Rust consumer: actual shared Wasmtime guest -> typed CAD adapter.
-use forge_cad_remote::wasm_stage::{BoxInput,BoxStage,StageFailure};
+use forge_cad_remote::wasm_stage::{BoxInput,BoxStage,LengthInput,ParametricBoxInput,StageFailure};
 use forge_wasmtime_probe::{staging::{FixedPythonHost,SourcePythonHost,StagePeer},staged_box::{DesktopBinding,Failure,ReopenedBox,StageCommand}};
+use forge_wasmtime_probe::staged_parameters::Length;
 use serde_json::{Value,json};
 use std::{fs,path::Path,time::{Duration,Instant}};
 
@@ -12,6 +13,16 @@ impl StagePeer for RealPeer{
                 dimensions:[spec.length,spec.width,spec.height],corner:spec.corner,name:spec.body_name,
             },remaining),
             StageCommand::Measure=>self.stage.measure(remaining),
+            StageCommand::AddLength(d)=>self.stage.add_length(d.name(),d.value(),remaining),
+            StageCommand::ParametricBox(m)=>self.stage.create_parametric_box(ParametricBoxInput{
+                dimensions:m.dimensions.map(|d|match d{
+                    Length::Literal(n)=>LengthInput::Literal(n),
+                    Length::Reference(name)=>LengthInput::Reference(name),
+                }),center:m.center,expected:BoxInput{
+                    dimensions:[m.expected.length,m.expected.width,m.expected.height],
+                    corner:m.expected.corner,name:m.expected.body_name,
+                }
+            },remaining),
         }.map_err(|error|match error{
             StageFailure::Timeout=>Failure::Timeout,StageFailure::Quota=>Failure::Quota,
             StageFailure::Sequence=>Failure::Sequence,StageFailure::Policy=>Failure::Policy,_=>Failure::Host,
@@ -153,6 +164,77 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         "authorized":false,"published":false,"native":evidence,"fuel_used":run.fuel_used}));
     println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {}",
         state.attempts,state.peer_calls,state.delivered);
+    qualify_parametric(&mut host,cli,&binding,report)
+}
+
+fn qualify_parametric(host:&mut SourcePythonHost,cli:&Path,binding:&DesktopBinding,report:&mut Value)->Result<(),String>{
+    let single="from forge import Box\nwidth_mm = 60\nmodel = Box(width_mm,40,10,name='FixtureBody')\n";
+    let multiple="from forge import Box\nwidth_mm = 17\ndepth_mm = 21\nheight_mm = 3\nmodel = Box(width_mm,depth_mm,height_mm,name='OtherBody')\n";
+    let repeated="from forge import Box\nwidth_mm = 60\nmodel = Box(width_mm,width_mm,10,name='SquareBody')\n";
+    let unknown=r#"from forge import Box
+from _forge_host import call
+call('parameters.add','{"name":"width_mm","expression":60,"unit":"mm"}')
+try:
+    call('solid.box','{"length":"unknown_mm","width":40,"height":10,"center":[0,0,0],"body_name":"FixtureBody","operation":"new"}')
+except RuntimeError:
+    pass
+model = Box(60,40,10,name='FixtureBody')
+"#;
+    let duplicate=r#"from forge import Box
+from _forge_host import call
+call('parameters.add','{"name":"width_mm","expression":60,"unit":"mm"}')
+try:
+    call('parameters.add','{"name":"width_mm","expression":80,"unit":"mm"}')
+except RuntimeError:
+    pass
+model = Box(60,40,10,name='FixtureBody')
+"#;
+    for (name,source,calls,expected,body,before,after,parameter_count) in [
+        ("parametric-single",single,3,None,"FixtureBody",24000.,32000.,1),
+        ("parametric-multiple",multiple,5,None,"OtherBody",1071.,2331.,3),
+        ("parametric-repeated",repeated,3,None,"SquareBody",36000.,64000.,1),
+        ("parametric-unknown",unknown,1,Some(Failure::Policy),"",0.,0.,1),
+        ("parametric-duplicate",duplicate,1,Some(Failure::Policy),"",0.,0.,1),
+        ("parametric-recovery",single,3,None,"FixtureBody",24000.,32000.,1),
+    ]{
+        let stage=BoxStage::start_parametric(cli).map_err(debug)?;
+        let deadline=Instant::now()+Duration::from_secs(15);
+        let run=host.run_with_length_parameters(source.as_bytes(),binding.clone(),RealPeer{stage})?;
+        let guest=run.guest?;
+        let state=run.state;
+        let failure=state.policy.failure();
+        if failure!=expected||state.peer_calls!=calls||state.policy.calls()!=calls||state.delivered!=calls{
+            return Err(format!("{name}: failure {failure:?}, attempts {}, peer {}, delivered {}, guest {guest}",
+                state.attempts,state.peer_calls,state.delivered));
+        }
+        let mut policy=state.policy;
+        let evidence=if expected.is_some(){
+            state.peer.stage.discard().map_err(debug)?
+        }else{
+            if guest["ok"]!=true||guest["bodies"]!=json!([body])
+                ||guest["volumes_mm3"][0].as_f64().is_none_or(|v|(v-before).abs()>1e-6){
+                return Err(format!("{name}: unexpected guest result {guest}"));
+            }
+            let evidence=state.peer.stage.finish_parametric(deadline).map_err(debug)?;
+            let original=observed(&evidence["geometry"])?;
+            let changed=observed(&evidence["geometry_after"])?;
+            if original.body_name!=body||changed.body_name!=body
+                ||(original.volume_mm3-before).abs()>1e-6||(changed.volume_mm3-after).abs()>1e-6
+                ||evidence["parameters_before"].as_object().is_none_or(|o|o.len()!=parameter_count)
+                ||evidence["parameters_after"].as_object().is_none_or(|o|o.len()!=parameter_count)
+                ||evidence["saved_file_unchanged"]!=true||evidence["published"]!=false{
+                return Err(format!("{name}: independent CAD evidence mismatch {evidence}"));
+            }
+            if policy.authorize(binding,&original).err()!=Some(Failure::Policy){
+                return Err("Experimental parameter mode unexpectedly permitted publication".into());
+            }
+            evidence
+        };
+        report["cases"].as_array_mut().unwrap().push(json!({"name":name,"calls":calls,"delivered":state.delivered,
+            "authorized":false,"failure":failure.map(|f|format!("{f:?}")),"fuel_used":run.fuel_used,
+            "native":evidence,"published":false}));
+        println!("Actual typed parameter WASM CAD verified: {name}");
+    }
     Ok(())
 }
 
