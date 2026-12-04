@@ -5,7 +5,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
-from . import validation_package
+from . import validation_package, package_checksums
 from .identity import package_version
 
 
@@ -94,4 +94,10 @@ def package(root: Path, binary: Path, config: dict, *, assistant=False) -> dict:
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     shutil.copy2(root / "native-headless-evidence.json", output / "native-headless-evidence.json")
     (output / "BUILD_ID.txt").write_text(identity["archive_id"] + "\n", encoding="utf-8")
+    # Recheck the distributed copies, not just the previously tested inputs.
+    if package_checksums.digest(output / binary.name) != manifest["binary_sha256"]:
+        raise ValueError("Copied Remote binary differs from qualified executable")
+    if assistant and package_checksums.digest(output / validation_package.NAME) != validation_manifest["executable_sha256"]:
+        raise ValueError("Copied validation worker differs from qualified executable")
+    package_checksums.write(output)
     return manifest

@@ -149,3 +149,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Windows ACP fixture readiness
 
 - [0198-acp-fixture-readiness.md](changes/0198-acp-fixture-readiness.md) — issue #198.
+
+## Portable package checksums
+
+- [0196-portable-checksums.md](changes/0196-portable-checksums.md) — issue #196.
