@@ -26,7 +26,7 @@ fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&
     output:&Path,result:Value,operation:&str,verification:Option<Verification<'_>>)
     ->Result<BuildOutput,String>{
     // Capture before the desktop opens the file; never use a mutable path for a later edit.
-    let snapshot = capture_snapshot(output);
+    let snapshot = if verification.is_none(){capture_snapshot(output)}else{None};
     let mut desktop = Session::desktop(cli, port, Some(workspace), &["execute", "open", "documents"])?;
     if let Some(verified)=&verification{
         let observed=desktop.app_build().ok_or("Desktop version unavailable before publication")?;
@@ -38,7 +38,7 @@ fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&
     }
     check_token(&mut desktop, expected)?;
     if let Some(verified)=&verification{
-        if capture_snapshot(output).as_deref()!=Some(verified.bytes){
+        if !verified_bytes_match(output,verified.bytes){
             return Err("Verified stage bytes changed before publication".into());
         }
         if std::time::Instant::now()>=verified.deadline{return Err("Staged Run expired before publication".into());}
@@ -84,6 +84,10 @@ fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&
     // Named WASM publication does not grant native parameter editing.
     let snapshot = if verification.is_none() && reply["connection"].is_object() && reply["parameters"].is_array() { snapshot } else { None };
     Ok(BuildOutput { result: reply, snapshot })
+}
+
+fn verified_bytes_match(path:&Path,bytes:&[u8])->bool{
+    capture_snapshot(path).as_deref()==Some(bytes)
 }
 
 fn capture_snapshot(path: &Path) -> Option<Arc<[u8]>> {
@@ -212,6 +216,8 @@ mod tests {
         let captured = capture_snapshot(&path).unwrap();
         std::fs::write(&path, b"changed").unwrap();
         assert_eq!(&*captured, b"verified");
+        assert!(!verified_bytes_match(&path,&captured));
+        assert!(verified_bytes_match(&path,b"changed"));
         let file = std::fs::File::create(&path).unwrap();
         file.set_len(MAX_EDIT_SNAPSHOT + 1).unwrap();
         drop(file);

@@ -218,11 +218,27 @@ def test(cli):
     if [r["authorized"] for r in rows] != [True, False, False, False, False, True, True, True, False, False, False, True, False]:
         raise ValueError("Unexpected authorization")
     named_cases = verify_named_results(actual)
+    # Keep private qualification separate from actual desktop publication.
+    desktops = [p for p in (ROOT / ".host").rglob("solidcraft") if p.is_file()]
+    if len(desktops) != 1:
+        raise ValueError("Expected one checksum-qualified desktop")
+    publication_report = OUTPUT / "wasm-publication-results.json"
+    publication_report.unlink(missing_ok=True)
+    command("xvfb-run", "-a", "-s", "-screen 0 1280x900x24", sys.executable,
+            QUALIFICATION / "desktop.py", binary, dynamic, cli, desktops[0].resolve(),
+            publication_report, timeout=260)
+    publication = json.loads(publication_report.read_text())
+    publication_cases = ["source-stale", "permission-revoked", "wrong-owner", "desktop-stale", "publish"]
+    if (publication["result"] != "passed" or [r["case"] for r in publication["cases"]] != publication_cases
+            or [r["published"] for r in publication["cases"]] != [False, False, False, False, True]
+            or not all(r["original_preserved"] is True for r in publication["cases"])):
+        raise ValueError("Incomplete actual desktop publication evidence")
     if digest(LOCK) != before:
         raise ValueError("Qualification changed experimental lock")
     (OUTPUT / "wasm-cad-verification.json").write_text(json.dumps({
         "result": "passed", "cases": expected, "shared_guest": proof, "shared_dynamic_guest": dynamic_proof,
         "host_graph": host_graph, "named_reference": named_reference, "named_cases": named_cases,
+        "publication_cases": publication_cases, "publication_report_sha256": digest(publication_report),
         "consumer_sha256": digest(binary), "experimental_lock_sha256": before,
         "cli_sha256": digest(cli)}, indent=2), encoding="utf-8")
 
