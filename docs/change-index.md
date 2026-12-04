@@ -158,6 +158,10 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0202-runtime-workspace.md](changes/0202-runtime-workspace.md) — issue #202.
 
+## Document run history
+
+- [0208-run-history.md](changes/0208-run-history.md) — issue #208.
+
 ## Direct linked validation candidate
 
 - [0163-linked-validation.md](changes/0163-linked-validation.md) — issue #163.
