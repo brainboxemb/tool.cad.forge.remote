@@ -16,6 +16,8 @@ const SCHEMA_MAX_TOTAL:usize=512*1024;
 const SCHEMA_DEPTH:usize=32;
 const MAX_NOTIFICATIONS:usize=8;
 const CALL:Duration=Duration::from_secs(5);
+// Trusted host persistence only; guest callbacks retain CALL.
+const SAVE_CALL:Duration=Duration::from_secs(15);
 const RUN:Duration=Duration::from_secs(25);
 #[cfg(test)]
 const BODY:&str="FixtureBody";
@@ -36,7 +38,12 @@ impl BoxInput{
 }
 
 #[derive(Clone,Copy)]
-enum Budget{Handshake,Callback,HostOnly,Schema(usize)}
+enum Budget{Handshake,Callback,HostOnly,Schema(usize),Save}
+
+fn bounded_call_deadline(now:Instant,started:Instant,run_deadline:Instant,caller:Instant,budget:Budget)->Instant{
+    let call=if matches!(budget,Budget::Save){SAVE_CALL}else{CALL};
+    (now+call).min(started+RUN).min(run_deadline).min(caller)
+}
 
 /// Host-only reviewed schema data has a separate finite budget. The native
 /// transport still enforces the original 4 KiB input and 64 KiB callback frame.
@@ -67,6 +74,7 @@ struct Session{
     schema_bytes:usize,
     schema_max_frame:usize,
     schema_budget:SchemaBudget,
+    save_ms:Option<u128>,
     notifications:usize,
     run_deadline:Instant,
 }
@@ -95,7 +103,7 @@ impl Session{
             total_out:HANDSHAKE_TOTAL+CALLBACK_TOTAL+CALLBACK_FRAME+schema_budget.total,stderr:64*1024,
             requests,frames,call:CALL,run:RUN,cleanup:Duration::from_secs(3)};
         let mut session=Self{peer:Peer::launch_group(command,limits)?,next:1,
-            handshake_bytes:0,callback_bytes:0,schema_bytes:0,schema_max_frame:0,schema_budget,notifications:0,run_deadline:deadline};
+            handshake_bytes:0,callback_bytes:0,schema_bytes:0,schema_max_frame:0,schema_budget,save_ms:None,notifications:0,run_deadline:deadline};
         let init=session.request("initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},
             "clientInfo":{"name":"Forge fixed staging adapter","version":"1"}}),Budget::Handshake)?;
         if init["protocolVersion"]!="2025-06-18"{return Err(session.peer.abort(Failure::Protocol));}
@@ -131,7 +139,9 @@ impl Session{
 
     fn save(&mut self,path:&Path,deadline:Instant)->Result<(),Failure>{
         let path=path.to_str().ok_or(Failure::Protocol)?;
-        self.tool("save",json!({"path":path,"overwrite":false}),Budget::HostOnly,deadline)?;
+        let started=Instant::now();
+        self.tool("save",json!({"path":path,"overwrite":false}),Budget::Save,deadline)?;
+        self.save_ms=Some(started.elapsed().as_millis());
         Ok(())
     }
 
@@ -150,6 +160,7 @@ impl Session{
         if !self.peer.reaped||!self.peer.joined||!self.peer.cleanup_ok{return Err(Failure::Cleanup);}
         let mut result=json!({"handshake_bytes":self.handshake_bytes,"callback_bytes":self.callback_bytes,
             "notifications":self.notifications,"cleanup_verified":true});
+        if let Some(ms)=self.save_ms{result["save_ms"]=json!(ms);}
         if self.schema_budget.total>0{
             result["schema_bytes"]=json!(self.schema_bytes);
             result["schema_max_frame"]=json!(self.schema_max_frame);
@@ -175,8 +186,15 @@ impl Session{
     }
 
     fn request_until(&mut self,method:&str,params:Value,budget:Budget,deadline:Instant)->Result<Value,Failure>{
-        let deadline=deadline.min(self.deadline());
-        match self.request_inner(method,params,budget,deadline){
+        let deadline=bounded_call_deadline(Instant::now(),self.peer.started,self.run_deadline,deadline,budget);
+        #[cfg(test)]
+        let observed=(Instant::now(),params["arguments"]["command"].as_str()
+            .or_else(||params["name"].as_str()).unwrap_or(method).to_owned());
+        let result=self.request_inner(method,params,budget,deadline);
+        #[cfg(test)]
+        eprintln!("Actual staging exchange: method={method} command={} elapsed_ms={} outcome={:?}",
+            observed.1,observed.0.elapsed().as_millis(),result.as_ref().map(|_|()));
+        match result{
             Ok(value)=>Ok(value),Err(reason)=>Err(self.peer.abort(reason)),
         }
     }
@@ -197,7 +215,7 @@ impl Session{
             let (total,cap)=match budget{
                 Budget::Handshake=>(&mut self.handshake_bytes,HANDSHAKE_TOTAL),
                 Budget::Callback=>(&mut self.callback_bytes,CALLBACK_TOTAL),
-                Budget::HostOnly=>(&mut self.handshake_bytes,HANDSHAKE_TOTAL),
+                Budget::HostOnly|Budget::Save=>(&mut self.handshake_bytes,HANDSHAKE_TOTAL),
                 Budget::Schema(_)=>(&mut self.schema_bytes,self.schema_budget.total),
             };
             *total=total.checked_add(frame.len()+1).ok_or(Failure::TotalQuota)?;
@@ -397,6 +415,18 @@ fn read_saved(path:&Path)->std::io::Result<Vec<u8>>{
         return Err(std::io::Error::other("Saved fixture outside bounds"));
     }
     Ok(bytes)
+}
+
+#[test]
+fn persistence_deadline_never_extends_guest_callbacks_or_owner_deadline(){
+    let start=Instant::now();
+    for budget in [Budget::Handshake,Budget::Callback,Budget::HostOnly,Budget::Schema(100)]{
+        assert_eq!(bounded_call_deadline(start,start,start+RUN,start+RUN,budget),start+CALL);
+    }
+    assert_eq!(bounded_call_deadline(start,start,start+RUN,start+RUN,Budget::Save),start+SAVE_CALL);
+    assert_eq!(bounded_call_deadline(start,start,start+RUN,start+Duration::from_secs(2),Budget::Save),start+Duration::from_secs(2));
+    assert_eq!(bounded_call_deadline(start+Duration::from_secs(20),start,start+RUN,start+RUN,Budget::Save),start+RUN);
+    assert_eq!(bounded_call_deadline(start,start,start+Duration::from_secs(3),start+RUN,Budget::Save),start+Duration::from_secs(3));
 }
 
 #[test]
