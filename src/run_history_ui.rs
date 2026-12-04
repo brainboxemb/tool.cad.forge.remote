@@ -54,6 +54,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, execution: &Execution,
     show_measurement(ui, &run.measurement_json());
     show_comparison(ui, &view.comparison_to_previous(run.id));
     show_parameters(ui, &run.parameters_json());
+    show_runtime(ui, &run.as_json()["runtime"]);
     ui.separator();
     ui.horizontal(|ui| {
         ui.strong("Run log");
@@ -139,6 +140,20 @@ fn show_parameters(ui: &mut egui::Ui, snapshot: &Value) {
                 });
             }
         } else { ui.label(observation_state(snapshot)); }
+    });
+}
+
+fn show_runtime(ui:&mut egui::Ui,metrics:&Value){
+    if !metrics.is_object(){return;}
+    ui.collapsing("Runtime metrics",|ui|{
+        ui.label(format!("{} · {} ms (execution)",metrics["status"].as_str().unwrap_or("?"),metrics["duration_ms"]));
+        ui.label(format!("Callbacks: {} attempted, {} dispatched, {} delivered, {} failed",
+            metrics["attempted"],metrics["dispatched"],metrics["delivered"],metrics["failed"]));
+        ui.label(format!("Transport: {} B in / {} B out · handler {} ms",
+            metrics["request_bytes"],metrics["response_bytes"],metrics["handler_ms"]));
+        ui.label(format!("Fuel: {} · final linear memory: {} B (not peak RSS)",
+            metrics["fuel_used"],metrics["final_memory_bytes"]));
+        ui.label(format!("Runtime events dropped: {} · sink failed: {}",metrics["events_dropped"],metrics["sink_failed"]));
     });
 }
 

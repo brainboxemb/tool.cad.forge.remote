@@ -213,3 +213,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Actual catalog Simple Box
 
 - [0239-catalog-simple-box.md](changes/0239-catalog-simple-box.md) — issue #239.
+
+## Generic editor Runtime
+
+- [0237-generic-editor-runtime.md](changes/0237-generic-editor-runtime.md) — issue #237.

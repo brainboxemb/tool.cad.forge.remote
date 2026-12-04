@@ -13,7 +13,8 @@ native-runtime = ["dep:forge-runtime"]
 # Experimental direct Wasmtime consumer adapter, no product execution grant.
 wasm-staging = []
 # Explicit Linux editor qualification, never part of default packaging.
-wasm-run-preview = ["desktop", "wasm-staging", "dep:forge-wasm-host", "forge-wasm-host/staged-abi"]
+wasm-execution = ["wasm-staging", "dep:forge-wasm-host", "forge-wasm-host/execution"]
+wasm-run-preview = ["desktop", "wasm-execution"]
 # Opt-in direct library candidate; default/fast do not compile Wasmtime.
 linked-validation = ["incoming-mcp", "dep:forge-wasm-host"]
 
@@ -112,7 +113,7 @@ tempfile = "3"
 base64 = { version = "0.22" }
 png = { version = "0.18" }
 forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"] }
-forge-wasm-host = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "047b3cb82f7ed2468fb508ceacf670e257d87153", default-features = false }
+forge-wasm-host = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "24351490284465c5debe08dcd7ea4c0eaf1f14c3", default-features = false }
 rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
