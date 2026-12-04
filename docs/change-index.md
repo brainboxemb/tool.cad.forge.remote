@@ -205,3 +205,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Consumer-owned generic Runtime integration
 
 - [0234-generic-runtime-consumer.md](changes/0234-generic-runtime-consumer.md) — issue #234.
+
+## Generic Runtime editor execution
+
+- [0237-generic-editor-runtime.md](changes/0237-generic-editor-runtime.md) — issue #237.
