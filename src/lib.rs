@@ -2,6 +2,7 @@
 pub mod assistant;
 pub mod commands;
 pub mod communication;
+pub mod control_transport;
 pub mod document;
 pub mod document_commands;
 pub mod editor_comments;

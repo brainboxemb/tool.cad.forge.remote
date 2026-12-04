@@ -35,6 +35,7 @@ Main document window (egui)
 | `assistant.rs` and children | ACP conversation, discovery, process lifecycle, session-scoped model authorization. |
 | `model_access.rs`, `mcp_bridge.rs`, `mcp_server.rs`, `incoming_mcp.rs` | Owner-dispatched MCP model tools, scoped access and revocation. |
 | `forge_reference.rs` | Exact upstream Forge DEV modeling contract and provenance; not a new registry. |
+| `control_transport.rs`, `control.rs` | Headless bounded local JSON-RPC transport and thin GUI wake adapter. |
 | `mcp.rs`, `native.rs`, `process_transport/` | Outgoing SolidCraft commands, native session, staging and bounded transport. |
 | `main.rs`, `*_ui.rs`, `theme.rs` | Native UI, composition and owner-loop coordination. Refactor large mixed responsibilities without creating additional model state. |
 

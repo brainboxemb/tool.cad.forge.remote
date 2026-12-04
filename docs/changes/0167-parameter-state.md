@@ -7,3 +7,5 @@ Tests: direct headless accepted build, named/feature row projection, same/change
 ## Evidence
 
 Exact head `362961a0d0484ae5d0cd8267bb29cd9c58dcd1fb`, [consumer 47308023027](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47308023027) passed Linux (144955993144, artifact 15828155553) and Windows (144955993503, artifact 15828476759). All four new direct parameter-state cases passed in core and runtime configurations; 113/110 core, 119/116 runtime-feature and six desktop units per platform; six Linux and five Windows explicit stub tests. Real native geometry and Linux desktop acceptance green. Reconcile documentation-only #170 without changing qualified product source; select mcp-ui for complementary actual control/Assistant GUI acceptance. Windows GUI/manual acceptance separate.
+
+- Complementary Linux MCP UI [47309382035](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47309382035) passed on `02f84189`. Reconcile #172 (independent control adapter) and restore fast; unchanged qualified parameter implementation.
