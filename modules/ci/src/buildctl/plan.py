@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from .configuration import read_config
 
-ACTIONS = frozenset("validate prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
+ACTIONS = frozenset("validate release-inventory prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
 PLATFORMS = ("linux", "windows", "macos")
 
 
