@@ -37,6 +37,13 @@ pub mod wasm_stage {
     pub use crate::process_transport::solidcraft_stage::{BoxInput,BoxStage,NamedStage,VerifiedNamedStage,StageFailure};
 }
 
+#[cfg(all(target_os="linux",feature="wasm-staging"))]
+pub mod wasm_contract;
+#[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+pub mod wasm_preview;
+#[cfg(all(not(target_os="linux"),feature="wasm-run-preview"))]
+compile_error!("The experimental WASM Run preview is Linux-only");
+
 #[cfg(feature = "native-runtime")]
 pub mod native;
 

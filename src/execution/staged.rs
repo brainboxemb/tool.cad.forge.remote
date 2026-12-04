@@ -74,8 +74,8 @@ pub fn observe_staged_desktop(cli:&str,port:u16)->Result<mcp::Token,String>{
 
 impl Execution {
     pub fn begin_staged_model_run(&mut self,model:&ForgeModel)->Result<(RunId,StageRequest),String>{
-        if self.mode!=Mode::Native{return Err("Experimental staging requires the native CAD connection".into());}
-        let (id,work)=self.begin_model_run(model)?;
+        if self.mode!=Mode::Native&&!self.mode.uses_staged_run(){return Err("Experimental staging requires a desktop CAD connection".into());}
+        let (id,work)=self.begin_model_work(model)?;
         let Work::Build{cli,port,source,token,..}=work else{unreachable!()};
         let binding=Arc::new(StageBinding{id,model:model.summary.clone(),source,cli,port,
             desktop:token,deadline:Instant::now()+Duration::from_secs(30),phase:AtomicU8::new(STAGING)});

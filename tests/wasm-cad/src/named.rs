@@ -102,18 +102,8 @@ except RuntimeError:
 }
 
 fn reviewed()->Result<(Value,BTreeMap<String,Value>),String>{
-    let contract:Value=serde_json::from_str(include_str!("../fixtures/named/manifest.json")).map_err(super::string)?;
-    let mut schemas=BTreeMap::new();
-    for (name,raw) in [
-        ("solid.box",include_str!("../fixtures/named/solid.box.json")),
-        ("solid.sphere",include_str!("../fixtures/named/solid.sphere.json")),
-        ("inspect.measure",include_str!("../fixtures/named/inspect.measure.json")),
-    ] {
-        let records:Vec<Value>=serde_json::from_str(raw).map_err(super::string)?;
-        if records.len()!=1 {return Err("Expected one reviewed schema record".into());}
-        schemas.insert(name.to_owned(),records.into_iter().next().unwrap());
-    }
-    if contract["backend_version"]!=BACKEND_VERSION||contract["registry_sha256"]!=REGISTRY_SHA256 {
+    let (contract,schemas)=forge_cad_remote::wasm_contract::reviewed()?;
+    if contract["backend_version"]!=BACKEND_VERSION||contract["registry_sha256"]!=REGISTRY_SHA256{
         return Err("Reviewed manifest differs from shared host".into());
     }
     Ok((contract,schemas))

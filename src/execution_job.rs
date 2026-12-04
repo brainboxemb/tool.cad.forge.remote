@@ -40,7 +40,11 @@ impl Job {
         let (sender, receiver) = mpsc::sync_channel(1);
         let live = LiveTrace::default();
         let worker_trace = live.clone();
-        thread::Builder::new().name("cad-execution".into()).spawn(move || {
+        let mut builder=thread::Builder::new().name("cad-execution".into());
+        if matches!(&work,Work::Connect{mode,..} if mode.uses_staged_run()){
+            builder=builder.stack_size(32*1024*1024);
+        }
+        builder.spawn(move || {
             communication::begin_live(worker_trace);
             let reply = work.run(&backend);
             let _ = sender.send(Message::Completed(reply, communication::finish_snapshot()));

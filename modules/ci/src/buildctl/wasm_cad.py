@@ -15,6 +15,7 @@ HOST = RUNTIME / "crates/forge-runtime-host"
 HOST_PACKAGE = "forge-wasmtime-probe"
 RUNTIME_URL = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git"
 QUALIFICATION = ROOT / "tests/wasm-cad"
+CONTRACTS = ROOT / "src/wasm_contract"
 OUTPUT = ROOT / "build"
 LOCK = QUALIFICATION / "Cargo.lock"
 PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
@@ -128,7 +129,7 @@ def host_identities(metadata, lock, source):
 
 def verify_named_reference():
     """Exact upstream manifest and record bytes, independently from live checks."""
-    folder = QUALIFICATION / "fixtures/named"
+    folder = CONTRACTS
     upstream = HOST / "contracts/solidcraft-0.54.1.json"
     if (folder / "manifest.json").read_bytes() != upstream.read_bytes():
         raise ValueError("Named manifest differs from pinned Runtime")
