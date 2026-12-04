@@ -106,8 +106,20 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
                                                 "replace_dirty": True})["revision"]
 
             def connect():
+                desktop = cad("document.revision")
+                expected = {"document_id": desktop["document_id"],
+                            "revision": str(desktop["revision"])}
+                before = rpc("connection.status")
+                # Every fixture reconnect follows a desktop switch or a
+                # failed/unbound Run. An old connected token cannot prove it.
+                assert before["state"] != "connected" or before["document"] != expected, before
                 click("connection.connect")
-                wait(lambda: rpc("connection.status"), lambda v: v["state"] == "connected", 90)
+                ready = wait(lambda: rpc("connection.status"),
+                             lambda v: v["state"] == "connected" and v["document"] == expected, 90)
+                assert ready["mode"] == "wasm-preview", ready
+                assert {v["id"]: v for v in rpc("app.commands")}["editor.set_source"]["enabled"]
+                assert cad("document.revision")["revision"] == desktop["revision"]
+                assert cad("document.revision")["document_id"] == desktop["document_id"]
 
             def run(expected):
                 click("build.start")
