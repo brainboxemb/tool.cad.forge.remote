@@ -56,6 +56,8 @@ This writes build/release-inventory.json from the exact immutable Git commit: pa
 
 Original Remote contributions use MIT. LICENSE, NOTICE.md and LICENSES/solidcraft-MIT.txt and LICENSES/subc-jobobject-MIT.txt retain known source attribution. The current notice explicitly does not cover the complete linked dependency graph. This is not a completed license audit.
 
+Use `python modules/ci/run.py --profile dependency-licenses` to generate `build/dependency-licenses.json` on each supported host. It uses locked Cargo metadata for native/Assistant application and the separate validation worker host/guest graphs, verifies all relevant manifests and locks against exact commits, records declared licenses, bounded notice-file hashes and missing metadata. It neither compiles nor runs CAD. The old worker's independently locked graphs are explicitly separate; the test-only harness is excluded. No legal approval is implied.
+
 For each exact release build record the actually selected target and feature graph. Cargo metadata and cargo tree are inventory inputs, not a proof of legal compliance. After the controller prepares the pinned checkout and sources, examples for Windows x86_64 are:
 
 ```sh
