@@ -221,3 +221,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Generic editor Runtime
 
 - [0237-generic-editor-runtime.md](changes/0237-generic-editor-runtime.md) — issue #237.
+
+## Windows private native staging
+
+- [0247-windows-private-staging.md](changes/0247-windows-private-staging.md) — issue #247.

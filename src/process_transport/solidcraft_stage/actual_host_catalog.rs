@@ -9,7 +9,7 @@ fn simple_box_bottom_anchor_recomputes(){
     let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
     assert!(cli.is_absolute()&&cli.is_file());
     let workspace=tempfile::tempdir().unwrap();
-    let root=workspace.path().canonicalize().unwrap();
+    let root=crate::cad_publication::canonical_workspace(workspace.path()).unwrap();
     let path=root.join("catalog-simple-box.sc");
     let deadline=Instant::now()+RUN;
     let before=BoxInput{dimensions:[40.,30.,10.],corner:[-20.,-15.,0.],name:"Box".into()};

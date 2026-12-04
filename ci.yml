@@ -75,6 +75,7 @@ profiles:
   native: {actions: [native-test], platforms: [linux]}
   staging-host-observe: {actions: [staging-host-observe], platforms: [linux]}
   staging-host-adapter: {actions: [staging-host-adapter], platforms: [linux]}
+  staging-host-cross: {actions: [staging-host-adapter], platforms: [linux, windows]}
   wasm-cad-lock: {actions: [wasm-cad-lock], platforms: [linux]}
   wasm-cad: {actions: [wasm-cad-test], platforms: [linux], gui: true}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}

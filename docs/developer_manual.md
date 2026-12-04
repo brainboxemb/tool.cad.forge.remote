@@ -112,3 +112,7 @@ Use the smallest relevant profile. The CI job summary and build/report.json show
 ### File transaction boundary
 
 `file_worker` is a headless internal thread module, not a second executable. `file_ui` owns deferred command replies and close intent. Unit tests: `cargo test --locked --no-default-features --lib file_worker::tests`; `mcp-cross` covers the actual UI/control and Windows process/window regressions. A stale completion is rejected against the entire original Workspace; disk writes already performed are not rolled back. Do not retry an uncertain control result automatically.
+
+### Windows private CAD staging qualification
+
+`python modules/ci/run.py --profile staging-host-cross` qualifies the existing private staging adapter on Linux and Windows. Windows enables only `wasm-staging` (not GUI, incoming MCP or WASM execution), reuses the existing contained Job Object and common canonical workspace path rules, then executes actual native geometry/reopen, Unicode/space path and outside-path denial cases. This is a prerequisite, not Windows WASM Run or a portable preview.

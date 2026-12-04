@@ -246,7 +246,7 @@ impl BoxStage{
     pub fn start(cli:&Path)->Result<Self,StageFailure>{
         if !cli.is_absolute()||!cli.is_file(){return Err(StageFailure::Backend);}
         let workspace=tempfile::tempdir().map_err(|_|StageFailure::Backend)?;
-        let root=workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
+        let root=crate::cad_publication::canonical_workspace(workspace.path()).map_err(|_|StageFailure::Backend)?;
         let session=Session::start(cli,&root,None,Instant::now()+RUN)?;
         Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),spec:None,first:None})
     }
@@ -273,7 +273,7 @@ impl BoxStage{
     pub fn finish(mut self,deadline:Instant)->Result<Value,StageFailure>{
         let first=self.first.take().ok_or(StageFailure::Sequence)?;
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
-        let root=self.workspace.path().canonicalize().map_err(|_|StageFailure::Backend)?;
+        let root=crate::cad_publication::canonical_workspace(self.workspace.path()).map_err(|_|StageFailure::Backend)?;
         let path=root.join("fixed-box.sc");
         let mut session=self.session.take().ok_or(StageFailure::Sequence)?;
         session.save(&path,deadline)?;
@@ -491,7 +491,7 @@ fn actual_host_parametric_box(){
     let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
     assert!(cli.is_absolute()&&cli.is_file());
     let workspace=tempfile::tempdir().unwrap();
-    let root=workspace.path().canonicalize().unwrap();
+    let root=crate::cad_publication::canonical_workspace(workspace.path()).unwrap();
     let path=root.join("parameter-box.sc");
     let deadline=Instant::now()+RUN;
     let before=BoxInput{dimensions:[60.0,40.0,10.0],corner:[-30.0,-20.0,-5.0],name:BODY.into()};
@@ -554,3 +554,41 @@ mod actual_host_catalog;
 
 #[cfg(test)]
 mod actual_host_csg;
+
+
+#[cfg(all(test,windows,feature="wasm-staging"))]
+#[test]
+#[ignore="requires checksum-qualified actual Windows SolidCraft"]
+fn actual_host_windows_unicode_workspace(){
+    let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
+    let workspace=tempfile::Builder::new().prefix("Forge staging café ").tempdir().unwrap();
+    let root=crate::cad_publication::canonical_workspace(workspace.path()).unwrap();
+    let path=root.join("Box café with spaces.sc");
+    assert!(!root.to_str().unwrap().starts_with(r"\\?\"));
+    let spec=BoxInput{dimensions:[7.,8.,9.],corner:[0.,0.,0.],name:BODY.into()};
+    let deadline=Instant::now()+RUN;
+    let mut stage=Session::start(&cli,&root,None,deadline).unwrap();
+    stage.box_body(&spec,deadline).unwrap();
+    let first=stage.measure(&spec,deadline).unwrap();
+    stage.save(&path,deadline).unwrap();
+    let staged=stage.finish().unwrap();
+    let bytes=read_saved(&path).unwrap();
+    let mut reopened=Session::start(&cli,&root,Some(&path),deadline).unwrap();
+    assert_eq!(first,reopened.measure(&spec,deadline).unwrap());
+    let proof=reopened.finish().unwrap();
+    assert_eq!(read_saved(&path).unwrap(),bytes);
+    // A real native attempt outside the authorized temporary directory must fail.
+    let outside=tempfile::tempdir().unwrap();
+    let external=crate::cad_publication::canonical_workspace(outside.path()).unwrap().join("not-authorized.sc");
+    let deadline=Instant::now()+RUN;
+    let mut denied=Session::start(&cli,&root,None,deadline).unwrap();
+    denied.box_body(&spec,deadline).unwrap();
+    assert!(denied.save(&external,deadline).is_err());
+    assert!(!external.exists());
+    assert!(denied.peer.reaped&&denied.peer.joined&&denied.peer.cleanup_ok);
+    let result=json!({"result":"passed","scope":"Windows private native staging only","geometry":first,
+        "stage":staged,"reopen":proof,"outside_path_denied":true,"saved_file_unchanged":true});
+    std::fs::create_dir_all("build").unwrap();
+    std::fs::write("build/staging-windows-paths.json",result.to_string()).unwrap();
+    println!("{result}");
+}

@@ -2,35 +2,35 @@
 //! the single bounded reply and best-effort live trace, never a document or GUI.
 use crate::{communication::{self, LiveTrace, Snapshot}, execution::{Backend, Reply, Work}};
 use std::{sync::mpsc::{self, Receiver, TryRecvError}, thread};
-#[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+#[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
 use crate::{execution::{StageRequest,StageTicket,AuthorizedPublication},forge_run::RunId,
     process_transport::solidcraft_stage::VerifiedNamedStage};
-#[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+#[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
 use std::time::Instant;
 
 pub enum Event {
     Pending(Option<Snapshot>),
     Completed(Reply, Snapshot),
     Lost(Option<Snapshot>),
-    #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
     StageReady(RunId,VerifiedNamedStage,Option<Snapshot>),
-    #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
     StageFailed(RunId,String,Snapshot),
 }
 
 // A single bounded event channel for both ordinary and staged work.
 enum Message {
     Completed(Reply,Snapshot),
-    #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
     StageReady(RunId,VerifiedNamedStage),
-    #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
     StageFailed(RunId,String,Snapshot),
 }
 
 pub struct Job {
     receiver: Receiver<Message>,
     live: LiveTrace,
-    #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
     permit:Option<(StageTicket,mpsc::SyncSender<AuthorizedPublication>)>,
 }
 
@@ -51,14 +51,14 @@ impl Job {
             wake();
         }).map_err(|error| format!("Cannot start CAD worker: {error}"))?;
         Ok(Self { receiver, live,
-            #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+            #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
             permit:None })
     }
 
     /// One worker thread stages, hands an opaque result to the UI owner,
     /// waits only until the original Run deadline, then publishes on that same
     /// thread. No second Run or trace reset. Dropping Job closes the permit channel.
-    #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
     pub fn start_staged(request:StageRequest,
                         stage:impl FnOnce(StageRequest)->Result<VerifiedNamedStage,String>+Send+'static,
                         wake:impl Fn()+Send+'static)->Result<Self,String>{
@@ -102,7 +102,7 @@ impl Job {
     }
 
     /// The only handoff into the worker: exact owner-issued permit, once.
-    #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
     pub fn authorize(&mut self,permit:AuthorizedPublication)->Result<(),String>{
         let (ticket,sender)=self.permit.as_ref().ok_or("Job is not awaiting a stage permit")?;
         if !permit.matches(ticket){return Err("Publication permit belongs to another job".into());}
@@ -116,9 +116,9 @@ impl Job {
     pub fn poll(&self) -> Event {
         match self.receiver.try_recv() {
             Ok(Message::Completed(reply, trace)) => Event::Completed(reply, trace),
-            #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+            #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
             Ok(Message::StageReady(id,stage))=>Event::StageReady(id,stage,self.live.rows_snapshot()),
-            #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+            #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
             Ok(Message::StageFailed(id,error,trace))=>Event::StageFailed(id,error,trace),
             Err(TryRecvError::Empty) => Event::Pending(self.live.rows_snapshot()),
             Err(TryRecvError::Disconnected) => Event::Lost(self.live.rows_snapshot()),
@@ -211,7 +211,7 @@ mod tests {
         assert!(!execution.busy() && !execution.connected());
     }
 
-    #[cfg(target_os="linux")]
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
     #[test]
     fn staged_error_reaches_existing_owner_without_a_final_success(){
         use crate::{workspace::Workspace,forge_run::RunState};
@@ -252,7 +252,7 @@ mod tests {
                     break;
                 }
                 Event::Completed(..) => panic!("lost worker returned a reply"),
-                #[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+                #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
                 Event::StageReady(..)|Event::StageFailed(..)=>panic!("ordinary worker returned a staged event"),
                 Event::Pending(_) => {
                     assert!(Instant::now() < deadline, "worker did not terminate");

@@ -59,7 +59,7 @@ struct WriteJob{bytes:Vec<u8>,done:SyncSender<Result<(),Failure>>}
 pub(crate) struct Peer {
     child:Child,
     group:bool,
-    #[cfg(all(windows,feature="incoming-mcp"))]
+    #[cfg(all(windows,any(feature="incoming-mcp",feature="wasm-staging")))]
     job:Option<subc_jobobject::JobObject>,
     cleanup_ok:bool,
     writer:Option<SyncSender<WriteJob>>,
@@ -76,7 +76,7 @@ impl Peer{
         Self::launch_inner(command,limits,false,false)
     }
 
-    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(any(target_os="linux",windows),feature="incoming-mcp")))]
+    #[cfg(any(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")),all(any(target_os="linux",windows),feature="incoming-mcp")))]
     pub(crate) fn launch_group(command:Command,limits:Limits)->Result<Self,Failure>{
         Self::launch_group_inner(command,limits,false)
     }
@@ -88,7 +88,7 @@ impl Peer{
         Self::launch_group_inner(command,limits,true)
     }
 
-    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(any(target_os="linux",windows),feature="incoming-mcp")))]
+    #[cfg(any(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")),all(any(target_os="linux",windows),feature="incoming-mcp")))]
     fn launch_group_inner(mut command:Command,limits:Limits,streaming:bool)->Result<Self,Failure>{
         #[cfg(target_os="linux")]
         {
@@ -102,12 +102,12 @@ impl Peer{
         if QUARANTINED.load(Ordering::Acquire){return Err(Failure::Quarantined);}
         let started=Instant::now();
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(all(windows,feature="incoming-mcp"))]
+        #[cfg(all(windows,any(feature="incoming-mcp",feature="wasm-staging")))]
         let (mut child,job)=if group{
             let contained=subc_jobobject::spawn_contained(&mut command).map_err(|_|Failure::Launch)?;
             (contained.child,Some(contained.job))
         }else{(command.spawn().map_err(|_|Failure::Launch)?,None)};
-        #[cfg(not(all(windows,feature="incoming-mcp")))]
+        #[cfg(not(all(windows,any(feature="incoming-mcp",feature="wasm-staging"))))]
         let mut child=command.spawn().map_err(|_|Failure::Launch)?;
         // All three handles were explicitly piped. Any internal inconsistency is a
         // prototype failure, never a successful exchange.
@@ -162,7 +162,7 @@ impl Peer{
             }
         });
         Ok(Self{child,group,cleanup_ok:true,
-            #[cfg(all(windows,feature="incoming-mcp"))]
+            #[cfg(all(windows,any(feature="incoming-mcp",feature="wasm-staging")))]
             job,
             writer:Some(writer),replies,workers:vec![write,read,stderr],
             failure,limits,reader_stop,started,requests:0,total_in:0,reaped:false,joined:false,closed:false})
@@ -248,7 +248,7 @@ impl Peer{
         match current(&self.failure){Some(reason)=>Err(reason),None=>Ok(())}
     }
 
-    #[cfg(all(any(target_os="linux",windows),feature="incoming-mcp"))]
+    #[cfg(any(all(any(target_os="linux",windows),feature="incoming-mcp"),all(windows,feature="wasm-staging")))]
     pub(crate) fn close_group(&mut self)->Result<(),Failure>{
         self.shutdown(true);
         if self.reaped&&self.joined&&self.cleanup_ok{Ok(())}else{Err(Failure::Cleanup)}
@@ -276,7 +276,7 @@ impl Peer{
             if !term||!kill {self.cleanup_ok=false;latch(&self.failure,Failure::Cleanup);QUARANTINED.store(true,Ordering::Release);let _=self.child.kill();}
             killed=true;
         }
-        #[cfg(all(windows,feature="incoming-mcp"))]
+        #[cfg(all(windows,any(feature="incoming-mcp",feature="wasm-staging")))]
         if let Some(job)=self.job.as_ref(){
             if job.terminate().is_err(){self.cleanup_ok=false;}
             killed=true;
@@ -298,7 +298,7 @@ impl Peer{
             if Instant::now()>=deadline{break;}
             thread::sleep(Duration::from_millis(5));
         }
-        #[cfg(all(windows,feature="incoming-mcp"))]
+        #[cfg(all(windows,any(feature="incoming-mcp",feature="wasm-staging")))]
         if let Some(job)=self.job.as_ref(){
             loop{
                 match job.process_count(){
@@ -308,7 +308,7 @@ impl Peer{
                 }
             }
         }
-        #[cfg(all(windows,feature="incoming-mcp"))]
+        #[cfg(all(windows,any(feature="incoming-mcp",feature="wasm-staging")))]
         self.job.take();
         while self.workers.iter().any(|w|!w.is_finished())&&Instant::now()<deadline{
             thread::sleep(Duration::from_millis(5));
@@ -462,7 +462,7 @@ mod assistant_peer;
 #[cfg(test)]
 pub(crate) fn qualify_assistant(){assistant_peer::qualify();}
 
-#[cfg(all(test,windows,feature="incoming-mcp"))]
+#[cfg(all(test,windows,any(feature="incoming-mcp",feature="wasm-staging")))]
 mod windows_tests{
     use super::*;
     #[test]
@@ -516,7 +516,7 @@ mod windows_tests{
     }
 }
 
-#[cfg(all(target_os="linux",any(test,feature="wasm-staging")))]
+#[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
 pub(crate) mod solidcraft_stage;
 
 #[cfg(test)]

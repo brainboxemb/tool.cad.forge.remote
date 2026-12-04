@@ -198,14 +198,21 @@ class Build:
         self._command("staging-host-observe", sys.executable, "tests/staging_host_probe.py")
 
     def staging_host_adapter(self):
-        if platform.system()!="Linux":
-            raise ValueError("Fixed staging adapter gate requires Linux")
+        system = platform.system()
+        if system not in {"Linux", "Windows"}:
+            raise ValueError("Private staging adapter gate requires Linux or Windows")
         root=ROOT/".host"/self.config["toolchain"]["solidcraft"]
-        candidates=[p for p in root.rglob("solidcraft-cli") if p.is_file()]
+        executable = "solidcraft-cli.exe" if system == "Windows" else "solidcraft-cli"
+        candidates=[p for p in root.rglob(executable) if p.is_file()]
         if len(candidates)!=1:
             raise ValueError("Expected one checksum-qualified SolidCraft CLI")
         env=dict(os.environ,FORGE_TEST_SOLIDCRAFT_CLI=str(candidates[0].resolve()))
-        self._cargo("staging-host-adapter","test","--no-default-features","--lib",
+        features = ("--features", "wasm-staging") if system == "Windows" else ()
+        if system == "Windows":
+            self._cargo("staging-windows-unit", "test", "--no-default-features", *features, "--lib", env=env)
+            self._cargo("staging-windows-contained", "test", "--no-default-features", *features, "--lib",
+                        "windows_job_tree_and_pipes", "--", "--ignored", "--test-threads=1", "--nocapture", env=env)
+        self._cargo("staging-host-adapter","test","--no-default-features",*features,"--lib",
                     "process_transport::solidcraft_stage::actual_host","--","--ignored","--test-threads=1","--nocapture",env=env)
 
     def wasm_cad_lock(self):
