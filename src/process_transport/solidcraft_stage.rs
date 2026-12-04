@@ -1,5 +1,5 @@
 //! Narrow real CAD staging adapter for the experimental shared Wasmtime host.
-use super::{Failure,Limits,Peer,current,strict_rpc::{strict_json,strict_json_with_limit}};
+use super::{Failure,Limits,Peer,current,strict_rpc::{strict_json,strict_json_with_limit,strict_json_with_bounds}};
 use serde_json::{Value,json};
 use std::{collections::BTreeSet,io::Read,path::Path,time::{Duration,Instant}};
 
@@ -11,6 +11,9 @@ const HANDSHAKE_FRAME:usize=128*1024;
 const CALLBACK_FRAME:usize=64*1024;
 const HANDSHAKE_TOTAL:usize=256*1024;
 const CALLBACK_TOTAL:usize=128*1024;
+const SCHEMA_MAX_FRAME:usize=256*1024;
+const SCHEMA_MAX_TOTAL:usize=512*1024;
+const SCHEMA_DEPTH:usize=32;
 const MAX_NOTIFICATIONS:usize=8;
 const CALL:Duration=Duration::from_secs(5);
 const RUN:Duration=Duration::from_secs(25);
@@ -33,13 +36,37 @@ impl BoxInput{
 }
 
 #[derive(Clone,Copy)]
-enum Budget{Handshake,Callback,HostOnly}
+enum Budget{Handshake,Callback,HostOnly,Schema(usize)}
+
+/// Host-only reviewed schema data has a separate finite budget. The native
+/// transport still enforces the original 4 KiB input and 64 KiB callback frame.
+#[derive(Clone,Copy,Default)]
+struct SchemaBudget{frame:usize,total:usize}
+impl SchemaBudget{
+    fn record(bytes:usize)->Option<usize>{
+        let limit=bytes.checked_mul(3)?.checked_add(4096)?;
+        (bytes>0&&limit<=SCHEMA_MAX_FRAME).then_some(limit)
+    }
+    fn for_records(bytes:impl IntoIterator<Item=usize>)->Option<Self>{
+        let mut budget=Self::default();
+        for n in bytes{
+            let frame=Self::record(n)?;
+            budget.frame=budget.frame.max(frame);
+            budget.total=budget.total.checked_add(frame)?;
+            if budget.total>SCHEMA_MAX_TOTAL{return None;}
+        }
+        Some(budget)
+    }
+}
 
 struct Session{
     peer:Peer,
     next:u64,
     handshake_bytes:usize,
     callback_bytes:usize,
+    schema_bytes:usize,
+    schema_max_frame:usize,
+    schema_budget:SchemaBudget,
     notifications:usize,
     run_deadline:Instant,
 }
@@ -51,6 +78,11 @@ impl Session{
 
     fn start_bounded(cli:&Path,workspace:&Path,reopen:Option<&Path>,deadline:Instant,
                      requests:usize,frames:usize,total_in:usize)->Result<Self,Failure>{
+        Self::start_with_schema(cli,workspace,reopen,deadline,requests,frames,total_in,SchemaBudget::default())
+    }
+
+    fn start_with_schema(cli:&Path,workspace:&Path,reopen:Option<&Path>,deadline:Instant,
+                     requests:usize,frames:usize,total_in:usize,schema_budget:SchemaBudget)->Result<Self,Failure>{
         if Instant::now()>=deadline{return Err(Failure::ReadTimeout);}
         let mut command=crate::process::quiet_command(cli);
         command.args(["mcp","--headless","--structured","--all-tools","--allow-path"]).arg(workspace)
@@ -59,11 +91,11 @@ impl Session{
             .env_remove("FORGE_REMOTE_MCP_TOKEN")
             .env_remove("SOLIDCRAFT_CONTROL_TOKEN");
         if let Some(path)=reopen{command.arg("--in").arg(path);}
-        let limits=Limits{request:4096,reply:HANDSHAKE_FRAME,total_in,
-            total_out:HANDSHAKE_TOTAL+CALLBACK_TOTAL+CALLBACK_FRAME,stderr:64*1024,
+        let limits=Limits{request:4096,reply:HANDSHAKE_FRAME.max(schema_budget.frame),total_in,
+            total_out:HANDSHAKE_TOTAL+CALLBACK_TOTAL+CALLBACK_FRAME+schema_budget.total,stderr:64*1024,
             requests,frames,call:CALL,run:RUN,cleanup:Duration::from_secs(3)};
         let mut session=Self{peer:Peer::launch_group(command,limits)?,next:1,
-            handshake_bytes:0,callback_bytes:0,notifications:0,run_deadline:deadline};
+            handshake_bytes:0,callback_bytes:0,schema_bytes:0,schema_max_frame:0,schema_budget,notifications:0,run_deadline:deadline};
         let init=session.request("initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},
             "clientInfo":{"name":"Forge fixed staging adapter","version":"1"}}),Budget::Handshake)?;
         if init["protocolVersion"]!="2025-06-18"{return Err(session.peer.abort(Failure::Protocol));}
@@ -116,13 +148,23 @@ impl Session{
         if self.notifications>MAX_NOTIFICATIONS{return Err(Failure::FrameCount);}
         if let Some(reason)=current(&self.peer.failure){return Err(reason);}
         if !self.peer.reaped||!self.peer.joined||!self.peer.cleanup_ok{return Err(Failure::Cleanup);}
-        Ok(json!({"handshake_bytes":self.handshake_bytes,"callback_bytes":self.callback_bytes,
-            "notifications":self.notifications,"cleanup_verified":true}))
+        let mut result=json!({"handshake_bytes":self.handshake_bytes,"callback_bytes":self.callback_bytes,
+            "notifications":self.notifications,"cleanup_verified":true});
+        if self.schema_budget.total>0{
+            result["schema_bytes"]=json!(self.schema_bytes);
+            result["schema_max_frame"]=json!(self.schema_max_frame);
+            result["schema_budget_bytes"]=json!(self.schema_budget.total);
+        }
+        Ok(result)
     }
 
     fn tool(&mut self,name:&str,arguments:Value,budget:Budget,deadline:Instant)->Result<Value,Failure>{
         let reply=self.request_until("tools/call",json!({"name":name,"arguments":arguments}),budget,deadline)?;
-        match tool_payload(&reply){Ok(value)=>Ok(value),Err(reason)=>Err(self.peer.abort(reason))}
+        let result=match budget{
+            Budget::Schema(limit)=>tool_payload_with_schema(&reply,Some(limit)),
+            _=>tool_payload(&reply),
+        };
+        match result{Ok(value)=>Ok(value),Err(reason)=>Err(self.peer.abort(reason))}
     }
 
     fn deadline(&self)->Instant{(Instant::now()+CALL).min(self.peer.started+RUN).min(self.run_deadline)}
@@ -143,7 +185,12 @@ impl Session{
         let id=self.next;self.next+=1;
         let data=json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string();
         self.peer.send_frame(data.as_bytes(),deadline)?;
-        let limit=match budget{Budget::Handshake=>HANDSHAKE_FRAME,_=>CALLBACK_FRAME};
+        let limit=match budget{
+            Budget::Handshake=>HANDSHAKE_FRAME,
+            Budget::Schema(limit) if limit<=self.schema_budget.frame=>limit,
+            Budget::Schema(_)=>return Err(Failure::Protocol),
+            _=>CALLBACK_FRAME,
+        };
         loop{
             let frame=self.peer.read_frame(deadline)?;
             // Charge every frame observed within the exchange, including notifications.
@@ -151,10 +198,15 @@ impl Session{
                 Budget::Handshake=>(&mut self.handshake_bytes,HANDSHAKE_TOTAL),
                 Budget::Callback=>(&mut self.callback_bytes,CALLBACK_TOTAL),
                 Budget::HostOnly=>(&mut self.handshake_bytes,HANDSHAKE_TOTAL),
+                Budget::Schema(_)=>(&mut self.schema_bytes,self.schema_budget.total),
             };
             *total=total.checked_add(frame.len()+1).ok_or(Failure::TotalQuota)?;
             if *total>cap{return Err(Failure::TotalQuota);}
-            match decode_frame(&frame,id,limit)?{
+            let decoded=if matches!(budget,Budget::Schema(_)){
+                self.schema_max_frame=self.schema_max_frame.max(frame.len());
+                decode_schema_frame(&frame,id,limit)
+            }else{decode_frame(&frame,id,limit)};
+            match decoded?{
                 Frame::Notification=>{
                     self.notifications+=1;
                     if self.notifications>MAX_NOTIFICATIONS{return Err(Failure::FrameCount);}
@@ -246,7 +298,14 @@ impl BoxStage{
 enum Frame{Notification,Response(Value)}
 
 fn decode_frame(raw:&[u8],id:u64,limit:usize)->Result<Frame,Failure>{
-    let value=strict_json_with_limit(raw,limit)?;
+    decode_value(strict_json_with_limit(raw,limit)?,id)
+}
+
+fn decode_schema_frame(raw:&[u8],id:u64,limit:usize)->Result<Frame,Failure>{
+    decode_value(strict_json_with_bounds(raw,limit,SCHEMA_DEPTH)?,id)
+}
+
+fn decode_value(value:Value,id:u64)->Result<Frame,Failure>{
     let object=value.as_object().ok_or(Failure::Protocol)?;
     if value["jsonrpc"]!="2.0"{return Err(Failure::Protocol);}
     if !object.contains_key("id"){
@@ -274,6 +333,10 @@ fn has_tools(reply:&Value)->bool{
 }
 
 fn tool_payload(reply:&Value)->Result<Value,Failure>{
+    tool_payload_with_schema(reply,None)
+}
+
+fn tool_payload_with_schema(reply:&Value,schema_limit:Option<usize>)->Result<Value,Failure>{
     let obj=reply.as_object().ok_or(Failure::Protocol)?;
     if !obj.keys().all(|k|matches!(k.as_str(),"isError"|"content"|"structuredContent")){
         return Err(Failure::Protocol);
@@ -289,7 +352,10 @@ fn tool_payload(reply:&Value)->Result<Value,Failure>{
         return Err(Failure::Protocol);
     }
     let text=content[0]["text"].as_str().ok_or(Failure::Protocol)?;
-    let decoded=strict_json(text.as_bytes())?;
+    let decoded=match schema_limit{
+        Some(limit)=>strict_json_with_bounds(text.as_bytes(),limit,SCHEMA_DEPTH)?,
+        None=>strict_json(text.as_bytes())?,
+    };
     let text_value=unwrapped(&decoded).ok_or(Failure::Protocol)?;
     if text_value!=structured{return Err(Failure::Protocol);}
     if structured.get("error").is_some_and(|v|!v.is_null()){return Err(Failure::RemoteError);}
@@ -331,6 +397,25 @@ fn read_saved(path:&Path)->std::io::Result<Vec<u8>>{
         return Err(std::io::Error::other("Saved fixture outside bounds"));
     }
     Ok(bytes)
+}
+
+#[test]
+fn reviewed_schema_budget_is_separate_from_callback_limits(){
+    let budget=SchemaBudget::for_records([57063,14131,32660,11128,9864,5625]).unwrap();
+    assert!(budget.frame>CALLBACK_FRAME&&budget.total>HANDSHAKE_TOTAL);
+    assert!(SchemaBudget::for_records([usize::MAX]).is_none());
+    assert!(SchemaBudget::for_records([57063;4]).is_none());
+    let mut nested=json!({"description":"x".repeat(40000)});
+    for _ in 0..24{nested=json!({"nested":nested});}
+    let payload=json!({"result":nested});
+    let result=json!({"structuredContent":payload,"content":[{"type":"text","text":payload.to_string()}]});
+    let raw=json!({"jsonrpc":"2.0","id":9,"result":result}).to_string();
+    assert!(raw.len()>CALLBACK_FRAME);
+    assert!(decode_frame(raw.as_bytes(),9,CALLBACK_FRAME).is_err());
+    assert!(tool_payload(&result).is_err());
+    assert!(matches!(decode_schema_frame(raw.as_bytes(),9,budget.frame),Ok(Frame::Response(_))));
+    assert!(tool_payload_with_schema(&result,Some(budget.frame)).is_ok());
+    assert!(decode_schema_frame(br#"{"jsonrpc":"2.0","id":9,"id":9,"result":{}}"#,9,budget.frame).is_err());
 }
 
 #[test]

@@ -10,7 +10,7 @@ const MAX_BODIES:usize=8;
 const MAX_DIM:f64=1000.0;
 const MAX_COORD:f64=10000.0;
 
-struct BodyDelta{
+pub(super) struct BodyDelta{
     created:BTreeSet<String>,changed:BTreeSet<String>,removed:BTreeSet<String>,
     references:BTreeSet<String>,
 }
