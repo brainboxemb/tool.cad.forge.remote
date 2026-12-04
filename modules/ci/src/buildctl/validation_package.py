@@ -194,14 +194,14 @@ def embedded_identity(binary: Path) -> dict:
                                               encoding="utf-8", timeout=15))
 
 
-def qualify(root: Path, binary: Path, identity: dict) -> dict:
+def qualify(root: Path, binary: Path, identity: dict, *, cwd=None) -> dict:
     manifest = json.loads((root / "build/validation-worker.json").read_text(encoding="utf-8"))
     worker_identity = verify_worker(binary.parent, manifest, identity)
     if embedded_identity(binary) != worker_identity:
         raise ValueError("Remote binary does not embed the qualified worker identity")
     # Use the actual compiled Remote binary, actual supervised worker and model
     # grant. No separate fake adapter or alternate source evaluation route.
-    proof, elapsed, resources = run_self_test(binary.resolve())
+    proof, elapsed, resources = run_self_test(binary.resolve(), cwd=cwd)
     proof["self_test_seconds"] = elapsed
     proof["resource_observation"] = resources
     if (proof.get("result") != "passed" or proof.get("identity") != worker_identity
