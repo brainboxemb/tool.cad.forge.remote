@@ -34,7 +34,7 @@ The runtime profile prepares .deps/forge-runtime and frozen sources before Cargo
 
 ## Experimental Linux WASM Run
 
-Run `python modules/ci/run.py --profile wasm-cad` on Linux with the configured host prerequisites. The action qualifies the matching execution-guest.json and WASM hash/ABI, retained legacy cases, actual generic Runtime/private CAD, owner publication and real X11 editor before producing `target/debug/forge-cad-remote` with the explicit `wasm-run-preview` feature. The controller supplies the exact embedded guest and execution manifest; do not select arbitrary WASM bytes or invoke the feature without these inputs. The application enables the public execution feature, not staged-abi; the independent legacy regression harness retains staged-abi until migration is qualified. Default 4 KiB input and private transaction limits are unchanged. Check `--wasm-identity-json`, `build/wasm-editor-results.json`, `build/wasm-cad-verification.json` and the real screenshot `build/wasm-editor.png`. This is not a packaged Windows preview or the default native executable. The regular fast and assistant-preview profiles remain unchanged.
+Run `python modules/ci/run.py --profile wasm-cad` on Linux with the configured host prerequisites. The action qualifies the matching execution-guest.json and WASM hash/ABI, retained legacy cases, actual generic Runtime/private CAD, owner publication and real X11 editor before producing `target/debug/forge-cad-remote` with the explicit `wasm-run-preview` feature. The controller supplies the exact embedded guest and execution manifest; do not select arbitrary WASM bytes or invoke the feature without these inputs. The application enables the public execution feature, not staged-abi; the independent legacy regression harness retains staged-abi until migration is qualified. The local editor grant additionally admits the qualified Simple Box parameter declarations and referenced dimensions; verify both original and height variant with read-only parameters. Default 4 KiB input and private transaction limits are unchanged. Check `--wasm-identity-json`, `build/wasm-editor-results.json`, `build/wasm-cad-verification.json` and the real screenshot `build/wasm-editor.png`. This is not a packaged Windows preview or the default native executable. The regular fast and assistant-preview profiles remain unchanged.
 
 ## Standard Cargo workspace
 
@@ -112,6 +112,7 @@ Use the smallest relevant profile. The CI job summary and build/report.json show
 ### File transaction boundary
 
 `file_worker` is a headless internal thread module, not a second executable. `file_ui` owns deferred command replies and close intent. Unit tests: `cargo test --locked --no-default-features --lib file_worker::tests`; `mcp-cross` covers the actual UI/control and Windows process/window regressions. A stale completion is rejected against the entire original Workspace; disk writes already performed are not rolled back. Do not retry an uncertain control result automatically.
+
 
 ### Windows private CAD staging qualification
 

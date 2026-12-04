@@ -222,6 +222,11 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0237-generic-editor-runtime.md](changes/0237-generic-editor-runtime.md) — issue #237.
 
+## Authored catalog Runtime qualification
+
+- [0242-generic-catalog-simple-box.md](changes/0242-generic-catalog-simple-box.md) — issue #242.
+
+
 ## Windows private native staging
 
 - [0247-windows-private-staging.md](changes/0247-windows-private-staging.md) — issue #247.

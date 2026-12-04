@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Experimental local WASM Run admits the qualified Simple Box parameter subset, retaining read-only parameters in the Parameters and Runs panels (#242).
 - Experimental WASM Run uses the public shared Runtime facade with live command metadata, bounded execution metrics and buffered source output retained in Runs; literal Box/Sphere scope and permissions unchanged (#237).
 - Problems diagnostics with valid source lines can navigate to and select the line in the exact editor revision (#224).
 - Explicit Linux-only experimental WASM Run build: shared guest, existing asynchronous Run and owner-authorized separate-tab publication for the named Box/Sphere subset, with retained history and live Communication. No default, parameter-edit or Assistant permission change (#231).
