@@ -141,3 +141,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Dependency license metadata
 
 - [0191-dependency-licenses.md](changes/0191-dependency-licenses.md) — issue #191.
+
+## Shared Rust workspace infrastructure
+
+- [0188-cargo-workspace-infrastructure.md](changes/0188-cargo-workspace-infrastructure.md) — issue #179 (follow-up to 0179).

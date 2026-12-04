@@ -13,7 +13,7 @@ from buildctl.plan import resolve
 class StructureTests(unittest.TestCase):
     def test_actual_mcp_listener_retains_original_sdk_contract(self):
         manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["dependencies"]["rmcp"]["version"], "=3.12.1")
+        self.assertEqual(manifest["workspace"]["dependencies"]["rmcp"]["version"], "=3.12.1")
         ui = Path("tests/incoming_mcp_ui.py").read_text(encoding="utf-8")
         for marker in ('modern(first,"server/discover")', 'tools(first)', 'call(first,"app_info")',
                        'http(first,init)', 'notifications/initialized', 'legacy-protocol',
@@ -21,9 +21,42 @@ class StructureTests(unittest.TestCase):
                        'oversize', 'malformed', 'unknown-tool', 'qualify_http_parser(first, case)'):
             self.assertIn(marker, ui)
 
+    def test_root_cargo_workspace_has_one_release_identity(self):
+        manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
+        workspace = manifest["workspace"]
+        self.assertEqual(workspace["resolver"], "3")
+        self.assertEqual(workspace["members"], [])
+        self.assertEqual(workspace["default-members"], ["."])
+        self.assertEqual(set(workspace["exclude"]), {
+            ".deps/forge-runtime", "tests/wasm-cad",
+            ".deps/forge-runtime/experiments/wasm-bootstrap",
+            ".deps/forge-runtime/experiments/wasm-forge-fixtures",
+            ".deps/forge-runtime/experiments/wasmtime-probe",
+        })
+        for key in ("version", "license", "edition", "rust-version", "publish"):
+            self.assertEqual(manifest["package"][key], {"workspace": True})
+        common = workspace["package"]
+        self.assertEqual(common["license"], "MIT")
+        self.assertFalse(common["publish"])
+        lock = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))
+        matches = [p for p in lock["package"] if p["name"] == manifest["package"]["name"]]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["version"], common["version"])
+        direct = dict(manifest["dependencies"])
+        for target in manifest["target"].values():
+            direct.update(target["dependencies"])
+        self.assertEqual(set(direct), set(workspace["dependencies"]))
+        for name, spec in direct.items():
+            self.assertTrue(spec["workspace"], name)
+            self.assertNotIn("version", spec, name)
+            value = workspace["dependencies"][name]
+            if isinstance(value, dict):
+                self.assertNotIn("optional", value, name)
+        self.assertEqual(workspace["dependencies"]["forge-runtime"]["path"], ".deps/forge-runtime")
+
     def test_native_editor_enables_os_clipboard(self):
         manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
-        self.assertIn("clipboard", manifest["dependencies"]["eframe"]["features"])
+        self.assertIn("clipboard", manifest["workspace"]["dependencies"]["eframe"]["features"])
         lock = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))
         packages = {p["name"]: p for p in lock["package"]}
         self.assertIn("smithay-clipboard", packages["egui-winit"]["dependencies"])
@@ -31,7 +64,7 @@ class StructureTests(unittest.TestCase):
 
     def test_linux_build_uses_portal_not_gtk_development_headers(self):
         manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
-        rfd = manifest["dependencies"]["rfd"]
+        rfd = manifest["workspace"]["dependencies"]["rfd"]
         self.assertTrue(rfd.get("default-features", True))
         self.assertNotIn("gtk3", rfd.get("features", []))
         lock = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))
