@@ -28,6 +28,18 @@ impl StagePeer for RealPeer{
 
 fn main(){
     let args:Vec<_>=std::env::args_os().skip(1).collect();
+    if args.first().and_then(|v|v.to_str())==Some("--generic-private"){
+        assert_eq!(args.len(),4,"--generic-private dynamic module CLI evidence path");
+        let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
+            let mut report=json!({"result":"failed","scope":"public Runtime private CAD; no publication"});
+            let result=qualify_generic_private(Path::new(&args[1]),Path::new(&args[2]),&mut report);
+            if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
+            fs::write(Path::new(&args[3]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+            result
+        }).unwrap().join().unwrap();
+        if let Err(error)=result{eprintln!("{error}");std::process::exit(1);}
+        return;
+    }
     if args.first().and_then(|v|v.to_str())==Some("--publication"){
         assert_eq!(args.len(),5,"--publication dynamic module CLI port evidence path");
         let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
@@ -177,6 +189,10 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
     println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {}",
         state.attempts,state.peer_calls,state.delivered);
     named::qualify(&mut host,cli,report)?;
+    qualify_generic_private(module,cli,report)
+}
+
+fn qualify_generic_private(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
     named::qualify_generic(module,cli,report)?;
     catalog::qualify(module,cli,report)?;
     csg_catalog::qualify(module,cli,report)
