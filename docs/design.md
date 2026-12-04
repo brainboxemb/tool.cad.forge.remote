@@ -58,7 +58,7 @@ The root document window owns Workspace. The Assistant is docked beside the edit
 
 Syntax check compiles without executing authored code. Explicit model validation evaluates Forge model definitions and IR in the bounded zero-import WASM guest; no native CAD calls, no publication. Results are tied to the exact source revision; stale results cannot update the new revision. Unavailable is distinct from invalid and valid.
 
-Current Native Run executes only trusted local source via the shared embedded runtime. It is NOT a Python sandbox. AI-origin Run remains denied. Current general WASM execution is experimental, not a production route. Plugin mode is deferred; no silent fallback to native for untrusted source. A valid model/IR is not proof of valid geometry.
+Current Native Run executes only trusted local source via the shared embedded runtime. It is NOT a Python sandbox. AI-origin Run remains denied. An explicit Linux-only experimental editor build uses the same Run owner and Job channel with the shared named Box/Sphere subset; Connect prepares the compiled guest off the GUI thread, and the same worker stages then publishes only after owner authorization. The actual X11 fixture qualifies the local Run, denial and recovery. No general WASM execution, Windows WASM package, parameter editing or AI-origin Run is qualified as a production route. Plugin mode is deferred; no silent fallback to native for untrusted source. A valid model/IR is not proof of valid geometry.
 
 ## Target dependency direction
 

@@ -54,7 +54,7 @@ pub(crate) struct Session {
     trace_link: communication::Link,
     stderr: Arc<Mutex<Vec<u8>>>,
     stderr_done: Receiver<()>,
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(target_os="linux",feature="wasm-staging")))]
     has_version: bool,
 }
 
@@ -124,7 +124,7 @@ impl Session {
             }
         });
         let mut session = Self { child, input, output, next_id: 1, trace_link: communication::new_link(scope), stderr, stderr_done,
-            #[cfg(any(feature = "native-runtime", test))]
+            #[cfg(any(feature="native-runtime",test,all(target_os="linux",feature="wasm-staging")))]
             has_version: false };
         let init = session.request("initialize", json!({
             "protocolVersion":"2025-06-18", "capabilities":{},
@@ -136,7 +136,7 @@ impl Session {
         session.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
         let tools = session.request("tools/list", json!({}))?;
         require_named_tools(&tools, required)?;
-        #[cfg(any(feature = "native-runtime", test))]
+        #[cfg(any(feature="native-runtime",test,all(target_os="linux",feature="wasm-staging")))]
         { session.has_version = tools["tools"].as_array().is_some_and(|rows| rows.iter().any(|tool| tool["name"] == "version")); }
         Ok(session)
     }
@@ -193,25 +193,25 @@ impl Session {
         }
     }
 
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(target_os="linux",feature="wasm-staging")))]
     pub(crate) fn tool(&mut self, name: &str, arguments: Value) -> Result<Value, String> {
         let reply = self.request("tools/call", json!({"name":name,"arguments":arguments}))?;
         payload(&reply)
     }
 
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(target_os="linux",feature="wasm-staging")))]
     pub(crate) fn native_call(&mut self, command: &str, params: Value) -> Result<Value, String> {
         self.tool("execute", json!({"command":command,"params":params}))
     }
 
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(target_os="linux",feature="wasm-staging")))]
     pub(crate) fn app_build(&mut self) -> Option<HostBuild> {
         if !self.has_version { return None; }
         let value = self.tool("version", json!({})).ok()?;
         HostBuild::from_value(&value)
     }
 
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(target_os="linux",feature="wasm-staging")))]
     pub(crate) fn native_token(&mut self) -> Result<Token, String> {
         let value = self.native_call("document.revision", json!({}))?;
         Token::from_native_revision(&value)
