@@ -17,6 +17,7 @@ mod cad_publication;
 pub mod file_worker;
 pub mod forge_model;
 pub mod forge_run;
+pub mod run_history;
 pub mod mcp;
 pub mod mcp_server;
 pub mod mcp_bridge;

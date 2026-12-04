@@ -270,6 +270,7 @@ impl eframe::App for Editor {
                     (OutputTab::Communication, "Communication", "ui.communication_tab"),
                     (OutputTab::Parameters, "Parameters", "ui.parameters_tab"),
                     (OutputTab::Problems, "Problems", "ui.problems_tab"),
+                    (OutputTab::Runs, "Runs", "ui.runs_tab"),
                 ] {
                     let response = ui.selectable_value(&mut self.output_tab, tab, label);
                     self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
@@ -302,6 +303,8 @@ impl eframe::App for Editor {
                         communication_ui::show(ui,&self.trace_rows);
                     }
                     OutputTab::Parameters => self.show_parameters(ui, &ctx),
+                    OutputTab::Runs => super::run_history_ui::show(ui, &self.document, &self.execution,
+                        &mut self.selected_run, &mut self.ui_controls),
                     OutputTab::Problems => {
                         let blocked=!self.enabled(Command::SetSource);
                         validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls);
