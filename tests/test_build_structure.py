@@ -27,7 +27,12 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(workspace["resolver"], "3")
         self.assertEqual(workspace["members"], ["."])
         self.assertEqual(workspace["default-members"], ["."])
-        self.assertEqual(set(workspace["exclude"]), {".deps/forge-runtime", "tests/wasm-cad"})
+        self.assertEqual(set(workspace["exclude"]), {
+            ".deps/forge-runtime", "tests/wasm-cad",
+            ".deps/forge-runtime/experiments/wasm-bootstrap",
+            ".deps/forge-runtime/experiments/wasm-forge-fixtures",
+            ".deps/forge-runtime/experiments/wasmtime-probe",
+        })
         for key in ("version", "license", "edition", "rust-version", "publish"):
             self.assertEqual(manifest["package"][key], {"workspace": True})
         common = workspace["package"]

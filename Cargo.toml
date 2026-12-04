@@ -65,7 +65,13 @@ members = ["."]
 default-members = ["."]
 # Compatibility checkouts retain independent locks until the qualified
 # shared Runtime Git dependency and generic host migration are complete.
-exclude = [".deps/forge-runtime", "tests/wasm-cad"]
+exclude = [
+    ".deps/forge-runtime",
+    ".deps/forge-runtime/experiments/wasm-bootstrap",
+    ".deps/forge-runtime/experiments/wasm-forge-fixtures",
+    ".deps/forge-runtime/experiments/wasmtime-probe",
+    "tests/wasm-cad",
+]
 
 [workspace.package]
 version = "0.1.0"

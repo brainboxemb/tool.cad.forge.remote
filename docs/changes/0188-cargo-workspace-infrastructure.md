@@ -7,3 +7,7 @@ Scope: explicit resolver 3 root workspace; common package/version/dependency dec
 Acceptance: root product Cargo.lock and test-only lock byte-identical, standard locked Cargo on Linux and Windows; all existing actual assistant-preview, validation and native CAD gates; separate actual wasm-cad gate preserving all thirteen regressions, fast tests and metadata/version checks. Record compilation and wall timing, no unqualified performance claim. Restore fast before merge.
 
 Next infrastructure milestones: source/release inventory (no publish), standard dependency cache alignment with Runtime's qualified shared action, then Git rev/tag consumption and separately trusted guest, consolidate the remaining test-only lock once compatible. No version bump, release, dependency upgrade, Runtime repin or new process authorized.
+
+## First candidate failure and correction
+
+Linux [47327470986](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47327470986/job/145022310768) stopped during the pinned validation guest build: Cargo discovered the new outer workspace because excluding `.deps/forge-runtime` alone does not exclude every nested legacy package. The exact pinned tree contains three independent manifests under experiments (bootstrap, guest, host). Exclude each explicitly in the consumer workspace without modifying downloaded Runtime files or any lock. Preserve the full qualification; no new Runtime pin or accepted result inferred from the failed run.
