@@ -47,6 +47,7 @@ actions:
   wasm-cad-test: {needs: [staging-host-adapter, prepare-forge]}
   wasm-cad-private: {needs: [staging-host-adapter, prepare-forge]}
   wasm-cad-windows-editor: {needs: [wasm-cad-private]}
+  package-wasm-preview: {needs: [wasm-cad-windows-editor]}
   native-test: {needs: [worker-build, host]}
   ui-build: {needs: [stub]}
   ui-test: {needs: [ui-build]}
@@ -84,6 +85,8 @@ profiles:
   wasm-cad-private: {actions: [wasm-cad-private], platforms: [linux]}
   wasm-cad-desktop-cross: {actions: [wasm-cad-test], platforms: [linux, windows], secondary_profile: wasm-cad-win, gui: true}
   wasm-cad-win: {actions: [wasm-cad-windows-editor], platforms: [linux]}
+  wasm-preview-cross: {actions: [wasm-cad-test], platforms: [linux, windows], secondary_profile: wasm-preview-win, gui: true}
+  wasm-preview-win: {actions: [package-wasm-preview], platforms: [linux]}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
   platform: {actions: [package-preview], platforms: [linux]}
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
@@ -120,6 +123,7 @@ runner:
   evidence_paths: [build/, "!build/preview/**", native-control.json, native-worker-evidence.json, native-headless-evidence.json, "native-*.png"]
   artifact:
     name: forge-cad-remote-preview
-    actions: [package-preview, package-assistant-preview]
+    actions: [package-preview, package-assistant-preview, package-wasm-preview]
     assistant_name: forge-cad-remote-assistant-preview
+    wasm_name: forge-cad-remote-wasm-preview
     paths: [build/preview/]

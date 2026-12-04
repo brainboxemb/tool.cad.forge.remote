@@ -126,3 +126,7 @@ Use the smallest relevant profile. The CI job summary and build/report.json show
 ### Windows experimental editor candidate
 
 `wasm-cad-desktop-cross` adds actual Windows owner publication and local editor Run after the successful same-build private gate, using the same pinned guest and test suite. Windows clicks verify PID, foreground window, client coordinates and DPI; Linux keeps X11. The gate checks close during an active private job, publication refusal and recovery. It does not produce a portable package yet.
+
+### Separate Windows WASM portable preview candidate
+
+After the actual Windows editor gate passes, `wasm-preview-cross` adds the guarded Windows package action. The existing artifact uploader publishes the exact tested executable and manifests, manuals, checksums and qualified examples as a distinct developer preview. This is WASM-only (select WASM (experimental)); ordinary Native/Assistant packaging is untouched. No release or manual acceptance claim.

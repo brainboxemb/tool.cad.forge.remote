@@ -20,6 +20,13 @@ OUTPUT = ROOT / "build"
 LOCK = QUALIFICATION / "Cargo.lock"
 PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
 
+PUBLICATION_CASES = ["source-stale", "permission-revoked", "wrong-owner", "owner-lost", "desktop-stale", "publish",
+                     "job-publish", "job-denied", "job-owner-lost"]
+EDITOR_CASES = ["local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
+                "local-catalog-box", "local-catalog-height-variant", "local-csg-original",
+                "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"]
+WINDOWS_EDITOR_CASES = ["local-close-cancelled-publication", "local-close-recovery"]
+
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -426,8 +433,7 @@ def qualify_desktop(cli, dynamic, binary, build_identity, identity):
             QUALIFICATION / "desktop.py", binary, dynamic, cli, desktops[0].resolve(),
             publication_report, timeout=260)
     publication = json.loads(publication_report.read_text())
-    publication_cases = ["source-stale", "permission-revoked", "wrong-owner", "owner-lost", "desktop-stale", "publish",
-                         "job-publish", "job-denied", "job-owner-lost"]
+    publication_cases = PUBLICATION_CASES
     if (publication["result"] != "passed" or [r["case"] for r in publication["cases"]] != publication_cases
             or [r["published"] for r in publication["cases"]] != [False, False, False, False, False, True, True, False, False]
             or not all(r["original_preserved"] is True for r in publication["cases"])):
@@ -450,12 +456,7 @@ def qualify_desktop(cli, dynamic, binary, build_identity, identity):
             QUALIFICATION / "desktop.py", editor, dynamic, cli, desktops[0].resolve(),
             editor_report, "--editor", timeout=300)
     editor_evidence = json.loads(editor_report.read_text())
-    editor_cases = [
-            "local-box", "remote-denied", "unsupported-no-publication", "local-recovery",
-            "local-catalog-box", "local-catalog-height-variant", "local-csg-original",
-            "local-csg-size-variant", "local-csg-foreign-target", "local-csg-recovery"]
-    if windows:
-        editor_cases += ["local-close-cancelled-publication", "local-close-recovery"]
+    editor_cases = EDITOR_CASES + (WINDOWS_EDITOR_CASES if windows else [])
     if editor_evidence["result"] != "passed" or editor_evidence["cases"] != editor_cases:
         raise ValueError("Incomplete actual editor Run qualification")
     return {

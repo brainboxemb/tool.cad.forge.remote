@@ -132,9 +132,14 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.config["profiles"]["wasm-cad-desktop-cross"]["secondary_profile"], "wasm-cad-win")
         self.assertEqual(self.actions("wasm-cad-win")[:-1], self.actions("wasm-cad-private"))
         self.assertEqual(self.actions("wasm-cad-win")[-1], "wasm-cad-windows-editor")
+        self.assertEqual(self.actions("wasm-preview-cross"), self.actions("wasm-cad"))
+        self.assertEqual(self.config["profiles"]["wasm-preview-cross"]["secondary_profile"], "wasm-preview-win")
+        self.assertEqual(self.actions("wasm-preview-win")[:-1], self.actions("wasm-cad-win"))
+        self.assertEqual(self.actions("wasm-preview-win")[-1], "package-wasm-preview")
         for profile in ("fast", "ui", "runtime", "native", "preview", "qualify"):
             self.assertNotIn("wasm-cad-private", self.actions(profile))
             self.assertNotIn("wasm-cad-windows-editor", self.actions(profile))
+            self.assertNotIn("package-wasm-preview", self.actions(profile))
 
 
     def test_dag_errors(self):

@@ -334,6 +334,9 @@ class Build:
     def package_assistant_preview(self):
         self.report["preview"]=preview.package(ROOT,self._executable("forge-cad-remote"),self.config,assistant=True)
 
+    def package_wasm_preview(self):
+        self.report["preview"] = preview.package_wasm(ROOT, self._executable("forge-cad-remote"), self.config)
+
     def package_preview(self):
         manifest = preview.package(ROOT, self._executable("forge-cad-remote"), self.config)
         self.report["preview"] = manifest

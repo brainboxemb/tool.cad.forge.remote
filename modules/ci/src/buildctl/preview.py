@@ -57,18 +57,7 @@ def package(root: Path, binary: Path, config: dict, *, assistant=False) -> dict:
         validation_manifest, validation_proof = validation_package.verify_pair(root,binary,identity)
         if platform.system()=="Linux" and "assistant-model-validate-and-correct" not in proof["cases"]:
             raise ValueError("Missing actual Assistant/Editor validation acceptance")
-    output = root / "build/preview"
-    if output.exists():
-        shutil.rmtree(output)
-    output.mkdir(parents=True)
-    shutil.copy2(binary, output / binary.name)
-    shutil.copy2(root / ("docs/preview/assistant.md" if assistant else "docs/preview/README.md"), output / "README.md")
-    shutil.copy2(root / "CHANGELOG.md", output / "CHANGELOG.md")
-    for notice in ("LICENSE", "NOTICE.md"):
-        shutil.copy2(root / notice, output / notice)
-    shutil.copytree(root / "LICENSES", output / "LICENSES")
-    for manual in ("user_manual.md", "developer_manual.md"):
-        shutil.copy2(root / "docs" / manual, output / manual)
+    output = copy_common(root, binary, "docs/preview/assistant.md" if assistant else "docs/preview/README.md")
     examples = output / "examples"
     shutil.copytree(root / "tests/fixtures/models", examples, ignore=shutil.ignore_patterns("README.md", "__pycache__", "*.pyc"))
     (examples / "box.py").write_text("from forge import Box\nmodel = Box(20, 10, 5)\n", encoding="utf-8")
@@ -100,4 +89,115 @@ def package(root: Path, binary: Path, config: dict, *, assistant=False) -> dict:
     if assistant and package_checksums.digest(output / validation_package.NAME) != validation_manifest["executable_sha256"]:
         raise ValueError("Copied validation worker differs from qualified executable")
     package_checksums.write(output)
+    return manifest
+
+
+
+def copy_common(root, binary, readme):
+    output = root / "build/preview"
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True)
+    shutil.copy2(binary, output / binary.name)
+    shutil.copy2(root / readme, output / "README.md")
+    shutil.copy2(root / "CHANGELOG.md", output / "CHANGELOG.md")
+    for notice in ("LICENSE", "NOTICE.md"):
+        shutil.copy2(root / notice, output / notice)
+    shutil.copytree(root / "LICENSES", output / "LICENSES")
+    for manual in ("user_manual.md", "developer_manual.md"):
+        shutil.copy2(root / "docs" / manual, output / manual)
+    return output
+
+
+def verify_wasm(proof, private, editor, publication, features, digest, identity, guest, system):
+    """Pure guard for the explicit Windows WASM-only developer preview."""
+    from .wasm_cad import PUBLICATION_CASES, EDITOR_CASES, WINDOWS_EDITOR_CASES
+    if system != "Windows" or features != {
+            "native_runtime": False, "incoming_mcp": False, "assistant_connect": False}:
+        raise ValueError("WASM preview requires the separately qualified Windows feature set")
+    if (proof.get("result") != "passed"
+            or proof.get("scope") != "actual Windows owner publication and local editor; no package"
+            or proof.get("editor_sha256") != digest or proof.get("build_identity") != identity
+            or proof.get("editor_identity") != guest
+            or guest.get("schema") != 1
+            or guest.get("identity", {}).get("runtime_revision") != identity["runtime"]["revision"]
+            or guest.get("identity", {}).get("forge_revision") != identity["forge"]["revision"]
+            or proof.get("editor_cases") != EDITOR_CASES + WINDOWS_EDITOR_CASES
+            or proof.get("publication_cases") != PUBLICATION_CASES):
+        raise ValueError("Missing or mismatched Windows editor qualification")
+    if (private.get("result") != "passed" or private.get("platform") != "win32"
+            or private.get("scope") != "public Runtime private CAD; no publication"
+            or private.get("build_identity") != identity or private.get("identity") != guest
+            or any(private.get(key) != proof.get(key) for key in
+                   ("cli_sha256", "consumer_sha256", "experimental_lock_sha256"))
+            or editor.get("result") != "passed" or editor.get("cases") != proof["editor_cases"]
+            or publication.get("result") != "passed"
+            or [r.get("case") for r in publication.get("cases", [])] != PUBLICATION_CASES
+            or [r.get("published") for r in publication["cases"]] !=
+                [False, False, False, False, False, True, True, False, False]
+            or not all(r.get("original_preserved") is True for r in publication["cases"])):
+        raise ValueError("Missing or mismatched private/desktop acceptance evidence")
+
+
+def package_wasm(root: Path, binary: Path, config: dict) -> dict:
+    """Package only the exact separately qualified experimental Windows editor."""
+    from .wasm_cad import verify_generic_results
+    build = root / "build"
+    digest = package_checksums.digest(binary)
+    proof_path = build / "wasm-windows-editor-verification.json"
+    private_path = build / "wasm-generic-private-verification.json"
+    private_report = build / "wasm-generic-private-results.json"
+    editor_path = build / "wasm-editor-results.json"
+    publication_path = build / "wasm-publication-results.json"
+    proof, private, actual, editor, publication = [
+        json.loads(p.read_text(encoding="utf-8")) for p in
+        (proof_path, private_path, private_report, editor_path, publication_path)]
+    identity = json.loads((build / "build-identity.json").read_text(encoding="utf-8"))
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    def embedded(flag):
+        return json.loads(subprocess.check_output([str(binary.resolve()), flag],
+                                                   text=True, encoding="utf-8", timeout=15))
+    if (embedded("--version-json") != identity or identity["remote_commit"] != revision
+            or identity["runtime"]["revision"] != config["shared_runtime"]["revision"]):
+        raise ValueError("WASM preview identity differs from exact tested binary or pinned checkout")
+    guest = embedded("--wasm-identity-json")
+    features = embedded("--features-json")
+    verify_wasm(proof, private, editor, publication, features, digest, identity, guest, platform.system())
+    for path, expected in ((private_path, proof["private_verification_sha256"]),
+                           (private_report, private["report_sha256"]),
+                           (editor_path, proof["editor_report_sha256"]),
+                           (publication_path, proof["publication_report_sha256"]),
+                           (root / "tests/wasm-cad/Cargo.lock", proof["experimental_lock_sha256"])):
+        if package_checksums.digest(path) != expected:
+            raise ValueError(f"WASM preview qualification input changed: {path.name}")
+    cases = verify_generic_results(actual)
+    if (actual["result"] != "passed" or actual["scope"] != private["scope"]
+            or (private["generic_cases"], private["catalog_cases"], private["csg_catalog_cases"]) != cases):
+        raise ValueError("Incomplete real private CAD acceptance")
+    output = copy_common(root, binary, "docs/preview/wasm.md")
+    examples = output / "examples"
+    examples.mkdir()
+    for model in ("simple-box", "csg-cube"):
+        shutil.copy2(root / "tests/fixtures/catalog" / model / "model.py", examples / (model + ".py"))
+    (examples / "box.py").write_text("from forge import Box\nmodel = Box(20, 10, 5)\n", encoding="utf-8")
+    # Only bounded qualification reports, not the host process logs or CAD files.
+    for path in (proof_path, private_path, private_report, editor_path, publication_path):
+        shutil.copy2(path, output / path.name)
+    manifest = {
+        "status": "experimental-wasm-preview", "platform": "Windows",
+        "version": package_version(root), "remote_commit": revision,
+        "shared_runtime": config["shared_runtime"], "build_identity": identity,
+        "solidcraft": config["toolchain"]["solidcraft"], "binary": binary.name,
+        "binary_sha256": digest, "features": features, "runtime_guest": guest,
+        "editor_cases": proof["editor_cases"], "publication_cases": proof["publication_cases"],
+        "private_cases": [name for group in cases for name in group],
+        "manual_acceptance": "not-run", "distribution_audit": "open; developer preview only",
+        "mode": "explicit WASM (experimental); Native and Assistant not included",
+    }
+    (output / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (output / "BUILD_ID.txt").write_text(identity["archive_id"] + "\n", encoding="utf-8")
+    if package_checksums.digest(output / binary.name) != digest:
+        raise ValueError("Copied Remote binary differs from qualified executable")
+    package_checksums.write(output)
+    package_checksums.verify(output)
     return manifest

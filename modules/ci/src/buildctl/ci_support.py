@@ -91,6 +91,11 @@ def runner_plan(root: Path, config: dict, plan: dict) -> dict:
             rust_workspaces.extend(group["paths"])
     artifact = policy.get("artifact", {})
     paths = artifact.get("paths", []) if selected.intersection(artifact.get("actions", [])) else []
+    artifact_name = artifact.get("name", "build")
+    if "package-assistant-preview" in selected:
+        artifact_name = artifact.get("assistant_name", artifact_name)
+    elif "package-wasm-preview" in selected:
+        artifact_name = artifact.get("wasm_name", artifact_name)
     return {**plan, "rust_enabled": bool(selected.intersection(policy["rust_actions"])),
             "rust_cache_lane": rust_cache_lane(selected),
             "rust": config["toolchain"]["rust"], "input_key": fingerprint.hexdigest(),
@@ -98,7 +103,7 @@ def runner_plan(root: Path, config: dict, plan: dict) -> dict:
             "shared_input_key": shared_input_key, "shared_input_paths": shared_input_paths,
             "rust_workspaces": list(dict.fromkeys(rust_workspaces)),
             "evidence_paths": policy["evidence_paths"], "artifact_paths": paths,
-            "artifact_name": artifact.get("assistant_name",artifact.get("name","build")) if "package-assistant-preview" in selected else artifact.get("name", "build")}
+            "artifact_name": artifact_name}
 
 
 def prepare_runner(config: dict, plan: dict) -> dict:

@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from .configuration import read_config
 
-ACTIONS = frozenset("validate release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance validation-comparison prepare-linked-validation linked-validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test wasm-cad-private wasm-cad-windows-editor native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
+ACTIONS = frozenset("validate release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance validation-comparison prepare-linked-validation linked-validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test wasm-cad-private wasm-cad-windows-editor package-wasm-preview native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split())
 PLATFORMS = ("linux", "windows", "macos")
 
 
@@ -41,6 +41,9 @@ def load_config(path):
         raise ValueError("Unknown default profile")
     for name, profile in profiles.items():
         selected = resolve(actions, profile["actions"])
+        if "package-wasm-preview" in selected and ("wasm-cad-windows-editor" not in selected or
+                selected.index("wasm-cad-windows-editor") > selected.index("package-wasm-preview")):
+            raise ValueError(f"WASM preview requires preceding actual Windows editor gate: {name}")
         if "package-assistant-preview" in selected:
             gates=[a for a in ("assistant-preview-linux","assistant-preview-windows") if a in selected]
             if len(gates)!=1 or selected.index(gates[0])>selected.index("package-assistant-preview"):
