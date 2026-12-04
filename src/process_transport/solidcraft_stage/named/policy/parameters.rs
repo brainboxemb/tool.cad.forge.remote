@@ -42,6 +42,15 @@ impl Parameters{
         Some(())
     }
 
+    /// A reviewed dimensional expression, forwarded unchanged to SolidCraft.
+    pub(super) fn length_expr(&self,v:&Value,refs:&mut BTreeSet<String>)->Option<()>{
+        if let Some(n)=v.as_f64(){length(n)?;return Some(());}
+        let (n,used)=expression(v.as_str()?,&self.values)?;
+        length(n)?;
+        refs.extend(used);
+        Some(())
+    }
+
     pub(super) fn point_expr(&self,v:&Value,refs:&mut BTreeSet<String>)->Option<()>{
         let rows=v.as_array()?;
         if rows.len()!=3{return None;}
@@ -96,29 +105,53 @@ fn expression(s:&str,values:&BTreeMap<String,f64>)->Option<(f64,BTreeSet<String>
     let mut p=Parser{s:s.as_bytes(),i:0,values,used:BTreeSet::new()};
     let n=p.sum(0)?;
     p.space();
-    if p.i!=p.s.len()||p.used.is_empty(){return None;}
-    Some((n,p.used))
+    if p.i!=p.s.len()||p.used.is_empty()||!n.length{return None;}
+    Some((n.value,p.used))
 }
+// Dimensional checks are only for admission, not CAD evaluation. The original
+// source expression, not this checked magnitude, is sent to the backend.
+#[derive(Clone,Copy)]
+struct Scalar{value:f64,length:bool}
+impl Scalar{
+    fn new(value:f64,length:bool)->Option<Self>{Some(Self{value:bounded(value)?,length})}
+    fn sum(self,rhs:Self,subtract:bool)->Option<Self>{
+        if self.length!=rhs.length{return None;}
+        Self::new(if subtract{self.value-rhs.value}else{self.value+rhs.value},self.length)
+    }
+    fn product(self,rhs:Self,divide:bool)->Option<Self>{
+        if divide{
+            if rhs.length||rhs.value==0.{return None;}
+            Self::new(self.value/rhs.value,self.length)
+        }else{
+            if self.length&&rhs.length{return None;}
+            Self::new(self.value*rhs.value,self.length||rhs.length)
+        }
+    }
+}
+
 struct Parser<'a>{s:&'a [u8],i:usize,values:&'a BTreeMap<String,f64>,used:BTreeSet<String>}
 impl Parser<'_>{
     fn space(&mut self){while self.s.get(self.i)==Some(&b' '){self.i+=1;}}
     fn eat(&mut self,b:u8)->bool{self.space();if self.s.get(self.i)==Some(&b){self.i+=1;true}else{false}}
-    fn sum(&mut self,d:usize)->Option<f64>{
+    fn sum(&mut self,d:usize)->Option<Scalar>{
         let mut n=self.product(d)?;
         loop{
-            if self.eat(b'+'){n=bounded(n+self.product(d)?)?;}
-            else if self.eat(b'-'){n=bounded(n-self.product(d)?)?;}
+            if self.eat(b'+'){n=n.sum(self.product(d)?,false)?;}
+            else if self.eat(b'-'){n=n.sum(self.product(d)?,true)?;}
             else{return Some(n);}
         }
     }
-    fn product(&mut self,d:usize)->Option<f64>{
+    fn product(&mut self,d:usize)->Option<Scalar>{
         let mut n=self.atom(d)?;
-        while self.eat(b'*'){n=bounded(n*self.atom(d)?)?;}
-        Some(n)
+        loop{
+            if self.eat(b'*'){n=n.product(self.atom(d)?,false)?;}
+            else if self.eat(b'/'){n=n.product(self.atom(d)?,true)?;}
+            else{return Some(n);}
+        }
     }
-    fn atom(&mut self,d:usize)->Option<f64>{
+    fn atom(&mut self,d:usize)->Option<Scalar>{
         if d>=MAX_DEPTH{return None;}
-        if self.eat(b'-'){return bounded(-self.atom(d+1)?);}
+        if self.eat(b'-'){let n=self.atom(d+1)?;return Scalar::new(-n.value,n.length);}
         if self.eat(b'+'){return self.atom(d+1);}
         if self.eat(b'('){let n=self.sum(d+1)?;return self.eat(b')').then_some(n);}
         self.space();
@@ -130,9 +163,10 @@ impl Parser<'_>{
             let name=std::str::from_utf8(&self.s[start..self.i]).ok()?;
             let n=*self.values.get(name)?;
             self.used.insert(name.to_owned());
-            return bounded(n);
+            return Scalar::new(n,true);
         }
-        // Decimal only. Reject exponents, unit tokens and implicit products.
+        // Decimal, optionally followed by the exact separated mm token.
+        // No exponent, implicit multiplication, other unit or function.
         while self.s.get(self.i).is_some_and(u8::is_ascii_digit){self.i+=1;}
         if self.i==start{return None;}
         if self.s.get(self.i)==Some(&b'.'){
@@ -140,7 +174,15 @@ impl Parser<'_>{
             while self.s.get(self.i).is_some_and(u8::is_ascii_digit){self.i+=1;}
             if self.i==fraction{return None;}
         }
-        bounded(std::str::from_utf8(&self.s[start..self.i]).ok()?.parse().ok()?)
+        let value=std::str::from_utf8(&self.s[start..self.i]).ok()?.parse().ok()?;
+        let end=self.i;
+        self.space();
+        let length=self.i>end&&self.s[self.i..].starts_with(b"mm");
+        if length{
+            self.i+=2;
+            if self.s.get(self.i).is_some_and(|b|b.is_ascii_alphanumeric()||*b==b'_'){return None;}
+        }
+        Scalar::new(value,length)
     }
 }
 
@@ -162,6 +204,22 @@ mod tests{
         assert!(expression(&format!("{}height_mm{}","(".repeat(20),")".repeat(20)),&values).is_none());
         assert!(expression(&format!("height_mm{}"," ".repeat(128)),&values).is_none());
     }
+    #[test]
+    fn dimensional_catalog_expressions_admit_only_bounded_lengths(){
+        let values=BTreeMap::from([("size_mm".into(),50.)]);
+        for (expr,expected) in [("(size_mm / 1.5)",50./1.5),("((size_mm / 3) * 2)",100./3.),
+            ("(0 mm - (size_mm) * 0.5)",-25.),("size_mm + 2 mm",52.)]{
+            let (n,refs)=expression(expr,&values).unwrap();
+            assert!((n-expected).abs()<1e-8);
+            assert_eq!(refs,BTreeSet::from(["size_mm".into()]));
+        }
+        for bad in ["size_mm + 2","size_mm * size_mm","size_mm / size_mm","1 / size_mm",
+            "size_mm / 0.00001","size_mm + 1 cm","size_mm + 1 mmx","size_mm / -0",
+            "size_mm // 2","size_mm + 1 mm 2"]{
+            assert!(expression(bad,&values).is_none(),"{bad}");
+        }
+    }
+
     #[test]
     fn declaration_scope_is_literal_positive_mm_only(){
         let p=Parameters::default();
