@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "step": "step0077",
+  "step": "step0085",
   "operations": [
     {
       "id": "primitives2d.arc-by",
@@ -5308,7 +5308,7 @@
         {
           "symbol": "forge.CounterboreHole.__init__",
           "source": "src/forge/frontend/primitives3d/hole.py",
-          "line": 109
+          "line": 112
         }
       ]
     },
@@ -5463,7 +5463,7 @@
         {
           "symbol": "forge.CountersinkHole.__init__",
           "source": "src/forge/frontend/primitives3d/hole.py",
-          "line": 139
+          "line": 142
         }
       ]
     },
@@ -5931,7 +5931,7 @@
         {
           "symbol": "forge.Hole.__init__",
           "source": "src/forge/frontend/primitives3d/hole.py",
-          "line": 33
+          "line": 36
         }
       ]
     },
@@ -6045,7 +6045,397 @@
         {
           "symbol": "forge.Hole.at",
           "source": "src/forge/frontend/primitives3d/hole.py",
-          "line": 53
+          "line": 56
+        }
+      ]
+    },
+    {
+      "id": "primitives3d.hole-compose",
+      "name": "Composition",
+      "form": "binary",
+      "receiver": "placed_hole",
+      "operators": [
+        "+"
+      ],
+      "summary": "Compose two placed holes into an ordered, reusable drilling intent.",
+      "description": "Compose two placed holes into an ordered, reusable drilling intent. The original is unchanged. The result remains unapplied until added to a receiver Shape. Composition and rotation require explicit directions; exact face-attached holes cannot be copied, transformed or composed. Rotation uses fixed numeric angles only; symbolic lengths and hole options remain editable. A composed intent is not a native feature-pattern source.",
+      "usage": [
+        {
+          "description": "Author one reusable pair.",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "a",
+          "type": "PlacedHole",
+          "description": "First placed operation; determines pivot."
+        },
+        {
+          "name": "b",
+          "type": "PlacedHole",
+          "description": "Next placed operation or composition."
+        }
+      ],
+      "returns": "PlacedHole",
+      "return_description": "Independent immutable placed drilling intent with preserved operation order.",
+      "examples": [
+        {
+          "name": "Copy, rotate and place a hole composition",
+          "file": "examples/hole_composition/model.py",
+          "expected_file": "examples/hole_composition/expected-ir.yml",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "hole",
+                  "source": {
+                    "geometry": {
+                      "type": "hole",
+                      "source": {
+                        "geometry": {
+                          "type": "box",
+                          "length": 60,
+                          "width": 40,
+                          "height": 10
+                        },
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "name": "Plate"
+                      },
+                      "diameter": 6,
+                      "depth": "through_all",
+                      "entry": [
+                        5,
+                        -5,
+                        5
+                      ],
+                      "direction": [
+                        0,
+                        0,
+                        -1
+                      ],
+                      "options": null
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Plate"
+                  },
+                  "diameter": 6,
+                  "depth": "through_all",
+                  "entry": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "direction": [
+                    0,
+                    0,
+                    -1
+                  ],
+                  "options": null
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Plate"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "primitives3d",
+          "title": "Primitives 3D",
+          "description": "Basic geometric shapes and target-dependent hole primitives.",
+          "order": 10
+        }
+      ],
+      "syntax": "a + b",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/hole_composition/ir.json",
+        "execution_evidence": "../examples/hole_composition/execution.json",
+        "verification_evidence": "../examples/hole_composition/verification.json",
+        "example_1_ir": "../api-examples/primitives3d.hole-compose/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.PlacedHole.__add__",
+          "source": "src/forge/frontend/primitives3d/hole.py",
+          "line": 217
+        }
+      ]
+    },
+    {
+      "id": "primitives3d.hole-copy",
+      "name": "copy",
+      "form": "method",
+      "receiver": "placed_hole",
+      "summary": "Copy the complete ordered drilling intent with independent operation identities.",
+      "description": "Copy the complete ordered drilling intent with independent operation identities. The original is unchanged. The result remains unapplied until added to a receiver Shape. Composition and rotation require explicit directions; exact face-attached holes cannot be copied, transformed or composed. Rotation uses fixed numeric angles only; symbolic lengths and hole options remain editable. A composed intent is not a native feature-pattern source.",
+      "usage": [
+        {
+          "description": "Author one reusable pair.",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n"
+        }
+      ],
+      "parameters": [],
+      "returns": "PlacedHole",
+      "return_description": "Independent immutable placed drilling intent with preserved operation order.",
+      "examples": [
+        {
+          "name": "Copy, rotate and place a hole composition",
+          "file": "examples/hole_composition/model.py",
+          "expected_file": "examples/hole_composition/expected-ir.yml",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "hole",
+                  "source": {
+                    "geometry": {
+                      "type": "hole",
+                      "source": {
+                        "geometry": {
+                          "type": "box",
+                          "length": 60,
+                          "width": 40,
+                          "height": 10
+                        },
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "name": "Plate"
+                      },
+                      "diameter": 6,
+                      "depth": "through_all",
+                      "entry": [
+                        5,
+                        -5,
+                        5
+                      ],
+                      "direction": [
+                        0,
+                        0,
+                        -1
+                      ],
+                      "options": null
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Plate"
+                  },
+                  "diameter": 6,
+                  "depth": "through_all",
+                  "entry": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "direction": [
+                    0,
+                    0,
+                    -1
+                  ],
+                  "options": null
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Plate"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "primitives3d",
+          "title": "Primitives 3D",
+          "description": "Basic geometric shapes and target-dependent hole primitives.",
+          "order": 10
+        }
+      ],
+      "syntax": "placed_hole.copy()",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/hole_composition/ir.json",
+        "execution_evidence": "../examples/hole_composition/execution.json",
+        "verification_evidence": "../examples/hole_composition/verification.json",
+        "example_1_ir": "../api-examples/primitives3d.hole-copy/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.PlacedHole.copy",
+          "source": "src/forge/frontend/primitives3d/hole.py",
+          "line": 226
+        }
+      ]
+    },
+    {
+      "id": "primitives3d.hole-move",
+      "name": "move",
+      "form": "method",
+      "receiver": "placed_hole",
+      "summary": "Translate all entry points relatively without changing drill directions.",
+      "description": "Translate all entry points relatively without changing drill directions. The original is unchanged. The result remains unapplied until added to a receiver Shape. Composition and rotation require explicit directions; exact face-attached holes cannot be copied, transformed or composed. Rotation uses fixed numeric angles only; symbolic lengths and hole options remain editable. A composed intent is not a native feature-pattern source.",
+      "usage": [
+        {
+          "description": "Author one reusable pair.",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "x",
+          "type": "Scalar",
+          "default": 0,
+          "description": "Relative X displacement in mm."
+        },
+        {
+          "name": "y",
+          "type": "Scalar",
+          "default": 0,
+          "description": "Relative Y displacement in mm."
+        },
+        {
+          "name": "z",
+          "type": "Scalar",
+          "default": 0,
+          "description": "Relative Z displacement in mm."
+        }
+      ],
+      "returns": "PlacedHole",
+      "return_description": "Independent immutable placed drilling intent with preserved operation order.",
+      "examples": [
+        {
+          "name": "Copy, rotate and place a hole composition",
+          "file": "examples/hole_composition/model.py",
+          "expected_file": "examples/hole_composition/expected-ir.yml",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "hole",
+                  "source": {
+                    "geometry": {
+                      "type": "hole",
+                      "source": {
+                        "geometry": {
+                          "type": "box",
+                          "length": 60,
+                          "width": 40,
+                          "height": 10
+                        },
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "name": "Plate"
+                      },
+                      "diameter": 6,
+                      "depth": "through_all",
+                      "entry": [
+                        5,
+                        -5,
+                        5
+                      ],
+                      "direction": [
+                        0,
+                        0,
+                        -1
+                      ],
+                      "options": null
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Plate"
+                  },
+                  "diameter": 6,
+                  "depth": "through_all",
+                  "entry": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "direction": [
+                    0,
+                    0,
+                    -1
+                  ],
+                  "options": null
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Plate"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "primitives3d",
+          "title": "Primitives 3D",
+          "description": "Basic geometric shapes and target-dependent hole primitives.",
+          "order": 10
+        }
+      ],
+      "syntax": "placed_hole.move(x=0, y=0, z=0)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/hole_composition/ir.json",
+        "execution_evidence": "../examples/hole_composition/execution.json",
+        "verification_evidence": "../examples/hole_composition/verification.json",
+        "example_1_ir": "../api-examples/primitives3d.hole-move/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.PlacedHole.move",
+          "source": "src/forge/frontend/primitives3d/hole.py",
+          "line": 240
         }
       ]
     },
@@ -6229,7 +6619,295 @@
         {
           "symbol": "forge.Hole.on",
           "source": "src/forge/frontend/primitives3d/hole.py",
-          "line": 70
+          "line": 73
+        }
+      ]
+    },
+    {
+      "id": "primitives3d.hole-placed-at",
+      "name": "at",
+      "form": "method",
+      "receiver": "placed_hole",
+      "summary": "Place the first entry at an absolute owner-coordinate point.",
+      "description": "Place the first entry at an absolute owner-coordinate point. The original is unchanged. The result remains unapplied until added to a receiver Shape. Composition and rotation require explicit directions; exact face-attached holes cannot be copied, transformed or composed. Rotation uses fixed numeric angles only; symbolic lengths and hole options remain editable. A composed intent is not a native feature-pattern source.",
+      "usage": [
+        {
+          "description": "Author one reusable pair.",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "x",
+          "type": "Scalar",
+          "description": "Absolute X coordinate in mm."
+        },
+        {
+          "name": "y",
+          "type": "Scalar",
+          "description": "Absolute Y coordinate in mm."
+        },
+        {
+          "name": "z",
+          "type": "Scalar",
+          "description": "Absolute Z coordinate in mm."
+        }
+      ],
+      "returns": "PlacedHole",
+      "return_description": "Independent immutable placed drilling intent with preserved operation order.",
+      "examples": [
+        {
+          "name": "Copy, rotate and place a hole composition",
+          "file": "examples/hole_composition/model.py",
+          "expected_file": "examples/hole_composition/expected-ir.yml",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "hole",
+                  "source": {
+                    "geometry": {
+                      "type": "hole",
+                      "source": {
+                        "geometry": {
+                          "type": "box",
+                          "length": 60,
+                          "width": 40,
+                          "height": 10
+                        },
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "name": "Plate"
+                      },
+                      "diameter": 6,
+                      "depth": "through_all",
+                      "entry": [
+                        5,
+                        -5,
+                        5
+                      ],
+                      "direction": [
+                        0,
+                        0,
+                        -1
+                      ],
+                      "options": null
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Plate"
+                  },
+                  "diameter": 6,
+                  "depth": "through_all",
+                  "entry": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "direction": [
+                    0,
+                    0,
+                    -1
+                  ],
+                  "options": null
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Plate"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "primitives3d",
+          "title": "Primitives 3D",
+          "description": "Basic geometric shapes and target-dependent hole primitives.",
+          "order": 10
+        }
+      ],
+      "syntax": "placed_hole.at(x, y, z)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/hole_composition/ir.json",
+        "execution_evidence": "../examples/hole_composition/execution.json",
+        "verification_evidence": "../examples/hole_composition/verification.json",
+        "example_1_ir": "../api-examples/primitives3d.hole-placed-at/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.PlacedHole.at",
+          "source": "src/forge/frontend/primitives3d/hole.py",
+          "line": 233
+        }
+      ]
+    },
+    {
+      "id": "primitives3d.hole-rotate",
+      "name": "rotate",
+      "form": "method",
+      "receiver": "placed_hole",
+      "summary": "Rotate all entries and drill directions about the first entry in XYZ order.",
+      "description": "Rotate all entries and drill directions about the first entry in XYZ order. The original is unchanged. The result remains unapplied until added to a receiver Shape. Composition and rotation require explicit directions; exact face-attached holes cannot be copied, transformed or composed. Rotation uses fixed numeric angles only; symbolic lengths and hole options remain editable. A composed intent is not a native feature-pattern source.",
+      "usage": [
+        {
+          "description": "Author one reusable pair.",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "axis",
+          "type": "Axis | None",
+          "default": null,
+          "description": "Principal owner axis."
+        },
+        {
+          "name": "angle",
+          "type": "float | None",
+          "default": null,
+          "description": "Fixed degrees with axis."
+        },
+        {
+          "name": "x",
+          "type": "float | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Fixed degrees around owner X."
+        },
+        {
+          "name": "y",
+          "type": "float | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Fixed degrees around owner Y."
+        },
+        {
+          "name": "z",
+          "type": "float | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Fixed degrees around owner Z."
+        }
+      ],
+      "returns": "PlacedHole",
+      "return_description": "Independent immutable placed drilling intent with preserved operation order.",
+      "examples": [
+        {
+          "name": "Copy, rotate and place a hole composition",
+          "file": "examples/hole_composition/model.py",
+          "expected_file": "examples/hole_composition/expected-ir.yml",
+          "code": "from forge import Box, Hole, Vector\n\nseat = Hole(d=6, direction=Vector(0, 0, -1)).at(0, 0, 0) + Hole(\n    d=6, direction=Vector(0, 0, -1)\n).at(10, 0, 0)\nmodel = Box(60, 40, 10, name=\"Plate\") + seat.copy().at(0, -5, 5).rotate(z=90).move(x=5)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "hole",
+                  "source": {
+                    "geometry": {
+                      "type": "hole",
+                      "source": {
+                        "geometry": {
+                          "type": "box",
+                          "length": 60,
+                          "width": 40,
+                          "height": 10
+                        },
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "name": "Plate"
+                      },
+                      "diameter": 6,
+                      "depth": "through_all",
+                      "entry": [
+                        5,
+                        -5,
+                        5
+                      ],
+                      "direction": [
+                        0,
+                        0,
+                        -1
+                      ],
+                      "options": null
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Plate"
+                  },
+                  "diameter": 6,
+                  "depth": "through_all",
+                  "entry": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "direction": [
+                    0,
+                    0,
+                    -1
+                  ],
+                  "options": null
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Plate"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "primitives3d",
+          "title": "Primitives 3D",
+          "description": "Basic geometric shapes and target-dependent hole primitives.",
+          "order": 10
+        }
+      ],
+      "syntax": "placed_hole.rotate(axis=None, angle=None, *, x=None, y=None, z=None)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/hole_composition/ir.json",
+        "execution_evidence": "../examples/hole_composition/execution.json",
+        "verification_evidence": "../examples/hole_composition/verification.json",
+        "example_1_ir": "../api-examples/primitives3d.hole-rotate/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.PlacedHole.rotate",
+          "source": "src/forge/frontend/primitives3d/hole.py",
+          "line": 249
         }
       ]
     },
@@ -6348,13 +7026,10 @@
       "syntax": "OvalTube(width, depth, wall, h, *, anchor=Anchor.CENTER)",
       "support": {
         "Frontend": "available",
-        "SolidCraft": "observed",
+        "SolidCraft": "not verified",
         "Stub": "not verified"
       },
       "evidence": {
-        "ir_evidence": "../examples/tube_oval/ir.json",
-        "execution_evidence": "../examples/tube_oval/execution.json",
-        "verification_evidence": "../examples/tube_oval/verification.json",
         "example_1_ir": "../api-examples/primitives3d.oval-tube/1.json"
       },
       "implementation": [
@@ -6465,13 +7140,10 @@
       "syntax": "RectTube(width, depth, wall, h, *, anchor=Anchor.CENTER)",
       "support": {
         "Frontend": "available",
-        "SolidCraft": "observed",
+        "SolidCraft": "not verified",
         "Stub": "not verified"
       },
       "evidence": {
-        "ir_evidence": "../examples/tube_rect/ir.json",
-        "execution_evidence": "../examples/tube_rect/execution.json",
-        "verification_evidence": "../examples/tube_rect/verification.json",
         "example_1_ir": "../api-examples/primitives3d.rect-tube/1.json"
       },
       "implementation": [
@@ -6826,7 +7498,7 @@
         {
           "symbol": "forge.ThreadedHole.__init__",
           "source": "src/forge/frontend/primitives3d/hole.py",
-          "line": 169
+          "line": 172
         }
       ]
     },
@@ -7033,13 +7705,10 @@
       "syntax": "Tube(*, d, wall, h, axis=Axis.Z, anchor=Anchor.CENTER)",
       "support": {
         "Frontend": "available",
-        "SolidCraft": "observed",
+        "SolidCraft": "not verified",
         "Stub": "not verified"
       },
       "evidence": {
-        "ir_evidence": "../examples/tube_round/ir.json",
-        "execution_evidence": "../examples/tube_round/execution.json",
-        "verification_evidence": "../examples/tube_round/verification.json",
         "example_1_ir": "../api-examples/primitives3d.tube/1.json"
       },
       "implementation": [
@@ -7281,7 +7950,7 @@
         {
           "symbol": "forge.Sketch.circular_pattern",
           "source": "src/forge/frontend/sketch.py",
-          "line": 248
+          "line": 291
         }
       ]
     },
@@ -7592,7 +8261,7 @@
         {
           "symbol": "forge.SketchPattern.exclude",
           "source": "src/forge/frontend/sketch.py",
-          "line": 340
+          "line": 383
         }
       ]
     },
@@ -7816,7 +8485,7 @@
         {
           "symbol": "forge.Sketch.linear_pattern",
           "source": "src/forge/frontend/sketch.py",
-          "line": 159
+          "line": 202
         }
       ]
     },
@@ -7998,7 +8667,7 @@
         {
           "symbol": "forge.Sketch.mirror",
           "source": "src/forge/frontend/sketch.py",
-          "line": 269
+          "line": 312
         }
       ]
     },
@@ -8327,7 +8996,7 @@
         {
           "symbol": "forge.Sketch.rectangular_pattern",
           "source": "src/forge/frontend/sketch.py",
-          "line": 197
+          "line": 240
         }
       ]
     },
@@ -8638,7 +9307,7 @@
         {
           "symbol": "forge.SketchPattern.select",
           "source": "src/forge/frontend/sketch.py",
-          "line": 334
+          "line": 377
         }
       ]
     },
@@ -8647,7 +9316,7 @@
       "name": "Sketch",
       "form": "constructor",
       "summary": "Collect ordered 2D geometry on a plane, datum or native face.",
-      "description": "Collect ordered 2D geometry on a named plane. Sketch coordinates are local to the selected plane.\nA cardinal Shape datum supplies a construction frame; Shape.face(Faces.TOP)\nsupplies an actual native support. Face sketch coordinates use the native\nattachment frame. No implicit modification or Boolean.\nEntities can be changed only inside their active owner; the sketch freezes on exit.\nNo solid is produced.\n",
+      "description": "Collect ordered 2D geometry on a named plane. Sketch coordinates are local to the selected plane.\nA cardinal Shape datum supplies a construction frame; Shape.face(Faces.TOP)\nsupplies an actual native support. Face sketch coordinates use the native\nattachment frame. No implicit modification or Boolean.\nFor finite standard-plane extrusions, the normal-axis cap datums retain the\nauthored scalar extent: XY top/bottom, XZ front/back, YZ right/left.\nA historical cap remains owned by the original extrusion when a later\nfinite join or cut modifies the exact same material history. It does not\nselect a current outer face. Single unpatterned rectangle, rounded rectangle\nand circle extrusions also retain exact side extrema. Literal rigid rotation\ncarries the authored cardinal frame with the body. For extrusion-derived\nunions of supported operands with matching support normals, the current\ndatum uses the exact symbolic outer support of both operands. Arbitrary\ncontour sides, symbolic angular bases and general cut extrema remain unsupported.\nEntities can be changed only inside their active owner; the sketch freezes on exit.\nNo solid is produced. Standard-plane offset follows the right-handed normal (XZ normal is -Y).\n",
       "usage": [
         {
           "description": "Author one plate sketch.",
@@ -8668,6 +9337,14 @@
           "default_kind": "symbol",
           "description": "Named plane",
           "datum or native face reference.": null
+        },
+        {
+          "name": "offset",
+          "type": "Scalar",
+          "kind": "keyword-only",
+          "default": 0,
+          "unit": "mm",
+          "description": "Signed standard-plane normal displacement."
         }
       ],
       "returns": "Sketch",
@@ -8804,7 +9481,7 @@
           "order": 15
         }
       ],
-      "syntax": "Sketch(name='Sketch', plane=Plane.XY)",
+      "syntax": "Sketch(name='Sketch', plane=Plane.XY, *, offset=0)",
       "support": {
         "Frontend": "available",
         "SolidCraft": "observed",
@@ -8822,7 +9499,7 @@
         {
           "symbol": "forge.Sketch.__init__",
           "source": "src/forge/frontend/sketch.py",
-          "line": 45
+          "line": 47
         }
       ]
     },
@@ -11210,7 +11887,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.chamfer",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 583
+          "line": 588
         }
       ]
     },
@@ -11705,7 +12382,7 @@
       "form": "method",
       "receiver": "sketch",
       "summary": "Extrude an authored planar source into a solid.",
-      "description": "Create a solid Shape from the original planar intent. Explicit + or -\nselects the geometric operation. For through_all=True, subtract from the\nexact support body; no independent infinite solid. Explicit Face support\nremains unchanged. The bounded cardinal datum path preserves its authored\nframe, with native face history when equivalent or an associative explicit\ndatum plane when qualified. See the Step0073 design log.\nA scalar distance follows the sketch normal (negative reverses it).\nDirection.BOTH splits total thickness equally. A tuple defines independent\nsigned extent bounds spanning zero.\nExplicit profiles select the closed material region containing each local\nXY point; a point is not a radius or a selection area. Nested boundaries\ndivide the sketch into distinct regions. In a centered 60 x 40 rectangle\nwith a centered diameter-8 circle, (-20, 0) selects the outer region\n(plate with hole), (0, 0) selects the disk, and both points select the\nentire rectangle. Pattern handles select fixed initial grid identities;\nunlike suppress, they do not change the sketch.\nIndependent profiles use XY. Explicit Sketch preserves the authored plane.\nNative support is restricted to simple closed sketch regions and strictly\nnested pairs of rectangles/circles until general planar regions are proven.\nKeep a through-all cut extrusion in a variable, subtract it from its receiver,\nthen pass that exact variable to the body pattern to repeat the native cut.\nScalar extrusion distance may retain a parameter expression; tuple bounds\ncurrently remain literal.\n",
+      "description": "Create a solid Shape from the original planar intent. Explicit + or -\nselects the geometric operation. For through_all=True, subtract from the\nexact support body; no independent infinite solid. Explicit Face support\nremains unchanged. The bounded cardinal datum path preserves its authored\nframe, with native face history when equivalent or an associative explicit\ndatum plane when qualified. See the Step0073 design log.\nFinite joins and cuts on a supported extrusion's historical datum use\nits original associative frame and the current exact material receiver.\nExact simple-profile side datums, literal rotation and bounded union\nsupports follow the Sketch contract. This is distinct from through-all.\nGeneral cut/intersection extrema and arbitrary contour-side support are\nnot inferred from initial native geometry.\nA scalar distance follows the sketch normal (negative reverses it).\nDirection.BOTH splits total thickness equally. A tuple defines independent\nsigned extent bounds spanning zero.\nExplicit profiles select the closed material region containing each local\nXY point; a point is not a radius or a selection area. Nested boundaries\ndivide the sketch into distinct regions. In a centered 60 x 40 rectangle\nwith a centered diameter-8 circle, (-20, 0) selects the outer region\n(plate with hole), (0, 0) selects the disk, and both points select the\nentire rectangle. Pattern handles select fixed initial grid identities;\nunlike suppress, they do not change the sketch.\nIndependent profiles use XY. Explicit Sketch preserves the authored plane.\nNative support is restricted to simple closed sketch regions and strictly\nnested pairs of rectangles/circles until general planar regions are proven.\nKeep a through-all cut extrusion in a variable, subtract it from its receiver,\nthen pass that exact variable to the body pattern to repeat the native cut.\nScalar extrusion distance may retain a parameter expression; tuple bounds\ncurrently remain literal.\n",
       "usage": [
         {
           "description": "Extrude the source into a solid.",
@@ -12323,7 +13000,7 @@
         {
           "symbol": "forge.Sketch.extrude",
           "source": "src/forge/frontend/sketch.py",
-          "line": 106
+          "line": 115
         }
       ]
     },
@@ -12490,7 +13167,7 @@
         {
           "symbol": "forge.feature",
           "source": "src/forge/frontend/features/feature.py",
-          "line": 64
+          "line": 66
         }
       ]
     },
@@ -12788,7 +13465,247 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.fillet",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 563
+          "line": 568
+        }
+      ]
+    },
+    {
+      "id": "features.loft",
+      "name": "Loft",
+      "form": "function",
+      "summary": "Connect two completed closed sketch sections with one native solid loft.",
+      "description": "Pass two distinct completed sketches from the same owner, on parallel\nprincipal planes at distinct signed normal offsets. Each must define a\nsingle closed region. Authored section order and symbolic offsets remain\neditable. An unnamed untransformed tool can join or cut an exact receiver\nusing + or -. No rails, open sections or sampled extrusions.\n",
+      "usage": [
+        {
+          "description": "Create a circular frustum.",
+          "code": "from forge import Circle2D, Loft, Sketch\n\nwith Sketch(\"Foot\") as foot:\n    Circle2D(r=8)\nwith Sketch(\"Tip\", offset=12) as tip:\n    Circle2D(r=4)\nmodel = Loft([foot, tip], name=\"Frustum\")\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "sections",
+          "type": "list[Sketch]",
+          "description": "Exactly two ordered completed standalone sketches."
+        },
+        {
+          "name": "name",
+          "type": "str | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "New standalone body label."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "The authored loft shape.",
+      "examples": [
+        {
+          "name": "Circular frustum",
+          "file": "examples/loft_frustum/model.py",
+          "expected_file": "examples/loft_frustum/expected-ir.yml",
+          "code": "from forge import Circle2D, Loft, Sketch\n\nwith Sketch(\"Foot\") as foot:\n    Circle2D(r=8)\nwith Sketch(\"Tip\", offset=12) as tip:\n    Circle2D(r=4)\nmodel = Loft([foot, tip], name=\"Frustum\")\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "loft",
+                  "sections": [
+                    {
+                      "type": "sketch",
+                      "name": "Foot",
+                      "plane": "XY",
+                      "entities": [
+                        {
+                          "type": "circle2d",
+                          "diameter": 16,
+                          "position": [
+                            0,
+                            0
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "sketch",
+                      "name": "Tip",
+                      "plane": "XY",
+                      "entities": [
+                        {
+                          "type": "circle2d",
+                          "diameter": 8,
+                          "position": [
+                            0,
+                            0
+                          ]
+                        }
+                      ],
+                      "offset": 12
+                    }
+                  ]
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Frustum"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "features",
+          "title": "Features",
+          "description": "Construct solid geometry from authored planar intent.",
+          "order": 16
+        }
+      ],
+      "syntax": "Loft(sections, *, name=None)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/loft_frustum/ir.json",
+        "execution_evidence": "../examples/loft_frustum/execution.json",
+        "verification_evidence": "../examples/loft_frustum/verification.json",
+        "example_1_ir": "../api-examples/features.loft/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.Loft",
+          "source": "src/forge/frontend/loft.py",
+          "line": 11
+        }
+      ]
+    },
+    {
+      "id": "features.revolve",
+      "name": "revolve",
+      "form": "method",
+      "receiver": "sketch",
+      "summary": "Revolve one closed sketch profile around a coplanar axis.",
+      "description": "Create an exact native editable solid. A completed standalone Sketch must\ncontain one closed profile. A shifted plane requires an explicit AxisLine\nwith matching symbolic normal coordinate. Positive angle up to 360 degrees;\nsym splits the total sweep. Apply an unnamed untransformed tool with + or -\nfor one native join or cut on the receiver. The existing pattern source\ncan select a direct applied revolve cut or join.\n",
+      "usage": [
+        {
+          "description": "Turn a cylinder around X.",
+          "code": "from forge import Axis, Plane, Rectangle2D, Sketch\n\nwith Sketch(\"Radial\", plane=Plane.XZ) as profile:\n    Rectangle2D(10, 4).move(x=5, y=2)\nmodel = profile.revolve(axis=Axis.X, name=\"Turned\")\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "axis",
+          "type": "Axis | AxisLine",
+          "kind": "keyword-only",
+          "description": "Coplanar owner-local axis."
+        },
+        {
+          "name": "angle",
+          "type": "Scalar",
+          "kind": "keyword-only",
+          "default": 360,
+          "unit": "deg",
+          "description": "Positive total sweep."
+        },
+        {
+          "name": "sym",
+          "type": "bool",
+          "kind": "keyword-only",
+          "default": false,
+          "description": "Sweep equally to both sides."
+        },
+        {
+          "name": "name",
+          "type": "str | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "New standalone body label."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "The authored revolution shape.",
+      "examples": [
+        {
+          "name": "Turned cylinder",
+          "file": "examples/revolve_cylinder/model.py",
+          "expected_file": "examples/revolve_cylinder/expected-ir.yml",
+          "code": "from forge import Axis, Plane, Rectangle2D, Sketch\n\nwith Sketch(\"Radial\", plane=Plane.XZ) as profile:\n    Rectangle2D(10, 4).move(x=5, y=2)\n\nmodel = profile.revolve(axis=Axis.X, name=\"Turned\")\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "revolve",
+                  "source": {
+                    "type": "sketch",
+                    "name": "Radial",
+                    "plane": "XZ",
+                    "entities": [
+                      {
+                        "type": "rectangle2d",
+                        "length": 10,
+                        "width": 4,
+                        "position": [
+                          5,
+                          2
+                        ]
+                      }
+                    ]
+                  },
+                  "axis": {
+                    "origin": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "direction": [
+                      1,
+                      0,
+                      0
+                    ]
+                  },
+                  "angle": 360,
+                  "sym": false
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Turned"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "features",
+          "title": "Features",
+          "description": "Construct solid geometry from authored planar intent.",
+          "order": 16
+        }
+      ],
+      "syntax": "sketch.revolve(*, axis, angle=360, sym=False, name=None)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/revolve_cylinder/ir.json",
+        "execution_evidence": "../examples/revolve_cylinder/execution.json",
+        "verification_evidence": "../examples/revolve_cylinder/verification.json",
+        "example_1_ir": "../api-examples/features.revolve/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "forge.Sketch.revolve",
+          "source": "src/forge/frontend/sketch.py",
+          "line": 168
         }
       ]
     },
@@ -12972,7 +13889,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.circular_pattern",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 498
+          "line": 503
         }
       ]
     },
@@ -13278,7 +14195,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.linear_pattern",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 426
+          "line": 431
         }
       ]
     },
@@ -13508,7 +14425,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.path_pattern",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 525
+          "line": 530
         }
       ]
     },
@@ -13968,7 +14885,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.rectangular_pattern",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 452
+          "line": 457
         }
       ]
     },
@@ -14067,7 +14984,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.shell",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 605
+          "line": 610
         }
       ]
     },
@@ -14177,7 +15094,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.align",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 348
+          "line": 353
         }
       ]
     },
@@ -14394,7 +15311,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.at",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 266
+          "line": 271
         }
       ]
     },
@@ -14690,7 +15607,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.attach",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 297
+          "line": 302
         }
       ]
     },
@@ -14802,7 +15719,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.mirror",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 182
+          "line": 187
         }
       ]
     },
@@ -15184,7 +16101,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.move",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 117
+          "line": 122
         }
       ]
     },
@@ -15737,7 +16654,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.on",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 323
+          "line": 328
         }
       ]
     },
@@ -15988,7 +16905,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.rotate",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 146
+          "line": 151
         }
       ]
     },
@@ -16195,7 +17112,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.copy",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 254
+          "line": 259
         }
       ]
     },
@@ -16351,7 +17268,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.face",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 374
+          "line": 379
         }
       ]
     },
@@ -16550,7 +17467,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.name",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 197
+          "line": 202
         }
       ]
     },
@@ -16755,7 +17672,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.rename",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 201
+          "line": 206
         }
       ]
     },
@@ -17119,7 +18036,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.with_appearance",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 240
+          "line": 245
         }
       ]
     },
@@ -17214,7 +18131,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.with_material",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 220
+          "line": 225
         }
       ]
     },
@@ -17706,7 +18623,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.__sub__",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 91
+          "line": 96
         }
       ]
     },
@@ -18075,7 +18992,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.__and__",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 106
+          "line": 111
         }
       ]
     },
@@ -18538,7 +19455,7 @@
         {
           "symbol": "forge.frontend.primitives3d.shape.Shape.__or__",
           "source": "src/forge/frontend/primitives3d/shape.py",
-          "line": 85
+          "line": 90
         }
       ]
     },
@@ -23225,6 +24142,42 @@
       "name": "Axis"
     },
     {
+      "symbol": "forge.AxisLine",
+      "canonical_symbol": "forge.frontend.axis_line.AxisLine",
+      "source": "src/forge/frontend/axis_line.py",
+      "line": 12,
+      "description": "A fixed direction through a possibly parametric owner-local point.",
+      "concept": "geometry.axisline",
+      "group": "Geometric values",
+      "backend_execution": "not present",
+      "members": [
+        {
+          "name": "__init__",
+          "signature": "__init__(direction: Axis | Vector, origin: tuple[Scalar, Scalar, Scalar]) -> None",
+          "description": "Create a line in the current owner frame.\n\nArgs:\n    direction: Principal Axis or fixed nonzero Vector.\n    origin: XYZ coordinates in mm, retaining length expressions."
+        }
+      ],
+      "fields": [
+        {
+          "name": "direction",
+          "type": "Axis | Vector"
+        },
+        {
+          "name": "origin",
+          "type": "tuple[Scalar, Scalar, Scalar]"
+        }
+      ],
+      "value_type": "dataclass",
+      "usage": [
+        {
+          "description": "Revolve around a shifted coplanar axis.",
+          "code": "from forge import Axis, AxisLine, Plane, Rectangle2D, Sketch\n\nwith Sketch(\"Turned\", plane=Plane.XY, offset=5) as profile:\n    Rectangle2D(10, 4).move(x=5, y=2)\nmodel = profile.revolve(axis=AxisLine(Axis.X, origin=(0, 0, 5)))\n"
+        }
+      ],
+      "constructor": "AxisLine(direction: Axis | Vector, origin: tuple[Scalar, Scalar, Scalar])",
+      "name": "AxisLine"
+    },
+    {
       "symbol": "forge.Direction",
       "canonical_symbol": "forge.shared.geometry.direction.Direction",
       "source": "src/forge/shared/geometry/direction.py",
@@ -23515,12 +24468,17 @@
       "symbol": "forge.Reference",
       "canonical_symbol": "forge.ir.shape.Reference",
       "source": "src/forge/ir/shape.py",
-      "line": 815,
+      "line": 876,
       "description": "An object-owned named datum; its frame follows the owner snapshot.",
       "concept": "geometry.reference",
       "group": "Geometric values",
       "backend_execution": "not present",
       "members": [
+        {
+          "name": "extrusion_datum",
+          "signature": "extrusion_datum() -> tuple[ScalarXYZ, Frame]",
+          "description": "Resolve an authored extrusion datum with its scalar dependencies."
+        },
         {
           "name": "orientation_frame",
           "signature": "orientation_frame() -> Frame",
@@ -23550,6 +24508,10 @@
         {
           "name": "name",
           "type": "Literal['origin', 'center', 'top', 'bottom', 'left', 'right', 'front', 'back']"
+        },
+        {
+          "name": "is_extrusion_datum",
+          "type": "bool"
         }
       ],
       "value_type": "dataclass",
@@ -23557,9 +24519,13 @@
         {
           "description": "Use object-owned named references without manually constructing them.",
           "code": "from forge import Box, Cylinder\n\nbox = Box(60, 40, 10)\ncyl = Cylinder(d=8, h=20)\nmodel = box + cyl.attach(box.right, cyl.bottom)\n"
+        },
+        {
+          "description": "Keep a historical base cap for a finite cut after a later join.",
+          "code": "from forge import Circle2D, Direction, Plane, Rectangle2D, Sketch\n\ndepth_mm = 10\nwith Sketch(\"Base\", plane=Plane.XZ) as sketch:\n    Rectangle2D(60, 40)\nbase = sketch.extrude(depth_mm)\nwith Sketch(\"Guide\", plane=base.back) as sketch:\n    Rectangle2D(20, 10)\nbody = base + sketch.extrude(3)\nwith Sketch(\"Marks\", plane=base.front) as sketch:\n    Circle2D(d=4).move(x=15)\nmodel = body - sketch.extrude(2, dir=Direction.NEGATIVE)\n"
         }
       ],
-      "constructor": "Reference(owner: ShapeIR, name: Literal['origin', 'center', 'top', 'bottom', 'left', 'right', 'front', 'back'])",
+      "constructor": "Reference(owner: ShapeIR, name: Literal['origin', 'center', 'top', 'bottom', 'left', 'right', 'front', 'back'], is_extrusion_datum: bool)",
       "name": "Reference"
     },
     {
