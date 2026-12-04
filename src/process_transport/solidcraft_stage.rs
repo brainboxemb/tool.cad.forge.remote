@@ -42,6 +42,11 @@ struct Session{
 
 impl Session{
     fn start(cli:&Path,workspace:&Path,reopen:Option<&Path>,deadline:Instant)->Result<Self,Failure>{
+        Self::start_bounded(cli,workspace,reopen,deadline,6,16,16*1024)
+    }
+
+    fn start_bounded(cli:&Path,workspace:&Path,reopen:Option<&Path>,deadline:Instant,
+                     requests:usize,frames:usize,total_in:usize)->Result<Self,Failure>{
         if Instant::now()>=deadline{return Err(Failure::ReadTimeout);}
         let mut command=crate::process::quiet_command(cli);
         command.args(["mcp","--headless","--structured","--all-tools","--allow-path"]).arg(workspace)
@@ -50,9 +55,9 @@ impl Session{
             .env_remove("FORGE_REMOTE_MCP_TOKEN")
             .env_remove("SOLIDCRAFT_CONTROL_TOKEN");
         if let Some(path)=reopen{command.arg("--in").arg(path);}
-        let limits=Limits{request:4096,reply:HANDSHAKE_FRAME,total_in:16*1024,
+        let limits=Limits{request:4096,reply:HANDSHAKE_FRAME,total_in,
             total_out:HANDSHAKE_TOTAL+CALLBACK_TOTAL+CALLBACK_FRAME,stderr:64*1024,
-            requests:6,frames:16,call:CALL,run:RUN,cleanup:Duration::from_secs(3)};
+            requests,frames,call:CALL,run:RUN,cleanup:Duration::from_secs(3)};
         let mut session=Self{peer:Peer::launch_group(command,limits)?,next:1,
             handshake_bytes:0,callback_bytes:0,notifications:0,run_deadline:deadline};
         let init=session.request("initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},
@@ -387,4 +392,70 @@ fn typed_box_checks_dimensions_names_and_actual_measurement(){
     spec.name="Valid".into();spec.dimensions[1]=0.0;assert!(!spec.valid());
     spec.dimensions[1]=21.0;spec.corner[0]=10000.0;assert!(!spec.valid());
     spec.corner[0]=0.0;spec.dimensions[2]=f64::NAN;assert!(!spec.valid());
+}
+
+
+#[test]
+#[ignore="requires checksum-qualified actual SolidCraft; run staging-host-adapter profile"]
+fn actual_host_parametric_box(){
+    // Trusted fixed qualification only. No guest or desktop command authority.
+    let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
+    assert!(cli.is_absolute()&&cli.is_file());
+    let workspace=tempfile::tempdir().unwrap();
+    let root=workspace.path().canonicalize().unwrap();
+    let path=root.join("parameter-box.sc");
+    let deadline=Instant::now()+RUN;
+    let before=BoxInput{dimensions:[60.0,40.0,10.0],corner:[-30.0,-20.0,-5.0],name:BODY.into()};
+    let after=BoxInput{dimensions:[80.0,40.0,10.0],corner:[-40.0,-20.0,-5.0],name:BODY.into()};
+    let mut stage=Session::start_bounded(&cli,&root,None,deadline,12,28,32*1024).unwrap();
+    let declared=stage.tool("execute",json!({"command":"parameters.add","params":{
+        "name":"width_mm","expression":60,"unit":"mm"}}),Budget::Callback,deadline).unwrap();
+    assert_eq!(declared["name"],"width_mm","{declared}");
+    assert_eq!(declared["unit"],"mm","{declared}");
+    assert_eq!(declared["value"].as_f64(),Some(60.0),"{declared}");
+    let body=stage.tool("execute",json!({"command":"solid.box","params":{
+        "length":"width_mm","width":40,"height":10,"center":[0,0,0],
+        "body_name":BODY,"operation":"new"}}),Budget::Callback,deadline).unwrap();
+    assert_eq!(body["created_bodies"],json!([BODY]));
+    let measured=stage.measure(&before,deadline).unwrap();
+    stage.save(&path,deadline).unwrap();
+    let staged=stage.finish().unwrap();
+    let saved=read_saved(&path).unwrap();
+    let mut reopened=Session::start_bounded(&cli,&root,Some(&path),deadline,12,28,32*1024).unwrap();
+    let read_rows=|session:&mut Session|{
+        session.tool("execute",json!({"command":"parameters.list","params":{"filter":"all"}}),Budget::HostOnly,deadline).unwrap()
+    };
+    let find_width=|table:&Value|->Value{
+        let rows=table["parameters"].as_array().expect("native parameter rows");
+        let matches:Vec<_>=rows.iter().filter(|row|row["name"]=="width_mm").collect();
+        assert_eq!(matches.len(),1,"{table}");
+        assert_eq!(matches[0]["source"],"user");
+        assert_eq!(matches[0]["unit"],"mm");
+        assert_eq!(matches[0]["error"],Value::Null);
+        matches[0].clone()
+    };
+    let initial_rows=read_rows(&mut reopened);
+    let initial=find_width(&initial_rows);
+    assert_eq!(initial["display_value"].as_f64(),Some(60.0));
+    assert!(initial["used_by"].as_array().is_some_and(|rows|!rows.is_empty()),"{initial}");
+    assert_eq!(reopened.measure(&before,deadline).unwrap(),measured);
+    let change=reopened.tool("execute",json!({"command":"parameters.change","params":{
+        "changes":{"width_mm":"80"}}}),Budget::HostOnly,deadline).unwrap();
+    assert_eq!(change["errors"],json!([]),"{change}");
+    let changed_rows=read_rows(&mut reopened);
+    let changed=find_width(&changed_rows);
+    assert_eq!(changed["display_value"].as_f64(),Some(80.0));
+    assert_eq!(changed["used_by"],initial["used_by"]);
+    let recomputed=reopened.measure(&after,deadline).unwrap();
+    let finished=reopened.finish().unwrap();
+    assert_eq!(read_saved(&path).unwrap(),saved);
+    assert!(!super::QUARANTINED.load(std::sync::atomic::Ordering::Acquire));
+    let evidence=json!({"result":"passed","scope":"trusted native parameter fixture only",
+        "stage":staged,"reopen":finished,"declaration":declared,
+        "parameter_before":initial,"parameter_after":changed,
+        "geometry_before":measured,"geometry_after":recomputed,
+        "saved_file_unchanged":true,"published":false});
+    std::fs::create_dir_all("build").unwrap();
+    std::fs::write("build/staging-parameter-evidence.json",evidence.to_string()).unwrap();
+    println!("{evidence}");
 }
