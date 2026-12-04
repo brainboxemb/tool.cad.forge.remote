@@ -126,7 +126,7 @@ class StructureTests(unittest.TestCase):
             "consumer": "full-native-v1", "consumer-native": "full-native-v1",
             "full": "full-native-v1", "platform": "full-native-v1",
             "preview": "full-native-v1", "qualify": "full-native-v1",
-            "assistant-preview": "full-assistant-v1", "assistant-preview-win": "full-assistant-v1",
+            "assistant-preview": "full", "assistant-preview-win": "full",
         }
         for profile, lane in expected.items():
             actions = resolve(config["actions"], config["profiles"][profile]["actions"])
@@ -139,7 +139,7 @@ class StructureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "outputs"
             write_outputs(output, plan)
-            self.assertIn("rust_cache_lane=full-assistant-v1", output.read_text())
+            self.assertIn("rust_cache_lane=full", output.read_text())
         action = (Path(".github/actions/build/action.yml")).read_text(encoding="utf-8")
         self.assertIn("shared-key: ${{ steps.plan.outputs.rust_cache_lane }}", action)
         self.assertIn("inputs-v2-${{ runner.os }}-${{ steps.plan.outputs.cache_lane }}-", action)

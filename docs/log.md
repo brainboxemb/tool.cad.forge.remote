@@ -200,3 +200,7 @@ Remote #152 warm combined Assistant preview [47290582256](https://github.com/bra
 ## 2026-12-04 — repository documentation baseline
 
 #166 merged at `5a8b24920b5e778d8ae8ab3cc8a930e9220a3393`. Exact head `6c5277e1854b49a2308cd467a2f5d6e1845b62e9`, Linux fast [47307494423](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47307494423), job 144954286007: 47 controller tests, 109 core tests (eight separately gated ignored), six explicit protocol stub tests passed. 64 legacy documents renamed with original blob SHAs, ten numbered IDs retained; current/portable links and index checked. No product source, runtime pin or manual platform acceptance from this gate.
+
+## 2026-12-04 — independent parameter/control modules and CI discovery correction
+
+#172 merged at `8eb41fab` after Linux mcp-ui 47309082054 and fast 47309715555. #168 merged at `26cde232` after native Linux/Windows 47308023027, mcp-ui 47309382035 and combined fast 47311041400. Neither changes Runtime or pins. Correction to earlier #166/#170 documentation evidence: the controller discovered only test_build_*.py; test_documentation.py was present but not executed. #174 first candidate renames it into the actual inventory, adds per-command timing and passed fast 47311389865 (52 Python controller tests including four documentation checks and one timing test). Preserve this correction rather than silently reinterpret prior green gates.

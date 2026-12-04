@@ -28,11 +28,13 @@ class Build:
         self.logs = self.output / "logs"
         self.logs.mkdir(parents=True, exist_ok=True)
         self.report = {"profile": profile, "platform": SYSTEM[platform.system()],
-                       "toolchain": config["toolchain"], "result": "failed", "actions": []}
+                       "toolchain": config["toolchain"], "result": "failed", "actions": [], "commands": []}
+        self._current_action = "standalone"
 
     def run(self):
         try:
             for name in self.actions:
+                self._current_action = name
                 started = time.monotonic()
                 entry = {"name": name, "result": "failed"}
                 self.report["actions"].append(entry)
@@ -294,6 +296,17 @@ class Build:
         (self.output / "report.json").write_text(json.dumps(self.report, indent=2), encoding="utf-8")
 
     def _command(self, label, *args, env=None):
+        """Measure each subprocess separately, including failures and timeouts."""
+        entry = {"name": label, "action": self._current_action, "result": "failed"}
+        self.report["commands"].append(entry)
+        started = time.monotonic()
+        try:
+            self._execute_command(label, *args, env=env)
+            entry["result"] = "passed"
+        finally:
+            entry["seconds"] = round(time.monotonic() - started, 3)
+
+    def _execute_command(self, label, *args, env=None):
         command = [str(arg) for arg in args]
         env = dict(os.environ if env is None else env)
         env["PYTHONIOENCODING"] = "utf-8"

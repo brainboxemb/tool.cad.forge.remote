@@ -62,7 +62,7 @@ def rust_cache_lane(actions) -> str:
     """
     actions = set(actions)
     if "desktop-build" in actions:
-        return "full-assistant-v1" if assistant_desktop(actions) else "full-native-v1"
+        return "full" if assistant_desktop(actions) else "full-native-v1"
     if "mcp-ui-build" in actions:
         return "ui-mcp-v1"
     if "ui-build" in actions:
