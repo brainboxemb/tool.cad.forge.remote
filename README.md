@@ -4,7 +4,7 @@ A native Rust document editor for ForgeScript with optional Assistant, model dia
 
 ## Current development baseline
 
-The active development documentation is on [`dev`](https://github.com/brainboxemb/tool.cad.forge.remote/tree/dev/docs); `main` is a stable snapshot, not yet a qualified product release. The current development configuration pins Forge DEV Step0077, SolidCraft 0.54.1 and Rust 1.99.1 (see [ci.yml](ci.yml) and [handoff](docs/handoff.md)). Cargo version 0.1.0 is not a published release.
+The active development documentation is on [`dev`](https://github.com/brainboxemb/tool.cad.forge.remote/tree/dev/docs); `main` is a stable snapshot, not yet a qualified product release. The current development configuration pins Forge DEV Step0103, SolidCraft 0.54.1 and Rust 1.99.1 (see [ci.yml](ci.yml) and [handoff](docs/handoff.md)). Cargo version 0.1.0 is not a published release.
 
 - Edit and save multiple ForgeScript documents; explicitly connect to SolidCraft and run trusted local source in a private geometry session. Verified output opens in a separate CAD tab.
 - The Assistant preview adds a docked/native-window Assistant, session-scoped model authoring and isolated WASM syntax/model validation. Validation does not execute CAD. The current package requires its matching validation worker.
