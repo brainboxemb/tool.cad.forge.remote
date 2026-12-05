@@ -17,6 +17,7 @@ from native_schedule import run_cases
 from solidcraft_host import executable
 import flange_geometry
 import enum_geometry
+import s103_geometry
 
 
 def worker(remote, cli, source, workspace):
@@ -279,6 +280,13 @@ def positive_case(remote, cli, flange_contract, name, source, volumes, root):
             entry["enum_trace"]=enum_geometry.verify_trace(trace,variant)
             entry["enum_geometry"]=enum_geometry.verify_staged_edit(
                 native_commands,parameter_stage,remote,cli,root,design,variant)
+        if name in ("assembly_decorator", "tapered_box", "native_boss"):
+            entry["s103_geometry"] = s103_geometry.verify_geometry(
+                name, results[0], lambda commands: native_commands(cli, design, commands))
+        if name == "native_boss":
+            assert trace.count("→ tools/call execute plastic.boss") == 1, trace
+            entry["staged_boss_edit"] = s103_geometry.verify_boss_edit(
+                native_commands, parameter_stage, remote, cli, root, design)
         entry["result"] = "passed"
     except Exception as exc:
         entry["error"] = str(exc)
@@ -341,6 +349,11 @@ def main():
         "bolted_flange": ((fixtures / "bolted_flange.py").read_text(encoding="utf-8"),
                           [flange_contract["bodies"][0]["volume_mm3"]]),
     }
+    cases.update({
+        "assembly_decorator": ((fixtures / "assembly_decorator.py").read_text(encoding="utf-8"), [24000, 24000]),
+        "tapered_box": ((fixtures / "tapered_box.py").read_text(encoding="utf-8"), [12000 + 5 * (2400 - 500 + 100 / 3)]),
+        "native_boss": ((fixtures / "native_boss.py").read_text(encoding="utf-8"), [s103_geometry.boss_volume(8)]),
+    })
     cases.update({f"component_enum_{variant}":(source,[enum_geometry.volume(variant)])
                   for variant,source in enum_geometry.sources().items()})
     negative = {

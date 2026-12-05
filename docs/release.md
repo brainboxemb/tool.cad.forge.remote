@@ -24,7 +24,7 @@ If a future versioned Runtime release is used, preserve the immutable resolved r
 
 ## Current packaging contract (implemented)
 
-The existing build controller creates `build/preview/` only after checking the exact executable against native-headless-evidence.json. All 21 currently required native cases must be present and passed; the app's embedded identity must equal build/build-identity.json, checkout revision and runtime pin. A changed binary or stale evidence is rejected.
+The existing build controller creates `build/preview/` only after checking the exact executable against native-headless-evidence.json. All 24 required native cases must be present and passed; the app's embedded identity must equal build/build-identity.json, checkout revision and runtime pin. A changed binary or stale evidence is rejected.
 
 | Manifest status | Contents and gates |
 | --- | --- |

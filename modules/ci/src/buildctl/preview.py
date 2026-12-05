@@ -16,6 +16,7 @@ REQUIRED_NATIVE_CASES = frozenset({
     "shape_pattern_linear", "shape_pattern_rectangular", "shape_pattern_circular",
     "direct_vent_pattern", "bolted_flange",
     "component_enum_fillet", "component_enum_chamfer", "component_enum_sharp",
+    "assembly_decorator", "tapered_box", "native_boss",
 })
 
 

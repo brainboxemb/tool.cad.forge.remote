@@ -15,7 +15,8 @@ NATIVE_CASES = ("box", "parametric_box", "sketch_plate", "component",
                 "consumer_plate", "consumer_bracket", "hole_face", "face_through",
                 "shape_pattern_linear", "shape_pattern_rectangular", "shape_pattern_circular",
                 "direct_vent_pattern", "bolted_flange",
-                "component_enum_fillet", "component_enum_chamfer", "component_enum_sharp")
+                "component_enum_fillet", "component_enum_chamfer", "component_enum_sharp",
+                "assembly_decorator", "tapered_box", "native_boss")
 
 
 class PreviewTests(unittest.TestCase):
@@ -58,6 +59,7 @@ class PreviewTests(unittest.TestCase):
             for cases in ({"box": {"result": "passed"}},
                           {k:v for k,v in complete.items() if not k.startswith("component_enum_")},
                           dict(complete, component_enum_sharp={"result": "failed"}),
+                          {k:v for k,v in complete.items() if k != "native_boss"},
                           dict(complete, syntax_error={"result": "failed"}),
                           dict(complete, unexpected={"result": "passed"})):
                 (root / "native-headless-evidence.json").write_text(json.dumps({
