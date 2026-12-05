@@ -57,7 +57,7 @@ class HostGraphTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare_host_graphs({common, optional}, graph)
 
-    def test_explicit_lock_refresh_uses_qualified_seed_and_rolls_back(self):
+    def test_explicit_lock_refresh_preserves_existing_seed_and_rolls_back(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             runtime = root / "runtime"
@@ -82,7 +82,7 @@ class HostGraphTests(unittest.TestCase):
                     if "--locked" in args[0]:
                         self.assertEqual(lock.read_bytes(), b"generated")
                     else:
-                        self.assertEqual(lock.read_bytes(), b"qualified upstream")
+                        self.assertEqual(lock.read_bytes(), b"previous candidate")
                         lock.write_bytes(b"generated")
                 cargo.side_effect = resolve
                 verify.side_effect = ValueError("unqualified graph")
@@ -94,4 +94,17 @@ class HostGraphTests(unittest.TestCase):
                 wasm_cad.lock(refresh=True)
                 self.assertEqual(lock.read_bytes(), b"generated")
                 self.assertEqual((output / "wasm-cad-Cargo.lock").read_bytes(), b"generated")
+                self.assertEqual((runtime / "Cargo.lock").read_bytes(), b"qualified upstream")
+                # New lock bootstrap must still use the independently qualified upstream seed.
+                lock.unlink()
+                def bootstrap(*args, **kwargs):
+                    if "--locked" in args[0]:
+                        self.assertEqual(lock.read_bytes(), b"generated bootstrap")
+                    else:
+                        self.assertEqual(lock.read_bytes(), b"qualified upstream")
+                        lock.write_bytes(b"generated bootstrap")
+                cargo.side_effect = bootstrap
+                wasm_cad.lock()
+                self.assertEqual(lock.read_bytes(), b"generated bootstrap")
+                self.assertEqual((output / "wasm-cad-Cargo.lock").read_bytes(), b"generated bootstrap")
                 self.assertEqual((runtime / "Cargo.lock").read_bytes(), b"qualified upstream")

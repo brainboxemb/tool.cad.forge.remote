@@ -42,8 +42,11 @@ def lock(*, refresh=False):
         raise ValueError("Explicit refresh requires an existing experimental lock")
     previous = LOCK.read_bytes() if refresh else None
     try:
-        # Seed from the qualified upstream lock, never from a manually combined graph.
-        shutil.copyfile(RUNTIME / "Cargo.lock", LOCK)
+        # Bootstrap from the qualified upstream lock. On refresh retain the
+        # existing committed graph so unrelated registry releases cannot drift
+        # into the resolution. Cargo and verify_lock still qualify the result.
+        if not refresh:
+            shutil.copyfile(RUNTIME / "Cargo.lock", LOCK)
         for flags in ([],["--locked"]):
             subprocess.run(["cargo","metadata","--manifest-path",str(QUALIFICATION/"Cargo.toml"),
                             "--format-version","1",*flags],cwd=ROOT,check=True,timeout=600,
