@@ -19,3 +19,7 @@ Run 47366910156 passed Linux and Windows, including actual ACP after replacing S
 Default assistant-preview 47368511394 passed Linux/Windows. Integrated API browser dev 3578670f passed 47369119318. Reconcile both independently qualified candidates: retain exact locks, generated artifacts, ACP fixture sidecar and browser interaction checks. Run combined default assistant-preview on the reconciled tree before restoring fast.
 
 Combined S85 + API-browser default assistant-preview 47371253404 passed Linux and Windows. Both original ACP reference expectations and browser interaction checks retained. Restore ordinary fast; integration gate follows. No new dependency changes.
+
+## S103 follow-up reference staging (not qualified)
+
+Refs #210 and Runtime #143/#146. Archive S103 and accepted source have identical root tree `616791e376bd239b52a2415c98013e8617295d70`; original qualified build `ee339a591036b7c362d5398d4b22ba6fffb00e6b`. Transfer the exact original generated blobs into this repository (returned Git blob IDs verified unchanged). 137 operations (+25, no prior ID removed), 9 geometry types, 11 categories. Update exact unit assertions and retain complete discovery, mismatch denial and byte verification. Staging only: runtime, locks and worker are still S85 on this branch, so the reference identity gate MUST fail until the matching qualified Runtime is pinned. Do not merge this intermediate tree or claim actual consumer acceptance. Complete the numbered follow-up and changelog with coordinated Runtime integration.
