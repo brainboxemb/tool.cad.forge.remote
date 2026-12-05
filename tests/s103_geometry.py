@@ -31,8 +31,13 @@ def verify_geometry(name, measured, query, height=8):
         children = [row for row in nodes if row["parent"] == group["id"]]
         assert len(children) == 1 and not group["bodies"], tree
         part, = children
+        assert group["parent"] == 0 and part["name"] == "Plate", tree
         assert len(part["bodies"]) == 1 and len(part["occurrences"]) == 2, tree
-        assert all(not occurrence["grounded"] for occurrence in group["occurrences"]), tree
+        assert len({occurrence["id"] for occurrence in part["occurrences"]}) == 2, tree
+        assert all(occurrence["component"] == part["id"] and occurrence["parent"] == group["id"]
+                   and not occurrence["grounded"] for occurrence in part["occurrences"]), tree
+        assert len(group["occurrences"]) == 1 and all(
+            not occurrence["grounded"] for occurrence in group["occurrences"]), tree
         return {"component_tree": tree}
     assert measured["body_count"] == len(bodies) == 1, measured
     body, = bodies
