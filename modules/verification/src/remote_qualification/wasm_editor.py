@@ -311,11 +311,9 @@ def qualify(
             assert catalog_path.read_bytes() == exact
             # Actual project Run: original entry bytes, local import closure, and
             # an unsaved helper overlay. No native fallback or remote Run grant.
-            project_dir = workspace / "project"
-            helpers = project_dir / "helpers"
-            helpers.mkdir(parents=True)
+            project_dir = workspace
             entry = project_dir / "model.py"
-            helper = helpers / "Helper.py"
+            helper = project_dir / "Helper.py"
             entry_bytes = b"from Helper import make\nmodel = make()\n"
             helper_bytes = (
                 b"from cbpf import Box\n"
@@ -324,19 +322,19 @@ def qualify(
             entry.write_bytes(entry_bytes)
             helper.write_bytes(helper_bytes)
             (project_dir / "proj.yml").write_text(
-                "schema: 1\nentry: model.py\nimport_paths: [helpers]\n",
+                "schema: 1\nentry: model.py\nimport_paths: [.]\n",
                 encoding="utf-8",
             )
             # Test control may open within its explicitly granted fixture
             # workspace; project Run remains a local UI action.
-            rpc("editor.open", {"path": str(entry)})
+            rpc("editor.open", {"path": entry.name})
             assert rpc("editor.get_source")["source"] == entry_bytes.decode()
             project_results = []
             for width in (10, 15):
                 if width == 15:
-                    rpc("editor.open", {"path": str(helper)})
+                    rpc("editor.open", {"path": helper.name})
                     source(helper_bytes.decode().replace("Box(10,", "Box(15,"))
-                    rpc("editor.open", {"path": str(entry)})
+                    rpc("editor.open", {"path": entry.name})
                     assert rpc("editor.get_source")["source"] == entry_bytes.decode()
                 execute("document.activate", {"document_id": original["document_id"]})
                 assert cad("document.revision")["revision"] == original["revision"]
