@@ -229,11 +229,17 @@ impl eframe::App for Editor {
                 // The floating Assistant can cover the editor header. Keep
                 // revision-specific Problems reachable from the global status.
                 let validation=validation_ui::snapshot(self.validation.as_ref(), &self.document);
-                let r=ui.button(validation_ui::label(&validation))
+                let project_configured = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
+                let validation_label = if project_configured { "Project validation unavailable" } else { validation_ui::label(&validation) };
+                let r=ui.button(validation_label)
                     .on_hover_text("Open Problems for the active model revision; validation never runs CAD.");
                 self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),
                     "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                 if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
+                if let Some(Ok(Some(path))) = self.project_context() {
+                    let settings = ui.button("Project settings").on_hover_text(path.display().to_string());
+                    if settings.clicked() { self.open_active_project_settings(&ctx); }
+                }
                 if self.draft_dirty(){
                     let count=self.parameter_state.draft().map_or(0,|d|d.pending().len());
                     ui.separator();
@@ -332,11 +338,13 @@ impl eframe::App for Editor {
                     OutputTab::Problems => {
                         let project_blocked = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
                         if project_blocked {
-                            ui.colored_label(ui.visuals().warn_fg_color, "Project model validation is not yet available; source-only syntax checks are not project validation.");
-                        }
-                        let blocked=!self.enabled(Command::SetSource) || project_blocked;
+                            ui.colored_label(ui.visuals().warn_fg_color, "Project model validation is not yet available.");
+                            ui.label("The current Runtime accepts a single source file. Project imports are not validated.");
+                        } else {
+                        let blocked=!self.enabled(Command::SetSource);
                         if let Some(target)=validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls){
                             self.diagnostic_jump=Some(target);
+                        }
                         }
                         if self.validation.as_ref().is_some_and(|s|s.busy()){
                             ctx.request_repaint_after(std::time::Duration::from_millis(50));
