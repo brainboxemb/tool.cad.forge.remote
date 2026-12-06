@@ -132,7 +132,7 @@ impl Editor {
     fn command_availability(&self) -> forge_cad_remote::commands::Availability {
         forge_cad_remote::commands::Availability {
             execution_busy: self.execution.busy(),
-            file_busy: self.file_pending.is_some(),
+            file_busy: self.file_pending.is_some() || self.project_busy(),
             close_prompt: self.close_prompt,
             close_approved: self.close_approved,
             pending_run_confirm: self.pending_run_confirm,
@@ -161,7 +161,7 @@ impl Editor {
     }
 
     fn operation_busy(&self) -> bool {
-        self.execution.busy() || self.file_pending.is_some()
+        self.execution.busy() || self.file_pending.is_some() || self.project_busy()
     }
 
     fn require_command(&self, command: Command, params: &Value, remote: bool) -> Result<(), String> {
@@ -232,6 +232,7 @@ impl Editor {
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
                 "run_history":run_history_ui::snapshot(&self.document, &self.execution, self.selected_run),
                 "reference_browser":self.reference.snapshot(),
+                "project":self.project_ui_state(),
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems", OutputTab::Runs=>"runs" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
