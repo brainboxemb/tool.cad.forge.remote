@@ -87,6 +87,10 @@ impl eframe::App for Editor {
                 ui.menu_button("File", |ui| {
                     self.command_button(ui, Command::New, &ctx);
                     self.command_button(ui, Command::Open, &ctx);
+                    if ui.add_enabled(self.enabled(Command::Open), egui::Button::new("Open Folder…")).clicked() {
+                        ui.close();
+                        self.open_explorer_folder(&ctx);
+                    }
                     self.command_button(ui, Command::Save, &ctx);
                     self.command_button(ui, Command::SaveAs, &ctx);
                     ui.separator();
@@ -108,6 +112,7 @@ impl eframe::App for Editor {
                     }
                 });
                 ui.menu_button("View", |ui| {
+                    if ui.button("Toggle Explorer").clicked() { self.toggle_explorer(); ui.close(); }
                     if ui.button(if self.dock_expanded {"Collapse diagnostics"} else {"Expand diagnostics"}).clicked() {
                         self.dock_expanded = !self.dock_expanded;
                         ui.close();
@@ -253,6 +258,7 @@ impl eframe::App for Editor {
                 self.incoming.applied(result.is_ok());
             }
         }
+        self.show_explorer(root, &ctx);
         let showing = self.dock_expanded;
         let mut toggle = false;
         let maximum = (root.available_height() - 150.0).max(155.0);
