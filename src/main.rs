@@ -233,6 +233,7 @@ impl Editor {
                 "run_history":run_history_ui::snapshot(&self.document, &self.execution, self.selected_run),
                 "reference_browser":self.reference.snapshot(),
                 "project":self.project_ui_state(),
+                "explorer":self.explorer.snapshot(),
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems", OutputTab::Runs=>"runs" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
