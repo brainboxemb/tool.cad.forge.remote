@@ -53,15 +53,19 @@ impl ProjectInputs {
             buffers,restricted,workspace_revision:workspace.revision(),entry_runnable:workspace.can_build()}))
     }
 
-    /// Called only on the existing local CAD worker; use the shared dependency
-    /// resolver and keep the exact immutable manifest for this Run.
-    #[cfg(all(target_os="linux",feature="wasm-execution"))]
-    pub(crate) fn prepare_for_run(&self)->Result<forge_wasm_host::project_preprocessor::PreparedProject,String>{
+    /// On the local worker only. Both Run and validation share exactly this preparation.
+    #[cfg(any(all(target_os="linux",feature="wasm-execution"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
+    pub(crate) fn prepare(&self)->Result<forge_wasm_host::project_preprocessor::PreparedProject,String>{
         use forge_wasm_host::project_preprocessor::{prepare,ProjectInput};
         let base=self.descriptor.path.parent().ok_or("Project has no directory")?;
-        let prepared=prepare(ProjectInput{workspace_root:&self.root,project_dir:base,
+        prepare(ProjectInput{workspace_root:&self.root,project_dir:base,
             entry:Path::new(&self.descriptor.settings.entry),entry_source:&self.entry_source,
-            import_paths:&self.descriptor.settings.import_paths,buffers:&self.buffers})?;
+            import_paths:&self.descriptor.settings.import_paths,buffers:&self.buffers})
+    }
+
+    #[cfg(all(target_os="linux",feature="wasm-execution"))]
+    pub(crate) fn prepare_for_run(&self)->Result<forge_wasm_host::project_preprocessor::PreparedProject,String>{
+        let prepared=self.prepare()?;
         self.check_run_permissions(prepared.files.values())?;
         Ok(prepared)
     }

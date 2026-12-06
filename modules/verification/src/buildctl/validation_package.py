@@ -175,7 +175,7 @@ def verify_guest(
     if (
         set(manifest) != {"schema", "guest", "identity", "lock_sha256"}
         or manifest["schema"] != 2
-        or manifest["guest"] != "forge_source_input.wasm"
+        or manifest["guest"] != "forge_project_input.wasm"
         or manifest["lock_sha256"] != locks
     ):
         raise ValueError("Unexpected validation guest manifest")

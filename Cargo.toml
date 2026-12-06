@@ -18,7 +18,7 @@ wasm-run-preview = ["desktop", "wasm-execution"]
 # Opt-in direct library candidate; default/fast do not compile Wasmtime.
 linked-validation = ["incoming-mcp", "dep:forge-wasm-host"]
 
-incoming-mcp = ["desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom", "dep:subc-jobobject"]
+incoming-mcp = ["dep:forge-wasm-host", "forge-wasm-host/project-preprocessor", "desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom", "dep:subc-jobobject"]
 
 [[bin]]
 name = "forge-cad-remote"
@@ -117,7 +117,7 @@ tempfile = "3"
 base64 = { version = "0.22" }
 png = { version = "0.18" }
 forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"] }
-forge-wasm-host = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "a7cf3de4008ad4a7d4b01fd05cf22e6dd4807970", default-features = false }
+forge-wasm-host = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "532e33b1745912a2e92c00ad57253cd08295c6af", default-features = false }
 rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
