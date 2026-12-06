@@ -756,9 +756,7 @@ def verify_integrated_preview(
         or editor.get("result") != "passed"
         or editor.get("cases") != EDITOR_CASES
         or not (output / "wasm-editor.png").read_bytes().startswith(
-            b"\x89PNG\r\
-\x1a\
-"
+            b"\x89PNG\r\n\x1a\n"
         )
     ):
         raise ValueError("Incomplete actual integrated editor or publication cases")
