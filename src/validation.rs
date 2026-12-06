@@ -421,6 +421,76 @@ mod tests {
     }
 
     #[test]
+    fn local_project_results_are_isolated_and_stale_helper_edits_are_rejected() {
+        let (mut service, jobs, results) = harness();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let entry = root.join("model.py");
+        let helper = root.join("Helper.py");
+        std::fs::write(&entry, "import Helper\n").unwrap();
+        std::fs::write(&helper, "value = 1\n").unwrap();
+        std::fs::write(root.join("proj.yml"), "schema: 1\nentry: model.py\nimport_paths: [.]\n").unwrap();
+        let mut workspace = Workspace::default();
+        workspace.open(entry).unwrap();
+        let model = workspace.active_summary();
+        let now = Instant::now();
+        let capture = |workspace: &Workspace| ProjectInputs::capture(workspace, Some(&root)).unwrap().unwrap();
+
+        service.request_project(&workspace, capture(&workspace), now).unwrap();
+        service.poll(&workspace, now);
+        let first = jobs.try_recv().unwrap();
+        assert!(first.key.project.is_some());
+        assert!(matches!(&first.input, ValidationInput::Project(_)));
+        assert_eq!(service.project_state(&workspace), Some(State::Checking(Mode::Model)));
+        assert_eq!(service.state(model.id, model.revision), Some(State::Pending(Mode::Syntax)));
+
+        // Explicit root/descriptor invalidation, even with no editor revision change.
+        service.invalidate_project();
+        service.request_project(&workspace, capture(&workspace), now).unwrap();
+        results.send(Completion { key: first.key, outcome: Outcome::ModelInvalid(vec![
+            Diagnostic { code: "OLD".into(), message: "private old helper".into(), line: None, column: None }
+        ]) }).unwrap();
+        service.poll(&workspace, now);
+        let second = jobs.try_recv().unwrap();
+        assert_ne!(first.key.project, second.key.project);
+        assert_eq!(service.project_state(&workspace), Some(State::Checking(Mode::Model)));
+        results.send(Completion { key: second.key, outcome: Outcome::ModelValid }).unwrap();
+        service.poll(&workspace, now);
+        assert_eq!(service.project_state(&workspace), Some(State::Finished(&Outcome::ModelValid)));
+        assert_eq!(service.observation(model.id, model.revision)["stage"], "syntax");
+        assert_eq!(service.observation(model.id, model.revision)["status"], "pending");
+
+        // Same entry revision, changed helper: old project results are stale.
+        service.request_project(&workspace, capture(&workspace), now).unwrap();
+        service.poll(&workspace, now);
+        let third = jobs.try_recv().unwrap();
+        workspace.open(helper).unwrap();
+        workspace.set_source("value = 2\n", workspace.revision(), true).unwrap();
+        workspace.select(model.id.0).unwrap();
+        assert_eq!(workspace.active_summary(), model);
+        assert_eq!(service.project_state(&workspace), None);
+        results.send(Completion { key: third.key, outcome: Outcome::ModelValid }).unwrap();
+        service.poll(&workspace, now);
+        assert_eq!(service.project_state(&workspace), None);
+
+        service.request_project(&workspace, capture(&workspace), now).unwrap();
+        service.poll(&workspace, now);
+        let fourth = jobs.try_recv().unwrap();
+        let ValidationInput::Project(input) = fourth.input else { panic!("expected project"); };
+        assert_eq!(input.buffers[&root.join("Helper.py")], "value = 2\n");
+        results.send(Completion { key: fourth.key, outcome: Outcome::ModelValid }).unwrap();
+        service.poll(&workspace, now);
+        assert_eq!(service.project_state(&workspace), Some(State::Finished(&Outcome::ModelValid)));
+        assert!(!service.observation(model.id, model.revision).to_string().contains("private old helper"));
+    }
+
+    #[test]
+    fn source_only_adapter_does_not_claim_project_support() {
+        let service = ValidationService::spawn(|_, _| Outcome::SyntaxValid).unwrap();
+        assert!(!service.supports_project());
+    }
+
+    #[test]
     fn edits_coalesce_and_stale_results_never_replace_current_revision() {
         let (mut service, jobs, results) = harness();
         let mut workspace = Workspace::default();
