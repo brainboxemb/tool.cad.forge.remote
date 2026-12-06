@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Integrated portable preview candidate: combine the existing native/Assistant desktop and paired project validator with the same opt-in WASM Run for Linux and Windows; require actual editor/publication evidence for the exact packaged binary. No expanded CAD grant or native fallback (#247).
 - Optional local folder Explorer and `cbpf/proj.yml` project settings: browse a directory tree, open Python tabs or an explicit project entry, create an adjacent descriptor, edit ordered relative import patterns in a single Project Settings form, and save with external-change protection. No remote permission grant or automatic execution; local project validation uses the isolated Runtime; actual project Run is qualified for the limited Linux WASM development build only (#268).
 - CBPF Step0110 candidate: exact 157-operation reference and canonical cbpf source imports; unchanged native/Assistant scope (#266).
 - Step0103 preview candidate: exact upstream modeling reference with 137 operations, including assembly, configured components, native plastic features and tapered extrusion. Preserve existing native/Assistant permissions (#210).

@@ -125,4 +125,5 @@ runner:
     name: forge-cad-remote-preview
     actions: [package-preview, package-assistant-preview]
     assistant_name: forge-cad-remote-assistant-preview
+    integrated_name: forge-cad-remote-integrated-preview
     paths: [build/preview/]
