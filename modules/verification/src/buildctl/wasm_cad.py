@@ -387,9 +387,8 @@ def test(cli: Path) -> None:
         QUALIFICATION / "Cargo.toml",
         env=dict(os.environ, CARGO_TARGET_DIR=str(target)),
     )
-    binary = target / "debug" / (
-        "forge-wasm-cad-qualification.exe" if os.name == "nt" else "forge-wasm-cad-qualification"
-    )
+    suffix = ".exe" if os.name == "nt" else ""
+    binary = target / "debug" / f"forge-wasm-cad-qualification{suffix}"
     report = OUTPUT / "wasm-cad-results.json"
     report.unlink(missing_ok=True)
     command(binary, module, dynamic, cli, report, timeout=180)
@@ -526,7 +525,11 @@ def test(cli: Path) -> None:
     ):
         raise ValueError("Incomplete authored catalog Runtime evidence")
     project_rows = actual["project_cases"]
-    project_cases = ["project-source", "project-helper-overlay", "project-missing-import"]
+    project_cases = [
+        "project-source",
+        "project-helper-overlay",
+        "project-missing-import",
+    ]
     if (
         [r["name"] for r in project_rows] != project_cases
         or [r["volume_mm3"] for r in project_rows[:2]] != [600, 900]
@@ -555,9 +558,7 @@ def test(cli: Path) -> None:
         "forge-cad-remote",
         env=env,
     )
-    editor = ROOT / "target/debug" / (
-        "forge-cad-remote.exe" if os.name == "nt" else "forge-cad-remote"
-    )
+    editor = ROOT / "target/debug" / f"forge-cad-remote{suffix}"
     actual_identity = json.loads(
         subprocess.check_output([str(editor), "--wasm-identity-json"], timeout=10)
     )
