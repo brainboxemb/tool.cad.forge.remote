@@ -52,7 +52,6 @@ EDITOR_CASES = [
 ]
 
 
-
 def digest(path: Path) -> str:
     """Return the SHA-256 digest of the supplied file."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -756,7 +755,11 @@ def verify_integrated_preview(
         or not all(r["original_preserved"] is True for r in publication["cases"])
         or editor.get("result") != "passed"
         or editor.get("cases") != EDITOR_CASES
-        or not (output / "wasm-editor.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        or not (output / "wasm-editor.png").read_bytes().startswith(
+            b"\x89PNG\r\
+\x1a\
+"
+        )
     ):
         raise ValueError("Incomplete actual integrated editor or publication cases")
     embedded = json.loads(

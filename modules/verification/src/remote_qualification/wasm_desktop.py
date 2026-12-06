@@ -30,6 +30,9 @@ def main() -> None:
             XDG_CACHE_HOME=str(root / "cache"),
             WINIT_UNIX_BACKEND="x11",
         )
+        if os.name == "nt":
+            env["APPDATA"] = str(root / "config")
+            env["LOCALAPPDATA"] = str(root / "data")
         env.pop("SOLIDCRAFT_CONTROL_TOKEN", None)
         with Path(
             "build/logs/wasm-editor-desktop.log"

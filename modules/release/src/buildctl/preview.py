@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import package_checksums, validation_package
+from . import package_checksums, validation_package, wasm_cad
 from .identity import package_version
 
 REQUIRED_NATIVE_CASES = frozenset(
@@ -87,8 +87,12 @@ def verify_assistant(
         raise ValueError("Missing or mismatched Assistant qualification")
 
 
-def package(root: Path, binary: Path, config: dict, *, assistant: bool = False) -> dict:
+def package(
+    root: Path, binary: Path, config: dict, *, assistant: bool = False, wasm: bool = False
+) -> dict:
     """Package the exact accepted executable, evidence and required documentation."""
+    if wasm and not assistant:
+        raise ValueError("Integrated WASM preview requires paired Assistant acceptance")
     evidence = json.loads(
         (root / "native-headless-evidence.json").read_text(encoding="utf-8")
     )
@@ -145,6 +149,10 @@ def package(root: Path, binary: Path, config: dict, *, assistant: bool = False) 
             and "assistant-model-validate-and-correct" not in proof["cases"]
         ):
             raise ValueError("Missing actual Assistant/Editor validation acceptance")
+    if wasm:
+        wasm_proof = wasm_cad.verify_integrated_preview(
+            root, binary, identity, platform.system()
+        )
     notices, notice_identity = _runtime_notices(root, identity)
     output = root / "build/preview"
     if output.exists():
@@ -214,6 +222,20 @@ def package(root: Path, binary: Path, config: dict, *, assistant: bool = False) 
             root / "build/assistant-preview-evidence.json",
             output / "assistant-preview-evidence.json",
         )
+    if wasm:
+        manifest["status"] = "experimental-integrated-preview"
+        manifest["wasm_execution"] = wasm_proof["editor_identity"]
+        manifest["gui_qualification"] = (
+            "actual local WASM editor and project publication; "
+            "Assistant/provider manual acceptance separate"
+        )
+        for name in (
+            "wasm-cad-verification.json",
+            "wasm-publication-results.json",
+            "wasm-editor-results.json",
+            "wasm-editor.png",
+        ):
+            shutil.copy2(root / "build" / name, output / name)
     (output / "manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
