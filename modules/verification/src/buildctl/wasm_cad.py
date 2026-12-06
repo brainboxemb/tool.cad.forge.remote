@@ -312,7 +312,7 @@ def test(cli: Path) -> None:
         raise ValueError("Shared guest qualification mismatch")
     if proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]:
         raise ValueError("Shared guest lock identity mismatch")
-    dynamic = RUNTIME / "build/forge_staged_source.wasm"
+    dynamic = RUNTIME / "build/forge_execution.wasm"
     dynamic_proof = json.loads(
         (RUNTIME / "build/staged-source-verification.json").read_text()
     )
@@ -372,7 +372,7 @@ def test(cli: Path) -> None:
             "runtime_revision": build_identity["runtime"]["revision"],
             "forge_revision": build_identity["forge"]["revision"],
             "sha256": digest(dynamic),
-            "abi": 1,
+            "abi": 3,
         }
         or identity["lock_sha256"] != digest(RUNTIME / "Cargo.lock")
     ):
@@ -606,7 +606,7 @@ def test(cli: Path) -> None:
         desktops[0].resolve(),
         editor_report,
         "--editor",
-        timeout=300,
+        timeout=420,
     )
     editor_evidence = json.loads(editor_report.read_text())
     if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [
@@ -616,6 +616,9 @@ def test(cli: Path) -> None:
         "local-recovery",
         "local-catalog-box",
         "local-catalog-height-variant",
+        "local-project",
+        "local-project-unsaved-helper",
+        "local-project-missing-import",
     ]:
         raise ValueError("Incomplete actual editor Run qualification")
     if digest(LOCK) != before:
