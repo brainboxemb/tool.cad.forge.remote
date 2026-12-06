@@ -508,7 +508,7 @@ mod tests {
     fn source_commands_share_revision_and_dirty_guards() {
         let mut editor = Editor::default();
         let ctx = egui::Context::default();
-        let set = |revision, replace_dirty| json!({"source":"from forge import Box\n","expected_revision":revision,"replace_dirty":replace_dirty});
+        let set = |revision, replace_dirty| json!({"source":"from cbpf import Box\n","expected_revision":revision,"replace_dirty":replace_dirty});
         assert!(editor.execute(Command::Build, json!({}), &ctx, false).is_err());
         assert!(editor.execute(Command::SetSource, set(0, false), &ctx, false).is_ok());
         assert!(editor.execute(Command::SetSource, set(0, true), &ctx, false).is_err());
@@ -516,6 +516,6 @@ mod tests {
         assert!(editor.enabled(Command::Open));
         let source = editor.execute(Command::Source, json!({}), &ctx, false).unwrap();
         assert_eq!(source["revision"], 1);
-        assert_eq!(source["source"], "from forge import Box\n");
+        assert_eq!(source["source"], "from cbpf import Box\n");
     }
 }

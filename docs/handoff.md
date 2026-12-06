@@ -2,6 +2,10 @@
 
 Updated 2026-12-06. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
 
+## Current S110 candidate (#266)
+
+- Runtime main `e075145b17118f8a271433fd0c4a07383ba1d885` (PR #168, exact tree b39efa40, full DEV run 47674735308, MAIN reuse 47675686230 in 24 s); CBPF S110 d17d63ae42947a008421ad4675164cb48761a9f5. Exact 157-operation reference and current namespace migrated. Remote platform qualification pending; no S110 package claim yet. Preserve native/Assistant admission, no drawing/export/import UI claim or public release.
+
 ## Latest qualified S103 preview
 
 - Exact candidate #254, run [47661403451](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47661403451): all 24 native CAD cases, paired validation and platform-specific Assistant gates passed Linux and Windows. [Windows ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47661403451/artifacts/15992693096) / [Linux ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47661403451/artifacts/15992717506); archive and per-file hashes independently verified. Runtime pin 1125ffdcd1390c3636ba57cdc3717e4fd597f6e7 (accepted Runtime main ancestor), CBPF S103 4b14c5f7ca50a64c79bac759205d8f6207c45551, SolidCraft 0.54.1. Trusted local native preview, no general Windows WASM Run or AI-origin execution; manual Windows provider/UI acceptance separate. First public release still requires exact versioned main, notices and upstream redistribution decision (#260 / CBPF #359). Prioritize release delivery, not optional CI or dependency-updater work.

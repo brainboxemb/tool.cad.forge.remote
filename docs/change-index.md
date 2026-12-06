@@ -243,6 +243,10 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0263-single-qualification.md](changes/0263-single-qualification.md) — issue #263.
 
+## CBPF S110 migration
+
+- [0266-cbpf-step0110.md](changes/0266-cbpf-step0110.md) — issue #266.
+
 ## Local Explorer and CBPF project descriptor
 
 - [0268-project-explorer.md](changes/0268-project-explorer.md) — issue #268.

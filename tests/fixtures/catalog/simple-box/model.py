@@ -1,6 +1,6 @@
 """Simple Box — first native Forge DEV catalog model."""
 
-from forge import BOTTOM, Box
+from cbpf import BOTTOM, Box
 
 length_mm = 40.0
 width_mm = 30.0

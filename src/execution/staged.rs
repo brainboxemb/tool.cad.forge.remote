@@ -147,7 +147,7 @@ mod tests{
     #[test]
     fn exact_owner_source_permission_and_deadline_are_required(){
         let mut w=Workspace::default();
-        w.set_source("from forge import Box\nmodel = Box(1,2,3)",w.revision(),true).unwrap();
+        w.set_source("from cbpf import Box\nmodel = Box(1,2,3)",w.revision(),true).unwrap();
         let model=w.active_model();
         let mut e=connected();
         let mut other=connected();

@@ -172,13 +172,13 @@ def package(root: Path, binary: Path, config: dict, *, assistant: bool = False) 
         ignore=shutil.ignore_patterns("README.md", "__pycache__", "*.pyc"),
     )
     (examples / "box.py").write_text(
-        "from forge import Box\nmodel = Box(20, 10, 5)\n", encoding="utf-8"
+        "from cbpf import Box\nmodel = Box(20, 10, 5)\n", encoding="utf-8"
     )
     (examples / "syntax_error.py").write_text(
-        "from forge import Box\nmodel = Box(\n", encoding="utf-8"
+        "from cbpf import Box\nmodel = Box(\n", encoding="utf-8"
     )
     (examples / "invalid_box.py").write_text(
-        "from forge import Box\nmodel = Box(0, 10, 5)\n", encoding="utf-8"
+        "from cbpf import Box\nmodel = Box(0, 10, 5)\n", encoding="utf-8"
     )
     version = package_version(root)
     manifest = {

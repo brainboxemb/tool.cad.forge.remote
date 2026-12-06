@@ -76,7 +76,7 @@ def qualify_mcp(server,path):
         assert index["categories"]==expected["categories"] and index["geometry_types"]==expected["geometry_types"]
         category=tool("api_index",{"category":"primitives3d"})
         assert any(row["id"]=="primitives3d.box" for row in category["operations"])
-        box=tool("api_lookup",{"name":"forge.Box"})
+        box=tool("api_lookup",{"name":"cbpf.Box"})
         assert box["operation"]["syntax"]=="Box(length, width, height, *, anchor=Anchor.CENTER, name=None)"
         cut=tool("api_lookup",{"name":"booleans.cut"})
         assert cut["operation"]["syntax"]=="a - b" and cut["operation"]["operators"]==["-"]
@@ -85,7 +85,7 @@ def qualify_mcp(server,path):
         pattern=tool("api_lookup",{"name":"Shape.rectangular_pattern"})
         assert any("consumer_plate" in row["file"] and "rectangular_pattern" in row["code"] for row in pattern["operation"]["examples"])
         assert all("expected" not in row for row in pattern["operation"]["examples"])
-        tube=tool("api_lookup",{"name":"forge.Tube"})
+        tube=tool("api_lookup",{"name":"cbpf.Tube"})
         assert tube["operation"]["id"]=="primitives3d.tube"
         assert tube["operation"]["syntax"]=="Tube(*, d, wall, h, axis=Axis.Z, anchor=Anchor.CENTER)"
         contour=tool("api_lookup",{"name":"Contour2D.copy"})
@@ -99,7 +99,7 @@ def qualify_mcp(server,path):
             observed=tool("api_lookup",{"name":operation["id"]})
             assert observed["operation"]["id"]==operation["id"] and observed["operation"]["syntax"]==operation["syntax"]
         if "AxisLine" in expected["geometry_types"]:
-            assert tool("api_lookup",{"name":"forge.AxisLine"})["geometry_type"]["name"]=="AxisLine"
+            assert tool("api_lookup",{"name":"cbpf.AxisLine"})["geometry_type"]["name"]=="AxisLine"
         for invalid in ("forge.box","Shape.cut","../private"):
             call("tools/call",{"name":"api_lookup","arguments":{"name":invalid}},"api_lookup",denied=True)
         models=tool("model_list")["models"]
@@ -130,7 +130,7 @@ def qualify_mcp(server,path):
             path.with_suffix(".native_runs_done").write_text(json.dumps({"verified":True,"runs":expected["runs"]}),encoding="utf-8")
             return None
         assert shared["source"].startswith("# shared café") and "path" not in shared and "tab_id" not in shared
-        initial={"name":"Agent fixture","source":"# agent-created fixture\nfrom forge import Box\nmodel = Box(1,2,3)\n","request_id":"fixture-create"}
+        initial={"name":"Agent fixture","source":"# agent-created fixture\nfrom cbpf import Box\nmodel = Box(1,2,3)\n","request_id":"fixture-create"}
         created=tool("model_create",initial)
         assert tool("model_create",initial)==created
         assert created["model_id"]!=shared["model_id"]
@@ -155,13 +155,13 @@ def qualify_mcp(server,path):
                         assert time.monotonic()<deadline, observed
                         time.sleep(.15)
                 bad=tool("model_update",{"model_id":created["model_id"],"revision":original_revision,
-                    "source":"from forge import MissingSymbol\n"})
+                    "source":"from cbpf import MissingSymbol\n"})
                 invalid=validate(bad["revision"])
                 assert invalid["status"]=="invalid" and invalid["stage"]=="model",invalid
                 assert invalid["diagnostics"][0]["code"]=="API_SYMBOL_UNAVAILABLE",invalid
                 call("tools/call",{"name":"model_validate","arguments":{"model_id":created["model_id"],"revision":original_revision}},"model_validate",denied=True)
                 original_revision=bad["revision"]
-            args={"model_id":created["model_id"],"revision":original_revision,"source":"# agent-updated fixture\nfrom forge import Box\nmodel = Box(4,5,6)\n"}
+            args={"model_id":created["model_id"],"revision":original_revision,"source":"# agent-updated fixture\nfrom cbpf import Box\nmodel = Box(4,5,6)\n"}
             updated=tool("model_update",args)
             assert updated["revision"]>created["revision"]
             call("tools/call",{"name":"model_update","arguments":args},"model_update",denied=True)
@@ -182,7 +182,7 @@ def qualify_mcp(server,path):
     row=tabs["tabs"][0]
     assert tabs["active"]==row["id"]
     observed=tool("editor_read",{"tab_id":row["id"],"revision":row["revision"]})
-    assert observed["source"]=="# shared café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
+    assert observed["source"]=="# shared café\nfrom cbpf import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
     # No credential or source in the evidence marker.
     path.with_suffix(".mcp").write_text(json.dumps({"port":url.port,"verified":True}),encoding="utf-8")
 

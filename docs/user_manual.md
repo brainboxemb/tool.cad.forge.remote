@@ -80,6 +80,11 @@ Rapporteer een minimale reproductie, platform, exacte manifestidentiteit en verw
 
 Klik bij een diagnose met een geldige bronregel op **Go to line**. De editor selecteert de volledige regel in de actieve bronrevisie en scrolt ernaartoe. Verouderde diagnoses of diagnoses zonder een geldige regel bieden geen navigatie. De kolom wordt getoond zoals gerapporteerd; de selectie gebruikt geen aanname over kolomeenheden. Dit verandert geen broncode en voert geen CAD-model uit.
 
+
+## CBPF Step0110
+
+De actuele S110-kandidaat gebruikt de Python-package `cbpf`: schrijf bijvoorbeeld `from cbpf import Box`. Bestaande scripts met `from forge import ...` moeten de import aanpassen. De API-referentie volgt de exacte upstream snapshot. Nieuwe drawing- en importpadfuncties zijn niet automatisch als Remote-functionaliteit gekwalificeerd. Raadpleeg de manifestidentiteit van het daadwerkelijke pakket.
+
 ## Local Explorer (candidate)
 
 Use File > Open Folder to select a local folder, then expand directories and double-click a Python file to open it in a normal editor tab. View > Toggle Explorer hides or restores the resizable panel. Refresh rescans the directory; the active document is highlighted when visible. The inventory excludes symlinks, common generated directories and is bounded; a warning indicates a partial inventory. Existing tabs remain open when changing folders. This local view does not grant remote or Assistant file access.

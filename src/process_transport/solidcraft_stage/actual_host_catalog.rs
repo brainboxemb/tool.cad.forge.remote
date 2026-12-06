@@ -59,7 +59,7 @@ fn simple_box_bottom_anchor_recomputes(){
     assert_eq!(read_saved(&path).unwrap(),saved);
     assert!(!super::super::QUARANTINED.load(std::sync::atomic::Ordering::Acquire));
     let evidence=json!({"result":"passed","scope":"trusted native catalog construction fixture, no Runtime or publication",
-        "source_blob":"d58d426169eb430bbebcdaeb6723f90d7a8b1881",
+        "source_blob":"f618dd0fcea6953d8e88ff39b845093abe497726",
         "commands_blob":"35893c5e6f178a75a2c476a9f0c62ef845707172",
         "stage":staged,"reopen":reopened,"parameters_before":initial,"parameters_after":updated,
         "geometry_before":first,"geometry_after":recomputed,"saved_file_unchanged":true,"published":false});

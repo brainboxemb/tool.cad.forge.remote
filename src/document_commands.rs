@@ -29,14 +29,14 @@ mod tests {
     #[test]
     fn source_commands_preserve_revision_and_dirty_guards() {
         let mut document = Workspace::default();
-        let set = |revision, replace_dirty| json!({"source":"from forge import Box\n","expected_revision":revision,"replace_dirty":replace_dirty});
+        let set = |revision, replace_dirty| json!({"source":"from cbpf import Box\n","expected_revision":revision,"replace_dirty":replace_dirty});
         assert_eq!(apply(&mut document,Command::SetSource,&set(0,false)).unwrap(),json!({"revision":1,"dirty":true}));
         let before = document.snapshot();
         assert!(apply(&mut document,Command::SetSource,&set(0,true)).is_err());
         assert!(apply(&mut document,Command::SetSource,&set(1,false)).is_err());
         assert!(apply(&mut document,Command::SetSource,&json!({"source":"missing revision"})).is_err());
         assert_eq!(document.snapshot(),before);
-        assert_eq!(document.source(),"from forge import Box\n");
+        assert_eq!(document.source(),"from cbpf import Box\n");
     }
 
     #[test]
