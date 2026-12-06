@@ -3,9 +3,11 @@ from collections import Counter
 import json
 from pathlib import Path
 
+from .paths import ROOT
+
 
 def write_reference_expectations(directory):
-    folder = Path(__file__).resolve().parents[1] / "src/forge_reference"
+    folder = ROOT / "src/forge_reference"
     provenance = json.loads((folder / "provenance.json").read_text(encoding="utf-8"))
     data = json.loads((folder / "modeling.json").read_text(encoding="utf-8"))
     operations = data["operations"]

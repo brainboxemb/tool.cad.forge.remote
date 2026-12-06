@@ -10,6 +10,8 @@ Updated 2026-12-05. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AG
 
 ## Active integration and next actions
 
+- Maintainer approved #256: finish Python module ownership and shared style qualification before S103 integration #254; see [Change 0256](changes/0256-python-modules.md). Do not alter the existing preview candidate or consumer pin during cleanup.
+
 1. #242/#243 actual unchanged catalog Simple Box through the public Runtime: six private cases and actual local editor original/height variant, read-only parameter observation passed combined gate 47442519982; final fast 47444131702 and merged f6086103. Earlier timeout remains tracked in #246. Do not equate native qualification with actual WASM execution.
 2. #244/#245 generic owned-body create/change/consume policy integrated; authored CSG private 47442357447 passed five cases; editor candidate #248 combined 47445293750 failed in first old native save (5000 ms ReadTimeout) before new editor tests. Exact combined rerun 47445839906 after the host save fix. No per-shape runtime modes or geometry implementation. Existing quotas until measured need.
 3. #249 Windows private native staging prerequisite: cross gate 47443368073 passed all six Windows actual CAD cases after separating host-only save deadline (#246); exact consumer lock and non-test build passed 47444380858; reconciled cross gate 47445726910 passed. Final fast then integrate #249; no Windows WASM claim. #251 prepares 18 actual public Runtime private cases, full Linux GUI plus Windows private gate. Windows WASM preview #247 after CSG Cube; then actual parameter UI edits, broader catalog and HUB75 models. No native fallback.

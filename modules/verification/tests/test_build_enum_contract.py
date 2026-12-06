@@ -1,6 +1,6 @@
 import math
 import unittest
-from enum_geometry import FIXTURE,sources,volume
+from remote_qualification.enum_geometry import FIXTURE,sources,volume
 
 
 class EnumContractTests(unittest.TestCase):

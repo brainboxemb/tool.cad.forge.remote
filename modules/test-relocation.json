@@ -10,7 +10,7 @@
     "tests/test_build_dispatch.py": "modules/ci/tests/test_build_dispatch.py",
     "tests/test_build_documentation.py": "modules/ci/tests/test_build_documentation.py",
     "tests/test_build_feature_graph.py": "modules/ci/tests/test_build_feature_graph.py",
-    "tests/test_build_plan.py": "modules/ci/tests/test_build_plan.py",
+    "tests/test_build_plan.py": "modules/build/tests/test_build_plan.py",
     "tests/test_build_structure.py": "modules/ci/tests/test_build_structure.py",
     "tests/test_build_toolchain.py": "modules/ci/tests/test_build_toolchain.py",
     "tests/test_build_dependency_licenses.py": "modules/release/tests/test_build_dependency_licenses.py",
@@ -26,5 +26,163 @@
     "tests/test_build_validation_package.py": "modules/verification/tests/test_build_validation_package.py",
     "tests/test_build_validation_resources.py": "modules/verification/tests/test_build_validation_resources.py",
     "tests/test_build_wasm_host_graph.py": "modules/verification/tests/test_build_wasm_host_graph.py"
+  },
+  "test_ids": {
+    "tests/test_build_change_scope.py": [
+      "ChangeScopeTests.test_existing_narrative_and_new_numbered_change",
+      "ChangeScopeTests.test_mixed_code_or_package_inputs_require_normal_gate",
+      "ChangeScopeTests.test_unknown_stale_empty_deleted_or_mode_changed_refused"
+    ],
+    "tests/test_build_ci_summary.py": [
+      "SummaryTests.test_build_and_native_timing",
+      "SummaryTests.test_subprocess_timing_includes_success_failure_and_safe_labels",
+      "SummaryTests.test_partial_failed_evidence_and_untrusted_labels"
+    ],
+    "tests/test_build_console.py": [
+      "ConsoleTests.test_cp1252_does_not_hide_diagnostics",
+      "ConsoleTests.test_utf8_is_preserved",
+      "ConsoleTests.test_closed_pipe_is_nonfatal"
+    ],
+    "tests/test_build_dependency_licenses.py": [
+      "DependencyLicensesTests.test_graph_is_member_scoped_and_lock_bound",
+      "DependencyLicensesTests.test_release_inputs_have_stable_checkout_bytes",
+      "DependencyLicensesTests.test_working_input_changes_are_rejected"
+    ],
+    "tests/test_build_dispatch.py": [
+      "DispatchTests.test_extended_selection_is_not_a_pr_override",
+      "DispatchTests.test_explicit_windows",
+      "DispatchTests.test_linux_and_configured",
+      "DispatchTests.test_only_missing_packages"
+    ],
+    "tests/test_build_documentation.py": [
+      "DocumentationTests.test_change_ids_are_unique_numbered_and_indexed",
+      "DocumentationTests.test_legacy_paths_have_an_indexed_replacement_and_no_live_references",
+      "DocumentationTests.test_current_documentation_relative_links_exist",
+      "DocumentationTests.test_portable_manual_links_refer_to_packaged_files_or_repository"
+    ],
+    "tests/test_build_enum_contract.py": [
+      "EnumContractTests.test_exact_source_and_variants",
+      "EnumContractTests.test_analytic_geometry"
+    ],
+    "tests/test_build_feature_graph.py": [
+      "FeatureGraphTests.test_full_runtime_uses_desktop_graph",
+      "FeatureGraphTests.test_standalone_runtime_stays_headless",
+      "FeatureGraphTests.test_linked_feature_only_selected_for_explicit_candidate"
+    ],
+    "tests/test_build_flange_contract.py": [
+      "FlangeContractTests.test_exact_contract_formula_for_all_states"
+    ],
+    "tests/test_build_forge_reference.py": [
+      "ForgeReferenceTests.test_exact_checkout_and_tamper_denial"
+    ],
+    "tests/test_build_identity.py": [
+      "PackageVersionTests.test_standalone_and_workspace_versions",
+      "PackageVersionTests.test_missing_or_invalid_inheritance_fails_closed"
+    ],
+    "tests/test_build_named_reference.py": [
+      "NamedReferenceTests.test_exact_schema_blobs_and_manifest_fail_closed"
+    ],
+    "tests/test_build_native_schedule.py": [
+      "NativeScheduleTests.test_independent_workspaces_overlap_and_every_result_is_retained",
+      "NativeScheduleTests.test_error_retained_without_skipping_other_cases"
+    ],
+    "tests/test_build_package_checksums.py": [
+      "PackageChecksumTests.test_exact_sorted_inventory_and_modified_missing_extra_rejected",
+      "PackageChecksumTests.test_empty_and_reserved_case_insensitive_name_rejected",
+      "PackageChecksumTests.test_symlink_cannot_hash_external_file"
+    ],
+    "tests/test_build_plan.py": [
+      "PlanTests.test_default_is_small",
+      "PlanTests.test_dependency_license_inventory_uses_metadata_not_builds",
+      "PlanTests.test_release_inventory_is_python_only",
+      "PlanTests.test_profile_selection",
+      "PlanTests.test_isolation",
+      "PlanTests.test_retired_sdk_probe_has_no_active_build_profile",
+      "PlanTests.test_incoming_mcp_is_opt_in",
+      "PlanTests.test_assistant_preview_isolated_and_ordered",
+      "PlanTests.test_validation_profile_avoids_native_geometry",
+      "PlanTests.test_linked_validation_profile_is_opt_in",
+      "PlanTests.test_validation_comparison_is_explicit_and_isolated",
+      "PlanTests.test_staging_host_observation_isolated",
+      "PlanTests.test_staging_host_adapter_isolated",
+      "PlanTests.test_wasm_cad_isolated",
+      "PlanTests.test_dag_errors",
+      "PlanTests.test_dependencies_once"
+    ],
+    "tests/test_build_preview.py": [
+      "PreviewTests.test_assistant_preview_requires_exact_platform_features_and_cases",
+      "PreviewTests.test_exact_tested_binary_required",
+      "PreviewTests.test_incomplete_or_failed_native_cases_cannot_package",
+      "PreviewTests.test_preview_includes_provenance_and_examples"
+    ],
+    "tests/test_build_release_inventory.py": [
+      "ReleaseInventoryTests.test_exact_repository_inventory_and_distinct_test_lock",
+      "ReleaseInventoryTests.test_metadata_inheritance_and_reject_mismatch",
+      "ReleaseInventoryTests.test_dirty_working_inputs_do_not_change_exact_git_inventory"
+    ],
+    "tests/test_build_staging_host.py": [
+      "StagingHostProbeTests.test_response_inventory_and_duplicate_denial",
+      "StagingHostProbeTests.test_payload_and_box"
+    ],
+    "tests/test_build_structure.py": [
+      "StructureTests.test_actual_mcp_listener_retains_original_sdk_contract",
+      "StructureTests.test_root_cargo_workspace_has_one_release_identity",
+      "StructureTests.test_native_editor_enables_os_clipboard",
+      "StructureTests.test_linux_build_uses_portal_not_gtk_development_headers",
+      "StructureTests.test_actual_wasm_publication_has_desktop_runtime_libraries",
+      "StructureTests.test_build_only_selects_profile",
+      "StructureTests.test_runner_plan_selects_only_relevant_resources",
+      "StructureTests.test_parallel_jobs_and_aggregate_gate",
+      "StructureTests.test_standard_rust_cache_keeps_only_successful_dependencies",
+      "StructureTests.test_cache_paths_and_workspaces_are_action_scoped",
+      "StructureTests.test_shared_input_cache_exact_identity_independent_of_lane",
+      "StructureTests.test_rust_cache_lanes_follow_actual_cargo_feature_graph",
+      "StructureTests.test_wasm_cad_harness_is_a_test_only_crate",
+      "StructureTests.test_validation_cache_same_exact_key_across_real_profiles"
+    ],
+    "tests/test_build_toolchain.py": [
+      "ToolchainTests.test_isolated_home",
+      "ToolchainTests.test_only_selected_toolchain"
+    ],
+    "tests/test_build_validation_comparison.py": [
+      "ComparisonTests.test_exact_trials_and_medians",
+      "ComparisonTests.test_rejects_mismatched_guests_binaries_cases_or_samples"
+    ],
+    "tests/test_build_validation_package.py": [
+      "WorkerPackageTests.test_exact_identity_hash_and_pair",
+      "WorkerPackageTests.test_guest_schema_lock_and_bytes_are_exact",
+      "WorkerPackageTests.test_worker_cache_restores_sources_but_requires_fresh_package"
+    ],
+    "tests/test_build_validation_resources.py": [
+      "ResourceTests.test_tree_deduplicates_and_follows_nonleader_threads",
+      "ResourceTests.test_disappearing_process_is_not_a_complete_zero",
+      "ResourceTests.test_aggregate_is_concurrent_not_sum_of_separate_peaks",
+      "ResourceTests.test_no_samples_is_unavailable",
+      "ResourceTests.test_process_limit_marks_sample_partial"
+    ],
+    "tests/test_build_wasm_host_graph.py": [
+      "HostGraphTests.test_graph_uses_reachable_host_packages_only",
+      "HostGraphTests.test_workspace_feature_union_is_reported_not_forced",
+      "HostGraphTests.test_explicit_lock_refresh_uses_qualified_seed_and_rolls_back"
+    ]
+  },
+  "harnesses": {
+    "tests/assistant_native_window.py": "modules/verification/src/remote_qualification/assistant_native_window.py",
+    "tests/assistant_native_window_windows.py": "modules/verification/src/remote_qualification/assistant_native_window_windows.py",
+    "tests/enum_geometry.py": "modules/verification/src/remote_qualification/enum_geometry.py",
+    "tests/flange_geometry.py": "modules/verification/src/remote_qualification/flange_geometry.py",
+    "tests/incoming_mcp_http.py": "modules/verification/src/remote_qualification/incoming_mcp_http.py",
+    "tests/incoming_mcp_ui.py": "modules/verification/src/remote_qualification/incoming_mcp_ui.py",
+    "tests/live_parameter_probe.py": "modules/verification/src/remote_qualification/live_parameter_probe.py",
+    "tests/native_control.py": "modules/verification/src/remote_qualification/native_control.py",
+    "tests/native_schedule.py": "modules/verification/src/remote_qualification/native_schedule.py",
+    "tests/native_worker.py": "modules/verification/src/remote_qualification/native_worker.py",
+    "tests/reference_expectations.py": "modules/verification/src/remote_qualification/reference_expectations.py",
+    "tests/staging_host_probe.py": "modules/verification/src/remote_qualification/staging_host_probe.py",
+    "tests/x11_close.py": "modules/verification/src/remote_qualification/x11_close.py",
+    "tests/x11_controls.py": "modules/verification/src/remote_qualification/x11_controls.py",
+    "tests/solidcraft_host.py": "modules/build/src/buildctl/solidcraft_host.py",
+    "tests/wasm-cad/desktop.py": "modules/verification/src/remote_qualification/wasm_desktop.py",
+    "tests/wasm-cad/editor.py": "modules/verification/src/remote_qualification/wasm_editor.py"
   }
 }

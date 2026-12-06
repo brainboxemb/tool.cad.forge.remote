@@ -12,11 +12,11 @@ import sys
 import tempfile
 import time
 
-from native_schedule import run_cases
+from .native_schedule import run_cases
 
-from solidcraft_host import executable
-import flange_geometry
-import enum_geometry
+from buildctl.solidcraft_host import executable
+from . import flange_geometry, enum_geometry
+from .paths import FIXTURES
 
 
 def worker(remote, cli, source, workspace):
@@ -312,7 +312,7 @@ def main():
     args = parser.parse_args()
     remote = args.remote.resolve()
     cli = executable(args.host, "solidcraft-cli")
-    fixtures = Path(__file__).parent / "fixtures" / "models"
+    fixtures = FIXTURES / "models"
     plate_area = 100 * 60 - (4 - math.pi) * 2**2 - 4 * math.pi * 4**2
     flange_contract = flange_geometry.load_contract()
     cases = {

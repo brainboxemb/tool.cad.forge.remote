@@ -10,8 +10,8 @@ import sys
 import threading
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from x11_controls import click_control
+from .paths import FIXTURES
+from .x11_controls import click_control
 
 
 def wait(action, predicate, seconds=60):
@@ -163,7 +163,7 @@ def qualify(binary, cli, cad_port, cad_token, report, env, root):
             assert recovered["run_history"]["selected"]["runtime"]["status"] == "completed"
             assert abs(execute("inspect.measure")["bodies"][0]["volume_mm3"] - 1071) < .001
             # The same editor, actual catalog source, and read-only parameter observation.
-            catalog_path = Path(__file__).resolve().parents[1] / "fixtures/catalog/simple-box/model.py"
+            catalog_path = FIXTURES / "catalog/simple-box/model.py"
             exact = catalog_path.read_bytes()
             catalog = exact.decode("utf-8")
             assert catalog.count("height_mm = 10.0") == 1

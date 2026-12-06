@@ -298,7 +298,7 @@ def test(cli):
     publication_report = OUTPUT / "wasm-publication-results.json"
     publication_report.unlink(missing_ok=True)
     command("xvfb-run", "-a", "-s", "-screen 0 1280x900x24", sys.executable,
-            QUALIFICATION / "desktop.py", binary, dynamic, cli, desktops[0].resolve(),
+            "-m", "remote_qualification.wasm_desktop", binary, dynamic, cli, desktops[0].resolve(),
             publication_report, timeout=260)
     publication = json.loads(publication_report.read_text())
     publication_cases = ["source-stale", "permission-revoked", "wrong-owner", "owner-lost", "desktop-stale", "publish",
@@ -322,7 +322,7 @@ def test(cli):
     editor_report = OUTPUT / "wasm-editor-results.json"
     editor_report.unlink(missing_ok=True)
     command("xvfb-run", "-a", "-s", "-screen 0 1280x900x24", sys.executable,
-            QUALIFICATION / "desktop.py", editor, dynamic, cli, desktops[0].resolve(),
+            "-m", "remote_qualification.wasm_desktop", editor, dynamic, cli, desktops[0].resolve(),
             editor_report, "--editor", timeout=300)
     editor_evidence = json.loads(editor_report.read_text())
     if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [

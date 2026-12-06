@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from x11_close import request_close
+from .x11_close import request_close
 
 
 def windows(pattern):

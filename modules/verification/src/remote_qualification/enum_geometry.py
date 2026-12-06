@@ -1,8 +1,8 @@
 """Independent saved-design checks for the exact upstream Step0063 Enum fixture."""
 import math
-from pathlib import Path
+from .paths import FIXTURES
 
-FIXTURE=Path(__file__).parent/"fixtures/models/component_enum.py"
+FIXTURE=FIXTURES / "models/component_enum.py"
 
 
 def sources():

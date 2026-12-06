@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "forge-remote-build"
 version = "0.1.0"
-description = "Immutable Runtime and Forge source preparation, build identity"
+description = "Build configuration, immutable Runtime/Forge preparation and host provisioning"
 requires-python = ">=3.12"
 dependencies = ["PyYAML==6.0.2"]
 

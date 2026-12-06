@@ -14,7 +14,7 @@ class StructureTests(unittest.TestCase):
     def test_actual_mcp_listener_retains_original_sdk_contract(self):
         manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
         self.assertEqual(manifest["workspace"]["dependencies"]["rmcp"]["version"], "=3.12.1")
-        ui = Path("tests/incoming_mcp_ui.py").read_text(encoding="utf-8")
+        ui = Path("modules/verification/src/remote_qualification/incoming_mcp_ui.py").read_text(encoding="utf-8")
         for marker in ('modern(first,"server/discover")', 'tools(first)', 'call(first,"app_info")',
                        'http(first,init)', 'notifications/initialized', 'legacy-protocol',
                        'missing-auth', 'wrong-auth', 'origin', 'host', 'forwarded',

@@ -6,9 +6,9 @@ import tarfile
 import urllib.request
 import zipfile
 
-from buildctl.plan import load_config
+from .plan import load_config
 
-CONFIG = load_config(Path(__file__).resolve().parents[1] / "build.yml")["toolchain"]
+CONFIG = load_config(Path(__file__).resolve().parents[4] / "build.yml")["toolchain"]
 BASE = f"https://github.com/tangency-labs/solidcraft/releases/download/v{CONFIG['solidcraft']}/"
 SYSTEM = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}
 ROOT = Path(".host")

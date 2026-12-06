@@ -1,5 +1,5 @@
 import unittest
-from staging_host_probe import decode_frames, payload, request, verify_box
+from remote_qualification.staging_host_probe import decode_frames, payload, request, verify_box
 
 
 class StagingHostProbeTests(unittest.TestCase):

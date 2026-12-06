@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 
-from solidcraft_host import executable, CONFIG
+from buildctl.solidcraft_host import executable, CONFIG
 
 # Observation-only caps. Tool catalogue may exceed the proposed callback frame
 # budget; do not silently promote these caps into a product transport policy.

@@ -49,7 +49,7 @@ def main():
                         raise TimeoutError("Publication desktop startup")
                     time.sleep(.2)
                 if editor:
-                    from editor import qualify
+                    from .wasm_editor import qualify
                     qualify(binary, cli, port, token, report, env, root)
                 else:
                     subprocess.run([str(binary), "--publication", str(module), str(cli),

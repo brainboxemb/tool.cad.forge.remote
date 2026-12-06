@@ -13,9 +13,10 @@ import threading
 import time
 import tempfile
 from pathlib import Path
-from x11_close import request_close
-from x11_controls import click_control as click_stable_control
-from solidcraft_host import executable
+from .x11_close import request_close
+from .x11_controls import click_control as click_stable_control
+from buildctl.solidcraft_host import executable
+from .paths import FIXTURES
 
 
 def main():
@@ -42,10 +43,10 @@ def main():
         agent_dir=Path(workspace.name)/"agent-fixture"
         agent_dir.mkdir()
         adapter=agent_dir/"codex-acp"
-        peer=Path(__file__).parent/"fixtures"/"acp_chat_peer.py"
+        peer=FIXTURES / "acp_chat_peer.py"
         adapter.write_text(f"#!{sys.executable}\n"+peer.read_text(encoding="utf-8"),encoding="utf-8")
         adapter.chmod(0o700)
-        from reference_expectations import write_reference_expectations
+        from .reference_expectations import write_reference_expectations
         write_reference_expectations(adapter.parent)
         adapter.with_suffix(".expected_cwd").write_text(str(Path(sys.argv[1]).resolve().parent),encoding="utf-8")
         env["PATH"]=str(agent_dir)+os.pathsep+env.get("PATH","")
@@ -57,7 +58,7 @@ def main():
     if not native_host:
         # The real MCP client talks to the same deterministic stdio peer as the core tests.
         # This is explicitly a stub scenario, not native geometry acceptance.
-        peer = Path(__file__).resolve().parent / "fixtures" / "mcp_peer.py"
+        peer = FIXTURES / "mcp_peer.py"
         fake_cli = Path(workspace.name) / "stub-cli"
         fake_cli.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) +
                             " -u " + shlex.quote(str(peer)) + " success\n", encoding="utf-8")
@@ -532,7 +533,7 @@ def main():
             copied_trace = wait_for(clipboard_text, lambda v: "solid.box" in v and "parameters.list" in v, 10)
             assert cad_token not in copied_trace
             # No manual reconnect or automatic execution on opening another Python model.
-            fixture = Path(__file__).parent / "fixtures" / "models" / "parameter_box.py"
+            fixture = FIXTURES / "models" / "parameter_box.py"
             (source_workspace / "parameter.py").write_bytes(fixture.read_bytes())
             rpc("editor.save_as", {"path":"first-run.py"})
             revision = rpc("editor.open", {"path":"parameter.py"})["revision"]
@@ -759,7 +760,7 @@ def main():
             evidence["native_region"]={"disabled":off_measure,"enabled":on_measure,"no_automatic_build":True,"previous_documents_preserved":True}
             # Isolated disposable native document: observe the host's direct
             # expression semantics before wiring a live Remote edit to it.
-            from live_parameter_probe import qualify as qualify_live_parameters
+            from .live_parameter_probe import qualify as qualify_live_parameters
             probe_source=fixture.read_text(encoding="utf-8")
             rpc("editor.set_source",{"source":probe_source,"expected_revision":rpc("editor.get_source")["revision"],"replace_dirty":True})
             job=rpc("build.start")

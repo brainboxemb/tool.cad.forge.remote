@@ -1,14 +1,12 @@
 # Verification
 
-WASM and paired validation qualification.
+Native CAD, WASM, GUI, MCP, Assistant and paired validation qualification; `remote_qualification` owns the maintained Python product test drivers.
 
-From the repository root, install the local dependency closure and run this owner's tests:
+From the repository root, install the local dependency closure in a clean Python 3.12 environment and run this owner's tests:
 
 ```sh
-python -m pip install -e modules/verification
-# Include the existing product qualification harnesses on PYTHONPATH.
-# POSIX example; on PowerShell set $env:PYTHONPATH = 'tests' instead.
-PYTHONPATH=tests python -m unittest discover -s modules/verification/tests -p "test_*.py"
+python -m pip install -e modules/build -e modules/verification
+python -m unittest discover -s modules/verification/tests -p "test_*.py"
 ```
 
-The shared checkout command remains `python modules/ci/run.py --profile plan`. Root Rust/CAD integration harnesses and frozen fixtures remain in their current paths for this initial structural change.
+The shared checkout command remains `python modules/ci/run.py --profile plan`. Frozen product fixtures and the separately locked Rust qualification harness remain under root `tests/`. No additional CI runner is required.

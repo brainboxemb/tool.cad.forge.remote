@@ -1,7 +1,7 @@
 """Fast check that the independent flange geometry contract remains consistent."""
 import math
 import unittest
-from flange_geometry import load_contract
+from remote_qualification.flange_geometry import load_contract
 
 
 class FlangeContractTests(unittest.TestCase):

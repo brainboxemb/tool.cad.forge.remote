@@ -14,9 +14,10 @@ import threading
 import time
 from urllib.parse import urlparse
 
-from incoming_mcp_http import qualify as qualify_http_parser
-from x11_close import request_close
-from x11_controls import click_control as click_stable_control
+from .paths import FIXTURES
+from .incoming_mcp_http import qualify as qualify_http_parser
+from .x11_close import request_close
+from .x11_controls import click_control as click_stable_control
 
 META = {"io.modelcontextprotocol/protocolVersion":"2026-07-28",
         "io.modelcontextprotocol/clientInfo":{"name":"desktop-test","version":"1"},
@@ -27,10 +28,10 @@ def main():
     token = secrets.token_hex(32)
     fake = tempfile.TemporaryDirectory()
     adapter = Path(fake.name) / "codex-acp"
-    peer=Path(__file__).parent/"fixtures"/"acp_chat_peer.py"
+    peer=FIXTURES / "acp_chat_peer.py"
     adapter.write_text(f"#!{sys.executable}\n"+peer.read_text(encoding="utf-8"),encoding="utf-8")
     adapter.chmod(0o700)
-    from reference_expectations import write_reference_expectations
+    from .reference_expectations import write_reference_expectations
     write_reference_expectations(adapter.parent)
     worker_identity=json.loads(subprocess.check_output([sys.argv[1],"--validation-identity-json"],encoding="utf-8",timeout=15))
     if worker_identity is not None:adapter.with_suffix(".validation_enabled").touch()

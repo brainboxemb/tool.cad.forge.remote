@@ -4,7 +4,7 @@ import tempfile
 import threading
 import unittest
 
-from native_schedule import run_cases
+from remote_qualification.native_schedule import run_cases
 
 
 class NativeScheduleTests(unittest.TestCase):

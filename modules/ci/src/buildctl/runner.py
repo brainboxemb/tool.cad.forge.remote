@@ -56,13 +56,8 @@ class Build:
 
     def validate(self):
         for owner in ("build", "ci", "release", "verification"):
-            env = dict(os.environ)
-            if owner == "verification":
-                env["PYTHONPATH"] = os.pathsep.join(
-                    [str(ROOT / "tests"), env.get("PYTHONPATH", "")]
-                ).rstrip(os.pathsep)
             self._command(f"{owner}-python-tests", sys.executable, "-m", "unittest", "discover",
-                          "-s", f"modules/{owner}/tests", "-p", "test_*.py", env=env)
+                          "-s", f"modules/{owner}/tests", "-p", "test_*.py")
 
     def dependency_licenses(self):
         self._command("dependency-licenses", sys.executable, "-m", "buildctl.dependency_licenses")
@@ -112,21 +107,21 @@ class Build:
         proof=self.output / "assistant-native-window-windows.json"
         proof.unlink(missing_ok=True)
         self._command("assistant-native-window-windows", sys.executable,
-                      "tests/assistant_native_window_windows.py", self._executable("forge-cad-remote"))
+                      "-m", "remote_qualification.assistant_native_window_windows", self._executable("forge-cad-remote"))
         evidence=json.loads(proof.read_text(encoding="utf-8"))
         if evidence.get("result")!="passed":
             raise ValueError("Windows native Assistant window gate not passed")
 
     def assistant_native_window_test(self):
         self._command("assistant-native-window", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
-                      sys.executable, "tests/assistant_native_window.py", self._executable("forge-cad-remote"),
+                      sys.executable, "-m", "remote_qualification.assistant_native_window", self._executable("forge-cad-remote"),
                       env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
 
     def mcp_ui_test(self):
         self._gui("ui-regression", self._executable("forge-cad-remote"))
         self.assistant_native_window_test()
         self._command("incoming-mcp-ui", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
-                      sys.executable, "tests/incoming_mcp_ui.py", self._executable("forge-cad-remote"),
+                      sys.executable, "-m", "remote_qualification.incoming_mcp_ui", self._executable("forge-cad-remote"),
                       env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))
 
     def dependencies(self):
@@ -198,10 +193,10 @@ class Build:
         self._cargo("worker-build", "build", "--no-default-features", "--features", "native-runtime", "--example", "native_worker")
 
     def host(self):
-        self._command("host-download", sys.executable, "tests/solidcraft_host.py")
+        self._command("host-download", sys.executable, "-m", "buildctl.solidcraft_host")
 
     def staging_host_observe(self):
-        self._command("staging-host-observe", sys.executable, "tests/staging_host_probe.py")
+        self._command("staging-host-observe", sys.executable, "-m", "remote_qualification.staging_host_probe")
 
     def staging_host_adapter(self):
         system = platform.system()
@@ -284,7 +279,7 @@ class Build:
         proof.unlink(missing_ok=True)
         self.assistant_native_window_test()
         self._command("assistant-preview-ui","xvfb-run","-a","-s","-screen 0 1280x900x24",
-                      sys.executable,"tests/incoming_mcp_ui.py",self._executable("forge-cad-remote"),
+                      sys.executable,"-m", "remote_qualification.incoming_mcp_ui",self._executable("forge-cad-remote"),
                       env=dict(os.environ,WINIT_UNIX_BACKEND="x11"))
         evidence=json.loads(proof.read_text(encoding="utf-8"))
         if evidence.get("result")!="passed":
@@ -318,12 +313,12 @@ class Build:
 
     def _native_test(self, exe):
         jobs = self.config["runner"]["native_workers"][SYSTEM[platform.system()]]
-        self._command("native-geometry", sys.executable, "tests/native_worker.py", exe, ".host", "--jobs", str(jobs))
+        self._command("native-geometry", sys.executable, "-m", "remote_qualification.native_worker", exe, ".host", "--jobs", str(jobs))
 
     def _gui(self, name, exe, *args):
         if platform.system() != "Linux":
             raise ValueError("GUI gate is currently defined for Linux only")
-        command = [sys.executable, "tests/native_control.py", exe, *args]
+        command = [sys.executable, "-m", "remote_qualification.native_control", exe, *args]
         if not os.environ.get("DISPLAY"):
             command = ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24", *command]
         self._command(name, *command, env=dict(os.environ, WINIT_UNIX_BACKEND="x11"))

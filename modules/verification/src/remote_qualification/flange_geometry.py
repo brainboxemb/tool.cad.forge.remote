@@ -1,9 +1,9 @@
 """Independent saved-design checks for the exact upstream Step0062 flange contract."""
 import json
 import math
-from pathlib import Path
+from .paths import FIXTURES
 
-CONTRACT = Path(__file__).parent / "fixtures/models/bolted_flange.expected.json"
+CONTRACT = FIXTURES / "models/bolted_flange.expected.json"
 
 
 def load_contract():
