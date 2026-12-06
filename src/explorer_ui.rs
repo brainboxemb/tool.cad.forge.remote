@@ -25,7 +25,7 @@ impl Explorer {
         }
     }
 
-    fn scan(&mut self, folder: PathBuf, ctx: &egui::Context) {
+    pub(super) fn scan(&mut self, folder: PathBuf, ctx: &egui::Context) {
         if self.pending.is_some() { return; }
         let (send, receive) = mpsc::channel();
         let wake = ctx.clone();
