@@ -22,7 +22,7 @@ pub struct Project {
 }
 
 impl Settings {
-    /// Structured edits intentionally use canonical YAML; raw edits retain exact text.
+    /// Serialize project settings using the standard YAML representation.
     pub fn to_yaml(&self) -> Result<String, String> {
         let source = serde_yaml_ng::to_string(self).map_err(|error| error.to_string())?;
         Self::parse(&source)?;
@@ -108,16 +108,17 @@ impl Project {
         Ok(resolved)
     }
 
-    /// Save only an explicit edit of the same original descriptor; do not rewrite comments or YAML formatting.
-    pub fn save_text(&mut self, source: &str) -> Result<(), String> {
-        let settings = Settings::parse(source)?;
-        let candidate = Self { path: self.path.clone(), settings, source: source.to_owned() };
-        candidate.entry()?;
+    /// Persist changed settings only, refusing to overwrite an externally edited descriptor.
+    pub fn save_settings(&mut self, settings: &Settings) -> Result<(), String> {
         if self.path.canonicalize().map_err(|error| error.to_string())? != self.path
             || document_io::read(&self.path)? != self.source {
             return Err("Project descriptor changed on disk; reopen it before saving".into());
         }
-        document_io::save(&self.path, source, true)?;
+        if settings == &self.settings { return Ok(()); }
+        let source = settings.to_yaml()?;
+        let candidate = Self { path: self.path.clone(), settings: settings.clone(), source };
+        candidate.entry()?;
+        document_io::save(&self.path, &candidate.source, true)?;
         *self = candidate;
         Ok(())
     }
@@ -168,19 +169,30 @@ mod tests {
     }
 
     #[test]
-    fn project_save_preserves_text_and_detects_external_edit() {
+    fn project_save_settings_and_detects_external_edit() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let path = root.join(FILE_NAME);
         fs::write(root.join("model.py"), "").unwrap();
-        fs::write(&path, "schema: 1\nentry: model.py\n").unwrap();
+        let original = "# keep until changed\nschema: 1\nentry: model.py\n";
+        fs::write(&path, original).unwrap();
         let mut project = Project::load(&path).unwrap();
-        let edited = "# keep comment\nschema: 1\nentry: model.py\nimport_paths: [../helpers]\n";
-        project.save_text(edited).unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), edited);
-        assert!(project.save_text("schema: 1\nentry: missing.py").is_err());
+        let mut settings = project.settings.clone();
+        project.save_settings(&settings).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        settings.import_paths = vec!["../helpers".into(), "lib/**".into()];
+        project.save_settings(&settings).unwrap();
+        assert_eq!(Project::load(&path).unwrap().settings, settings);
+        assert_eq!(fs::read_to_string(&path).unwrap(), settings.to_yaml().unwrap());
+        let mut invalid = settings.clone();
+        invalid.entry = "missing.py".into();
+        assert!(project.save_settings(&invalid).is_err());
+        assert_eq!(Project::load(&path).unwrap().settings, settings);
         fs::write(&path, "# externally changed\n").unwrap();
-        assert!(project.save_text(edited).is_err());
+        assert!(project.save_settings(&settings).is_err());
+        settings.import_paths.clear();
+        assert!(project.save_settings(&settings).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# externally changed\n");
     }
 
     #[test]
