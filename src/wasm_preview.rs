@@ -20,10 +20,17 @@ impl PreviewBackend{
         if Instant::now()>=request.deadline(){return Err("Staged Run expired".into());}
         let (contract,schemas)=wasm_contract::editor_reviewed()?;
         let source=request.source().to_owned();
+        let prepared=request.project().map(|input|input.prepare_for_run()).transpose()?;
+        if let Some(project)=&prepared{
+            communication::record(&format!("Prepared project: {} files, {} source bytes",project.files.len(),project.source.source_bytes()));
+        }
         let correlation=request.run_id().to_string();
         communication::record("Shared WASM generic Run");
         let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(wasm_execution::stage_error)?;
-        let (stage,report)=wasm_execution::run_private(host,&source,&correlation,stage)?;
+        let (stage,report)=match prepared.as_ref(){
+            Some(project)=>wasm_execution::run_private_project(host,&project.source,&correlation,stage)?,
+            None=>wasm_execution::run_private(host,&source,&correlation,stage)?,
+        };
         let metrics=wasm_execution::metrics_json(&report);
         let log=report.guest.as_ref().and_then(|v|v.get("log")).cloned().unwrap_or(Value::Null);
         if !report.completed()||!stage.ready_to_finish(){
@@ -84,7 +91,7 @@ fn verify_packaged_identity()->Result<Value,String>{
     let identity=packaged_identity()?;
     let build:Value=serde_json::from_str(env!("FORGE_REMOTE_BUILD_IDENTITY")).map_err(|e|e.to_string())?;
     let id=&identity["identity"];
-    if identity["schema"]!=1||identity["guest"]!="forge_staged_source.wasm"
+    if identity["schema"]!=1||identity["guest"]!="forge_execution.wasm"
         ||id["runtime_revision"]!=build["runtime"]["revision"]||id["forge_revision"]!=build["forge"]["revision"]
         ||identity["forge_step"]!=build["forge"]["step"]||!identity["lock_sha256"].as_str().is_some_and(|s|
             s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))){
