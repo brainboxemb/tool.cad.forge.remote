@@ -66,6 +66,11 @@ impl CommandHandler for PrivateHandler{
 /// Existing bounded Communication ring, not raw guest arguments/replies or a
 /// second log service. Host events are live; guest log itself is buffered.
 fn record_event(event:&RuntimeEvent){
+    if let Some(sha)=event.details["project_sha256"].as_str(){
+        if sha.len()==64&&sha.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')){
+            communication::record(&format!("Project source SHA-256 {sha}"));
+        }
+    }
     let command=event.command.as_deref().unwrap_or("-");
     let call=event.call_id.map(|n|n.to_string()).unwrap_or_else(||"-".into());
     let correlation=event.correlation_id.as_deref().unwrap_or("-");
