@@ -168,7 +168,7 @@ mod tests{
         let mut owner=ProposalOwner::default();
         assert!(owner.submit(ProposalGrant(0),context(&w),&args(&w,"candidate")).is_err());
         let grant=owner.enable(context(&w)).unwrap();
-        let id=owner.submit(grant,context(&w),&args(&w,"# café\nfrom forge import Box")).unwrap();
+        let id=owner.submit(grant,context(&w),&args(&w,"# café\nfrom cbpf import Box")).unwrap();
         assert_eq!(w.snapshot(),initial);
         assert!(owner.submit(grant,context(&w),&args(&w,"overwrite")).is_err());
         let review=owner.review(&w,false).unwrap();
@@ -177,7 +177,7 @@ mod tests{
         assert_eq!(review.id,id);
         assert!(owner.approve(id+1,context(&w),|_,_|panic!("Wrong proposal")).is_err());
         owner.approve(id,context(&w),|command,params|apply(&mut w,command,params)).unwrap();
-        assert_eq!(w.source(),"# café\nfrom forge import Box");
+        assert_eq!(w.source(),"# café\nfrom cbpf import Box");
         assert!(w.dirty());
         assert!(owner.review(&w,false).is_none());
         assert!(owner.submit(grant,context(&w),&args(&w,"replay")).is_err());
