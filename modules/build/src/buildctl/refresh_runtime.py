@@ -62,7 +62,9 @@ def prepare(root: Path, revision: str, apply: bool = False) -> dict:
             if any(candidate[name] != data for name, data in manifests.items()):
                 raise ValueError("Cargo changed a prepared manifest")
             if _check_pins(candidate) != revision:
-                raise ValueError("Cargo resolution did not retain the requested revision")
+                raise ValueError(
+                    "Cargo resolution did not retain the requested revision"
+                )
             for name in LOCKS:
                 if _normalized_lock(originals[name], old) != _normalized_lock(
                     candidate[name], revision
@@ -81,7 +83,8 @@ def prepare(root: Path, revision: str, apply: bool = False) -> dict:
                 )
             if _files(work) != candidate:
                 raise ValueError("Locked metadata changed the prepared candidate")
-            if set(_git(work, "diff", "HEAD", "--name-only").splitlines()) != set(FILES):
+            changed = set(_git(work, "diff", "HEAD", "--name-only").splitlines())
+            if changed != set(FILES):
                 raise ValueError("Unexpected candidate file changes")
             diff = _git(work, "diff", "HEAD", "--", *FILES)
         finally:
@@ -159,7 +162,9 @@ def _normalized_lock(data: bytes, revision: str) -> dict:
     return lock
 
 
-def _apply(root: Path, originals: dict[str, bytes], candidate: dict[str, bytes]) -> None:
+def _apply(
+    root: Path, originals: dict[str, bytes], candidate: dict[str, bytes]
+) -> None:
     written = []
     try:
         for name in FILES:

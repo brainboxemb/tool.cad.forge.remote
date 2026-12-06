@@ -1,4 +1,4 @@
-"""Exercise the pin transaction using real Git worktrees and a controlled Cargo stand-in."""
+"""Test the pin transaction with real Git worktrees and a Cargo stand-in."""
 
 import subprocess
 import tempfile
@@ -41,7 +41,8 @@ class RuntimeRefreshTests(unittest.TestCase):
         )
         lock = (
             'version = 4\n\n[[package]]\nname = "forge-wasmtime-probe"\n'
-            f'version = "0.1.0"\nsource = "git+{refresh.URL}?rev={self.old}#{self.old}"\n'
+            'version = "0.1.0"\n'
+            f'source = "git+{refresh.URL}?rev={self.old}#{self.old}"\n'
             '\n[[package]]\nname = "unrelated"\nversion = "1.0.0"\n'
             'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
             'checksum = "fixture-checksum"\n'
@@ -84,7 +85,9 @@ class RuntimeRefreshTests(unittest.TestCase):
                 lock.read_bytes().replace(self.old.encode(), spec["revision"].encode())
             )
         else:
-            self.assertEqual(args[:4], ("metadata", "--locked", "--format-version", "1"))
+            self.assertEqual(
+                args[:4], ("metadata", "--locked", "--format-version", "1")
+            )
 
     def prepare(self, apply=False, cargo=None):
         with (
@@ -118,7 +121,9 @@ class RuntimeRefreshTests(unittest.TestCase):
         self.assertEqual(
             set(self.git("diff", "--name-only").splitlines()), set(refresh.FILES)
         )
-        self.assertTrue(all(self.new.encode() in data for data in self.files().values()))
+        self.assertTrue(
+            all(self.new.encode() in data for data in self.files().values())
+        )
         self.assertEqual(
             (self.root / ".deps/forge-runtime/user-file.txt").read_text(),
             "do not remove",
@@ -132,7 +137,9 @@ class RuntimeRefreshTests(unittest.TestCase):
     def test_inconsistent_pin_rejected(self):
         self.write(
             "tests/wasm-cad/Cargo.toml",
-            self.before["tests/wasm-cad/Cargo.toml"].decode().replace(self.old, self.new),
+            self.before["tests/wasm-cad/Cargo.toml"]
+            .decode()
+            .replace(self.old, self.new),
         )
         self.commit()
         with self.assertRaisesRegex(ValueError, "manifest pins"):
@@ -163,7 +170,6 @@ class RuntimeRefreshTests(unittest.TestCase):
         self.assertEqual(
             self.git("worktree", "list", "--porcelain").count("worktree "), 1
         )
-
 
     def test_cargo_cannot_change_other_manifest_content(self):
         def changed(work, *args):
