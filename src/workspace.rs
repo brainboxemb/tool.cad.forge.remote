@@ -299,7 +299,7 @@ mod tests {
         let root=tempfile::tempdir().unwrap();
         let path=root.path().join("proposal.py");
         let mut w=Workspace::default();
-        w.set_source("from forge import Box",0,false).unwrap();
+        w.set_source("from cbpf import Box",0,false).unwrap();
         assert!(w.can_build());
         w.mark_ai_origin();
         assert!(!w.can_build());
