@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 import platform
+import re
 import subprocess
 import time
 from collections.abc import Iterable
@@ -19,6 +21,100 @@ def ci_profile(config: dict, requested: str, extended: bool) -> str:
             raise ValueError("Unknown or missing extended profile")
         return name
     return requested or config["selected_profile"]
+
+
+def promotion_run(root: Path, plan: dict) -> int | None:
+    """Reuse only an exact successful dev push for an internal main PR.
+
+    The GitHub event binds both parents; the tree binds every committed input.
+    GitHub's existing aggregate, profile marker and platform artifacts bind
+    qualification. Missing evidence always means run the ordinary build.
+    """
+    if (
+        os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
+        or not os.environ.get("GH_TOKEN")
+        or not plan["matrix"]
+    ):
+        return None
+    try:
+        repo = os.environ["GITHUB_REPOSITORY"]
+        pr = json.loads(
+            Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")
+        )["pull_request"]
+        head, base = pr["head"], pr["base"]
+        if (
+            head["ref"] != "dev"
+            or base["ref"] != "main"
+            or any(side["repo"]["full_name"] != repo for side in (head, base))
+            or not all(re.fullmatch(r"[a-f0-9]{40}", s["sha"]) for s in (head, base))
+        ):
+            return None
+        parents = _git(root, "show", "-s", "--format=%P", "HEAD").split()
+        if parents != [base["sha"], head["sha"]]:
+            return None
+        if _git(root, "rev-parse", "HEAD^{tree}") != _git(
+            root, "rev-parse", head["sha"] + "^{tree}"
+        ):
+            return None
+        runs = _actions_api(
+            repo,
+            f"actions/runs?event=push&branch=dev&head_sha={head['sha']}&per_page=100",
+        )["workflow_runs"]
+        matches = [r for r in runs if r["path"] == ".github/workflows/ci.yml"]
+        run = max(matches, key=lambda r: r["run_number"])
+        if (
+            run["event"] != "push"
+            or run["head_branch"] != "dev"
+            or run["head_sha"] != head["sha"]
+            or run["repository"]["full_name"] != repo
+            or run["head_repository"]["full_name"] != repo
+            or run["status"] != "completed"
+            or run["conclusion"] != "success"
+            or run["run_attempt"] != 1
+        ):
+            return None
+        run_id = run["id"]
+        jobs = _actions_api(repo, f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+        names = {"plan", "verify (ubuntu-latest)", "ci"} | {
+            f"qualify ({runner})" for runner in plan["matrix"]
+        }
+        if len(jobs) != len(names) or {job["name"] for job in jobs} != names:
+            return None
+        if any(job["conclusion"] != "success" for job in jobs):
+            return None
+        marker = f"Qualified {plan['profile']} / {plan['secondary_profile']}"
+        aggregate = next(job for job in jobs if job["name"] == "ci")
+        if not any(
+            step["name"] == marker and step["conclusion"] == "success"
+            for step in aggregate["steps"]
+        ):
+            return None
+        artifacts = _actions_api(repo, f"actions/runs/{run_id}/artifacts?per_page=100")[
+            "artifacts"
+        ]
+        platforms = {"windows-latest": "Windows", "macos-latest": "macOS"}
+        required = {"evidence-Linux-X64"} | {
+            f"evidence-{platforms[runner]}-X64" for runner in plan["matrix"]
+        }
+        retained = {
+            a["name"]
+            for a in artifacts
+            if a["expired"] is False
+            and a["size_in_bytes"] > 0
+            and re.fullmatch(r"sha256:[a-f0-9]{64}", a.get("digest") or "")
+            and a["workflow_run"]["id"] == run_id
+            and a["workflow_run"]["head_sha"] == head["sha"]
+        }
+        return run_id if required <= retained else None
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        subprocess.SubprocessError,
+    ):
+        return None
 
 
 def dispatch_profile(config: dict, requested: str, target: str) -> str:
@@ -203,6 +299,7 @@ def write_outputs(path: Path, plan: dict) -> None:
                 raise ValueError("Invalid scalar output")
             output.write(f"{key}={value}\n")
         output.write(f"matrix={json.dumps(plan['matrix'])}\n")
+        output.write(f"promotion_run={plan.get('promotion_run') or ''}\n")
         output.write(f"rust_enabled={str(plan['rust_enabled']).lower()}\n")
         for key in (
             "cache_paths",
@@ -260,3 +357,19 @@ def _shared_input_cache(
         json.dumps(identity, sort_keys=True).encode("utf-8")
     ).hexdigest()
     return key, paths
+
+
+def _git(root: Path, *args: str) -> str:
+    """Read immutable Git identity without modifying the checkout."""
+    return subprocess.check_output(
+        ["git", *args], cwd=root, text=True, timeout=10
+    ).strip()
+
+
+def _actions_api(repo: str, endpoint: str) -> dict:
+    """Read the repository's existing Actions metadata using GitHub CLI."""
+    return json.loads(
+        subprocess.check_output(
+            ["gh", "api", f"repos/{repo}/{endpoint}"], text=True, timeout=20
+        )
+    )

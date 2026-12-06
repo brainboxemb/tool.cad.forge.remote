@@ -238,3 +238,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Runtime distribution notices
 
 - [0260-runtime-notices.md](changes/0260-runtime-notices.md) — issue #260.
+
+## Single qualification for main promotion
+
+- [0263-single-qualification.md](changes/0263-single-qualification.md) — issue #263.
