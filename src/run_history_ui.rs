@@ -7,14 +7,14 @@ use serde_json::{Value, json};
 pub fn snapshot(workspace: &Workspace, execution: &Execution, preferred: Option<RunId>) -> Value {
     let model = workspace.active_summary();
     let id = model.id;
-    View::new(model, execution.model_runs(id), preferred).as_json()
+    View::new(model, execution.model_runs(id), preferred).with_workspace_revision(workspace.revision()).as_json()
 }
 
 pub fn show(ui: &mut egui::Ui, workspace: &Workspace, execution: &Execution,
             preferred: &mut Option<RunId>, controls: &mut Vec<Value>) {
     let model = workspace.active_summary();
     let id = model.id;
-    let view = View::new(model, execution.model_runs(id), *preferred);
+    let view = View::new(model, execution.model_runs(id), *preferred).with_workspace_revision(workspace.revision());
     let Some(initial) = view.selected() else {
         *preferred = None;
         ui.label("No retained source runs for this document.");
@@ -39,9 +39,9 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, execution: &Execution,
     ui.horizontal_wrapped(|ui| {
         ui.label(format!("{} · source revision {}", run.model.name, run.model.revision));
         if !view.is_current(run) {
-            ui.colored_label(ui.visuals().warn_fg_color, "Older source revision");
+            ui.colored_label(ui.visuals().warn_fg_color, "Older source or project workspace revision");
         } else {
-            ui.label("Current source revision");
+            ui.label(if run.project_workspace_revision().is_some() {"Current editor workspace revision"} else {"Current source revision"});
         }
         if let Some(ms) = run.summary_json()["elapsed_ms"].as_u64() {
             ui.label(format!("{:.2} s", ms as f64 / 1000.0));

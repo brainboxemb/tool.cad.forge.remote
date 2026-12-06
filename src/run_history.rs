@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 pub struct View<'a> {
     model: ModelSummary,
+    workspace_revision: Option<u64>,
     runs: Vec<&'a ForgeRun>,
     selected: Option<&'a ForgeRun>,
 }
@@ -16,7 +17,12 @@ impl<'a> View<'a> {
         runs.sort_by_key(|run| std::cmp::Reverse(run.id.0));
         let selected = preferred.and_then(|id| runs.iter().copied().find(|run| run.id == id))
             .or_else(|| runs.first().copied());
-        Self { model, runs, selected }
+        Self { model, workspace_revision: None, runs, selected }
+    }
+
+    pub fn with_workspace_revision(mut self, revision: u64) -> Self {
+        self.workspace_revision = Some(revision);
+        self
     }
 
     pub fn model(&self) -> &ModelSummary { &self.model }
@@ -25,6 +31,7 @@ impl<'a> View<'a> {
 
     pub fn is_current(&self, run: &ForgeRun) -> bool {
         run.model.id == self.model.id && run.model.revision == self.model.revision
+            && run.project_workspace_revision().is_none_or(|revision| self.workspace_revision == Some(revision))
     }
 
     /// Compare only two consecutive retained source runs of this model.
@@ -106,6 +113,18 @@ mod tests {
 
     fn model(id: u64, revision: u64) -> ModelSummary {
         ModelSummary { id: ModelId(id), name: format!("model {id}"), revision }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn project_runs_require_the_whole_editor_revision() {
+        let mut history = History::default();
+        history.start(RunId(1), model(1, 2));
+        history.bind_project(RunId(1), 8);
+        let run = history.get(RunId(1)).unwrap();
+        assert!(View::new(model(1, 2), [run], None).with_workspace_revision(8).is_current(run));
+        assert!(!View::new(model(1, 2), [run], None).with_workspace_revision(9).is_current(run));
+        assert!(!View::new(model(1, 2), [run], None).is_current(run));
     }
 
     #[test]

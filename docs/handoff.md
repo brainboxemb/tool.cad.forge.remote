@@ -2,9 +2,9 @@
 
 Updated 2026-12-06. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
 
-## Current S110 candidate (#266)
+## Current S110 and project candidate (#266/#268)
 
-- Runtime main `e075145b17118f8a271433fd0c4a07383ba1d885` (PR #168, exact tree b39efa40, full DEV run 47674735308, MAIN reuse 47675686230 in 24 s); CBPF S110 d17d63ae42947a008421ad4675164cb48761a9f5. Exact 157-operation reference and current namespace migrated. Remote platform qualification pending; no S110 package claim yet. Preserve native/Assistant admission, no drawing/export/import UI claim or public release.
+- Runtime main `e075145b17118f8a271433fd0c4a07383ba1d885` (PR #168, exact tree b39efa40, full DEV run 47674735308, MAIN reuse 47675686230 in 24 s); CBPF S110 d17d63ae42947a008421ad4675164cb48761a9f5. Exact 157-operation reference and current namespace migrated. Remote S110 platform qualification passed Linux and Windows (47690356111) after #270. Explorer and simplified Project Settings #269 integrated into DEV at `069633f36fe6e81490d0a4b6e503b151c01809b0`; durable DEV gate 47695082615. Configured project imports remain blocked for Run and model validation. Runtime #172 exact head 2d8679e6 passed shared preprocessor discovery and full IR parity for three unchanged catalog models on both OS (47694261121). Change 0271 captures local project inputs and existing admission provenance; no consumer pin change until the shared ABI 3 foundation is integrated and qualified. No S110 release claim. Preserve native/Assistant admission, no drawing/export/import UI claim or public release.
 
 ## Latest qualified S103 preview
 

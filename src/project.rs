@@ -21,6 +21,65 @@ pub struct Project {
     pub source: String,
 }
 
+/// Immutable owner input for the shared Runtime preprocessor. No dependency
+/// discovery, file grants, or CAD execution takes place here.
+#[derive(Debug)]
+pub struct ProjectInputs {
+    pub root: PathBuf,
+    pub descriptor: Project,
+    pub entry: PathBuf,
+    pub entry_source: String,
+    pub buffers: std::collections::BTreeMap<PathBuf,String>,
+    restricted: std::collections::BTreeSet<PathBuf>,
+    pub workspace_revision: u64,
+    entry_runnable: bool,
+}
+
+impl ProjectInputs {
+    pub fn capture(workspace:&crate::workspace::Workspace,explorer_root:Option<&Path>)->Result<Option<Self>,String>{
+        let Some(active)=workspace.path() else{return Ok(None);};
+        let Some(path)=associated(active,explorer_root)? else{return Ok(None);};
+        let descriptor=Project::load(&path)?;
+        let entry=descriptor.entry()?;
+        if active!=entry{return Err("Select the project entry script before Run or project validation".into());}
+        let base=descriptor.path.parent().ok_or("Project has no directory")?;
+        let root=explorer_root.filter(|root|base.starts_with(root)).unwrap_or(base);
+        let canonical=root.canonicalize().map_err(|error|error.to_string())?;
+        if canonical!=root||!canonical.is_dir()||!entry.starts_with(&canonical){
+            return Err("Invalid local project workspace boundary".into());
+        }
+        let (buffers,restricted)=workspace.project_buffers(&canonical);
+        Ok(Some(Self{root:canonical,descriptor,entry,entry_source:workspace.source().to_owned(),
+            buffers,restricted,workspace_revision:workspace.revision(),entry_runnable:workspace.can_build()}))
+    }
+
+    /// Called only on the existing local CAD worker; use the shared dependency
+    /// resolver and keep the exact immutable manifest for this Run.
+    #[cfg(all(target_os="linux",feature="wasm-execution"))]
+    pub(crate) fn prepare_for_run(&self)->Result<forge_wasm_host::project_preprocessor::PreparedProject,String>{
+        use forge_wasm_host::project_preprocessor::{prepare,ProjectInput};
+        let base=self.descriptor.path.parent().ok_or("Project has no directory")?;
+        let prepared=prepare(ProjectInput{workspace_root:&self.root,project_dir:base,
+            entry:Path::new(&self.descriptor.settings.entry),entry_source:&self.entry_source,
+            import_paths:&self.descriptor.settings.import_paths,buffers:&self.buffers})?;
+        self.check_run_permissions(prepared.files.values())?;
+        Ok(prepared)
+    }
+
+    /// The preprocessor returns the exact resolved local file map. Deny
+    /// Assistant-origin dependencies as well as a non-runnable entry. Merely
+    /// opening a project or validating source never changes existing admission.
+    pub fn check_run_permissions<'a>(&self,files:impl IntoIterator<Item=&'a PathBuf>)->Result<(),String>{
+        if !self.entry_runnable{return Err("Project entry is not authorized for local Run".into());}
+        for path in files{
+            if !path.starts_with(&self.root)||self.restricted.contains(path){
+                return Err("Project contains a dependency not authorized for local Run".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Settings {
     /// Serialize project settings using the standard YAML representation.
     pub fn to_yaml(&self) -> Result<String, String> {
@@ -231,4 +290,60 @@ mod tests {
         assert_eq!(associated(&b, Some(&root)).unwrap(), Some(root.join("b").join(FILE_NAME)));
         assert_eq!(associated(&a, None).unwrap(), None);
     }
+    #[test]
+    fn project_input_uses_current_entry_and_helper_buffers(){
+        use crate::workspace::Workspace;
+        let temp=tempfile::tempdir().unwrap();
+        let root=temp.path().canonicalize().unwrap();
+        let project=root.join("models/project/cbpf");
+        let helpers=root.join("models/helper/cbpf");
+        fs::create_dir_all(&project).unwrap();fs::create_dir_all(&helpers).unwrap();
+        let entry=project.join("model.py");let helper=helpers.join("Helper.py");
+        fs::write(&entry,"from Helper import make\nmodel = make()\n").unwrap();
+        fs::write(&helper,"def make(): return 1\n").unwrap();
+        fs::write(project.join(FILE_NAME),"schema: 1\nentry: model.py\nimport_paths: [../../**/cbpf]\n").unwrap();
+        let other=tempfile::tempdir().unwrap();let outside=other.path().join("outside.py");
+        fs::write(&outside,"pass").unwrap();
+        let mut w=Workspace::default();
+        w.open(entry.clone()).unwrap();let id=w.active_id();
+        w.open(helper.clone()).unwrap();
+        w.set_source("def make(): return 2\n",w.revision(),true).unwrap();
+        assert!(ProjectInputs::capture(&w,Some(&root)).unwrap().is_none());
+        w.open(outside).unwrap();w.select(id).unwrap();
+        let input=ProjectInputs::capture(&w,Some(&root)).unwrap().unwrap();
+        assert_eq!(input.root,root);
+        assert_eq!(input.entry,entry);
+        assert_eq!(input.entry_source,w.source());
+        assert_eq!(input.buffers.len(),2);
+        assert_eq!(input.buffers[&helper],"def make(): return 2\n");
+        assert_eq!(input.workspace_revision,w.revision());
+        input.check_run_permissions([&entry,&helper]).unwrap();
+        w.open(helper.clone()).unwrap();
+        w.set_source("def make(): return 3\n",w.revision(),true).unwrap();
+        assert_eq!(input.buffers[&helper],"def make(): return 2\n");
+        w.select(id).unwrap();
+        let narrow=ProjectInputs::capture(&w,None).unwrap().unwrap();
+        assert_eq!(narrow.root,project);
+        assert!(!narrow.buffers.contains_key(&helper));
+        assert!(narrow.check_run_permissions([&helper]).is_err());
+    }
+
+    #[test]
+    fn project_input_keeps_saved_assistant_paths_restricted(){
+        use crate::{workspace::Workspace,forge_model::Origin};
+        let temp=tempfile::tempdir().unwrap();let root=temp.path().canonicalize().unwrap();
+        let entry=root.join("model.py");let helper=root.join("Generated.py");
+        fs::write(&entry,"import Generated\n").unwrap();
+        fs::write(root.join(FILE_NAME),"schema: 1\nentry: model.py\nimport_paths: [.]\n").unwrap();
+        let mut w=Workspace::default();w.open(entry.clone()).unwrap();let id=w.active_id();
+        let generated=w.create_model("Helper","pass",Origin::Assistant).unwrap();
+        w.select(generated.0).unwrap();w.save_as(helper.clone(),false).unwrap();
+        assert!(ProjectInputs::capture(&w,Some(&root)).is_err());
+        w.close(generated.0).unwrap();w.select(id).unwrap();
+        let input=ProjectInputs::capture(&w,Some(&root)).unwrap().unwrap();
+        assert!(!input.buffers.contains_key(&helper));
+        assert!(input.check_run_permissions([&entry,&helper]).is_err());
+        input.check_run_permissions([&entry]).unwrap();
+    }
+
 }

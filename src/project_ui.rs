@@ -57,10 +57,20 @@ impl Editor {
             }
             let project = Project::load(&path)?;
             if !project.settings.import_paths.is_empty() {
-                return Err("Project import paths are configured, but multi-file Runtime execution is not yet supported. No model was run.".into());
+                return Err("Project Run requires the isolated WASM execution route. No model was run.".into());
             }
         }
         Ok(())
+    }
+
+    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    pub(super) fn capture_project_run(&self)->Result<Option<project::ProjectInputs>,String>{
+        if let Some(path)=self.project_descriptor()?{
+            if self.project_panel.project.as_ref().is_some_and(|p|p.path==path)&&self.project_dirty(){
+                return Err("Save or revert the project settings before Run.".into());
+            }
+        }
+        project::ProjectInputs::capture(&self.document,self.explorer.root())
     }
 
     pub(super) fn project_context(&self) -> Option<&Result<Option<PathBuf>, String>> {
@@ -171,7 +181,7 @@ impl Editor {
         let mut revert = false;
         let mut browse = None;
         let mut hide = false;
-        let busy = self.project_busy();
+        let busy = self.project_busy() || self.execution.busy();
         let dirty = self.project_dirty();
         egui::Window::new("Project Settings").open(&mut visible)
             .default_width(510.0).resizable(true).show(ctx, |ui| {
@@ -182,9 +192,12 @@ impl Editor {
                 if let Some(project) = &self.project_panel.project {
                     ui.label(project.path.display().to_string());
                     if !project.settings.import_paths.is_empty() {
-                        ui.colored_label(ui.visuals().warn_fg_color, "Project import paths are saved, but project Run/validation are not yet supported.");
+                        let message=if self.execution.mode().uses_staged_run(){
+                            "Project Run uses the isolated Runtime; project model validation is not yet available."
+                        }else{"Project Run requires the isolated WASM execution route."};
+                        ui.colored_label(ui.visuals().warn_fg_color,message);
                     }
-                    ui.small("Relative paths use the directory containing proj.yml. Wildcards are passed to CBPF, not expanded by this editor.");
+                    ui.small("Relative paths use the directory containing proj.yml. Wildcards are resolved by the shared project preprocessor inside the selected local workspace.");
                     if let Some(form) = &mut self.project_panel.form {
                         ui.add_enabled_ui(!busy, |ui| {
                             ui.horizontal(|ui| {

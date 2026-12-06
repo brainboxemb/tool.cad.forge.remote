@@ -31,6 +31,7 @@ pub enum RunState{Running,Succeeded,UnknownOrFailed}
 pub struct ForgeRun{
     pub id:RunId,
     pub model:ModelSummary,
+    project_workspace_revision:Option<u64>,
     pub state:RunState,
     pub output:Option<String>,
     pub output_truncated:bool,
@@ -43,6 +44,7 @@ pub struct ForgeRun{
 }
 
 impl ForgeRun{
+    pub fn project_workspace_revision(&self)->Option<u64>{self.project_workspace_revision}
     pub fn summary_json(&self)->Value{
         json!({"run_id":self.id.to_string(),"model_id":self.model.id.to_string(),
             "model_revision":self.model.revision,"model_name":self.model.name,
@@ -78,8 +80,12 @@ pub(crate) struct History{runs:VecDeque<ForgeRun>}
 impl History{
     pub fn start(&mut self,id:RunId,model:ModelSummary){
         if self.runs.len()==MAX_RUNS{self.runs.pop_front();}
-        self.runs.push_back(ForgeRun{id,model,state:RunState::Running,output:None,
+        self.runs.push_back(ForgeRun{id,model,project_workspace_revision:None,state:RunState::Running,output:None,
             output_truncated:false,diagnostic_code:None,parameters:None,measurement:None,runtime:None,started:Instant::now(),elapsed_ms:None});
+    }
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
+    pub(crate) fn bind_project(&mut self,id:RunId,revision:u64){
+        if let Some(run)=self.pending(id){run.project_workspace_revision=Some(revision);}
     }
     pub fn complete(&mut self,id:RunId,result:&Result<BuildOutput,String>){
         let Some(run)=self.pending(id) else{return;};
