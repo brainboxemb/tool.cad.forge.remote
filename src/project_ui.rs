@@ -8,9 +8,7 @@ use std::{path::{Path, PathBuf}, sync::mpsc::{self, Receiver, TryRecvError}};
 #[derive(Default)]
 pub(super) struct ProjectPanel {
     project: Option<Project>,
-    draft: String,
     form: Option<Settings>,
-    raw: bool,
     visible: bool,
     pending: Option<Receiver<Result<Project, String>>>,
     open_entry: bool,
@@ -35,27 +33,10 @@ impl ProjectPanel {
     }
 
     fn dirty(&self) -> bool {
-        self.project.as_ref().is_some_and(|project|
-            project.source != self.draft || (!self.raw && self.form.as_ref() != Some(&project.settings)))
-    }
-
-    fn effective_text(&self) -> Result<String, String> {
-        if self.raw { return Ok(self.draft.clone()); }
-        let form = self.form.as_ref().ok_or("Project settings unavailable")?;
-        if Settings::parse(&self.draft).as_ref() == Ok(form) { Ok(self.draft.clone()) }
-        else { form.to_yaml() }
-    }
-
-    fn switch_mode(&mut self, raw: bool) -> Result<(), String> {
-        if raw == self.raw { return Ok(()); }
-        if raw { self.draft = self.effective_text()?; }
-        else { self.form = Some(Settings::parse(&self.draft)?); }
-        self.raw = raw;
-        Ok(())
+        self.project.as_ref().is_some_and(|project| self.form.as_ref() != Some(&project.settings))
     }
 
     fn reset(&mut self, project: &Project) {
-        self.draft = project.source.clone();
         self.form = Some(project.settings.clone());
         self.error = None;
     }
@@ -121,7 +102,7 @@ impl Editor {
         let panel = &self.project_panel;
         // Observation only: do not disclose the descriptor, paths or source to control clients.
         json!({"visible":panel.visible,"busy":self.project_busy(),"dirty":panel.dirty(),
-            "raw":panel.raw,"loaded":panel.project.is_some(),"error":panel.error.is_some(),
+            "loaded":panel.project.is_some(),"error":panel.error.is_some(),
             "path_count":panel.form.as_ref().map(|settings|settings.import_paths.len())})
     }
 
@@ -188,12 +169,11 @@ impl Editor {
         let mut visible = true;
         let mut save = false;
         let mut revert = false;
-        let mut mode = None;
         let mut browse = None;
         let mut hide = false;
         let busy = self.project_busy();
         let dirty = self.project_dirty();
-        egui::Window::new("Project Settings — proj.yml").open(&mut visible)
+        egui::Window::new("Project Settings").open(&mut visible)
             .default_width(510.0).resizable(true).show(ctx, |ui| {
                 if busy { ui.spinner(); }
                 if let Some(error) = &self.project_panel.error {
@@ -201,25 +181,18 @@ impl Editor {
                 }
                 if let Some(project) = &self.project_panel.project {
                     ui.label(project.path.display().to_string());
-                    ui.label(format!("Entry: {}", project.settings.entry));
                     if !project.settings.import_paths.is_empty() {
                         ui.colored_label(ui.visuals().warn_fg_color, "Project import paths are saved, but project Run/validation are not yet supported.");
                     }
                     ui.small("Relative paths use the directory containing proj.yml. Wildcards are passed to CBPF, not expanded by this editor.");
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(!busy, egui::Button::new("Import paths")).clicked() { mode = Some(false); }
-                        if ui.add_enabled(!busy, egui::Button::new("YAML source")).clicked() { mode = Some(true); }
-                    });
-                    if self.project_panel.raw {
-                        ui.add_enabled(!busy, egui::TextEdit::multiline(&mut self.project_panel.draft)
-                            .code_editor().desired_rows(12).desired_width(f32::INFINITY));
-                    } else if let Some(form) = &mut self.project_panel.form {
-                        ui.small("Structured edits rewrite YAML formatting and comments. Use YAML source to keep comments.");
+                    if let Some(form) = &mut self.project_panel.form {
                         ui.add_enabled_ui(!busy, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label("Entry");
                                 ui.text_edit_singleline(&mut form.entry);
                             });
+                            ui.separator();
+                            ui.strong("Import paths");
                             let mut remove = None;
                             let mut swap = None;
                             let count = form.import_paths.len();
@@ -242,12 +215,15 @@ impl Editor {
                             if let Some(index) = remove { form.import_paths.remove(index); }
                             else if let Some((a,b)) = swap { form.import_paths.swap(a,b); }
                             ui.horizontal(|ui| {
-                                let add = ui.add_enabled(form.import_paths.len() < 128, egui::Button::new("+ Add"));
+                                let add = ui.add_enabled(form.import_paths.len() < 128, egui::Button::new("Add path"));
                                 record(&mut self.ui_controls, "ui.project_add", &add);
                                 if add.clicked() { form.import_paths.push(".".into()); }
                                 if ui.add_enabled(form.import_paths.len() < 128, egui::Button::new("Add folder…")).clicked() { browse = Some(None); }
                             });
                         });
+                    }
+                    if dirty {
+                        ui.small("Saving rewrites proj.yml in standard YAML format; comments are not retained.");
                     }
                     ui.horizontal(|ui| {
                         let button = ui.add_enabled(!busy && dirty, egui::Button::new("Save"));
@@ -264,9 +240,6 @@ impl Editor {
                 }
             });
         self.project_panel.visible = visible && !hide;
-        if let Some(raw) = mode {
-            if let Err(error) = self.project_panel.switch_mode(raw) { self.project_panel.error = Some(error); }
-        }
         if let Some(index) = browse {
             if let Some(project) = &self.project_panel.project {
                 let dialog = rfd::FileDialog::new().set_directory(project.path.parent().unwrap_or(Path::new(".")));
@@ -285,14 +258,11 @@ impl Editor {
             if let Some(project) = self.project_panel.project.clone() { self.project_panel.reset(&project); }
         }
         if save {
-            if let Some(mut project) = self.project_panel.project.clone() {
-                match self.project_panel.effective_text() {
-                    Ok(draft) => self.project_panel.start(false, ctx, move || {
-                        project.save_text(&draft)?;
-                        Ok(project)
-                    }),
-                    Err(error) => self.project_panel.error = Some(error),
-                }
+            if let (Some(mut project), Some(settings)) = (self.project_panel.project.clone(), self.project_panel.form.clone()) {
+                self.project_panel.start(false, ctx, move || {
+                    project.save_settings(&settings)?;
+                    Ok(project)
+                });
             }
         }
     }
