@@ -47,6 +47,9 @@ impl Editor {
 
     pub(super) fn project_runtime_ready(&self) -> Result<(), String> {
         if let Some(path) = self.project_descriptor()? {
+            if self.project_panel.project.as_ref().is_some_and(|p| p.path == path) && self.project_dirty() {
+                return Err("Save or revert the project settings before Run.".into());
+            }
             let project = Project::load(&path)?;
             if !project.settings.import_paths.is_empty() {
                 return Err("Project import paths are configured, but multi-file Runtime execution is not yet supported. No model was run.".into());
@@ -57,6 +60,10 @@ impl Editor {
 
     pub(super) fn project_context(&self) -> Option<&Result<Option<PathBuf>, String>> {
         self.project_panel.context.as_ref()
+    }
+
+    pub(super) fn invalidate_project_context(&mut self) {
+        self.project_panel.context_key = None;
     }
 
     pub(super) fn refresh_project_context(&mut self) {
