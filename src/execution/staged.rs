@@ -1,7 +1,7 @@
 //! Experimental two-phase use of the existing Execution owner. No product Run
 //! switch or Assistant authorization. Only the trusted host receives this request.
 use super::{Execution,Mode,Pending,Reply,RunId,Work};
-use crate::{forge_model::{ForgeModel,ModelSummary},mcp,
+use crate::{forge_model::{ForgeModel,ModelSummary},mcp,project::ProjectInputs,
     process_transport::solidcraft_stage::VerifiedNamedStage};
 use std::{path::Path,sync::{Arc,atomic::{AtomicU8,Ordering}},time::{Duration,Instant}};
 
@@ -15,6 +15,7 @@ struct StageBinding {
     id:RunId,
     model:ModelSummary,
     source:String,
+    project:Option<ProjectInputs>,
     cli:String,
     port:u16,
     desktop:mcp::Token,
@@ -40,6 +41,7 @@ pub(crate) struct StageTicket(Arc<StageBinding>);
 
 impl StageRequest {
     pub fn source(&self)->&str{&self.0.source}
+    pub(crate) fn project(&self)->Option<&ProjectInputs>{self.0.project.as_ref()}
     pub(crate) fn run_id(&self)->RunId{self.0.id}
     pub(crate) fn ticket(&self)->StageTicket{StageTicket(self.0.clone())}
     pub fn cli(&self)->&Path{Path::new(&self.0.cli)}
@@ -74,10 +76,22 @@ pub fn observe_staged_desktop(cli:&str,port:u16)->Result<mcp::Token,String>{
 
 impl Execution {
     pub fn begin_staged_model_run(&mut self,model:&ForgeModel)->Result<(RunId,StageRequest),String>{
+        self.begin_staged_run(model,None)
+    }
+
+    /// Bind the whole immutable local project input to the existing owner.
+    pub fn begin_staged_project_run(&mut self,model:&ForgeModel,project:ProjectInputs)->Result<(RunId,StageRequest),String>{
+        if !self.mode.uses_staged_run(){return Err("Project Run requires the isolated WASM execution route".into());}
+        if project.entry_source!=model.source{return Err("Project entry differs from active source".into());}
+        project.check_run_permissions([&project.entry])?;
+        self.begin_staged_run(model,Some(project))
+    }
+
+    fn begin_staged_run(&mut self,model:&ForgeModel,project:Option<ProjectInputs>)->Result<(RunId,StageRequest),String>{
         if self.mode!=Mode::Native&&!self.mode.uses_staged_run(){return Err("Experimental staging requires a desktop CAD connection".into());}
         let (id,work)=self.begin_model_work(model)?;
         let Work::Build{cli,port,source,token,..}=work else{unreachable!()};
-        let binding=Arc::new(StageBinding{id,model:model.summary.clone(),source,cli,port,
+        let binding=Arc::new(StageBinding{id,model:model.summary.clone(),source,project,cli,port,
             desktop:token,deadline:Instant::now()+Duration::from_secs(30),phase:AtomicU8::new(STAGING)});
         self.pending_stage=Some(OwnerStage(binding.clone()));
         Ok((id,StageRequest(binding)))
@@ -87,9 +101,21 @@ impl Execution {
     /// No final reply is accepted until this stage is authorized or rejected.
     pub fn authorize_staged_publication(&mut self,stage:VerifiedNamedStage,
                                       current:&ForgeModel)->Result<AuthorizedPublication,String>{
+        self.authorize_staged(stage,current,None)
+    }
+
+    /// Project publication requires the current whole-workspace revision and
+    /// unchanged selected root in addition to the ordinary entry identity.
+    pub fn authorize_staged_project_publication(&mut self,stage:VerifiedNamedStage,
+                                      current:&ForgeModel,workspace_revision:u64,root:Option<&Path>)->Result<AuthorizedPublication,String>{
+        self.authorize_staged(stage,current,Some((workspace_revision,root)))
+    }
+
+    fn authorize_staged(&mut self,stage:VerifiedNamedStage,current:&ForgeModel,
+                        project_context:Option<(u64,Option<&Path>)>)->Result<AuthorizedPublication,String>{
         let request=stage.request();
         if !self.owns_request(request){return Err("Stage belongs to a different or completed Run".into());}
-        if let Err(reason)=check_current(&request.0,current,Instant::now()){
+        if let Err(reason)=check_current(&request.0,current,Instant::now()).and_then(|_|check_project_context(request.project(),project_context)){
             let id=request.0.id;
             let _=self.reject_staging(id,reason);
             return Err(reason.into());
@@ -119,6 +145,17 @@ fn check_current(binding:&StageBinding,current:&ForgeModel,now:Instant)->Result<
     if !current.can_run(){return Err("Local Run permission no longer available");}
     if current.summary!=binding.model||current.source!=binding.source{
         return Err("Source changed before staged publication");
+    }
+    Ok(())
+}
+
+fn check_project_context(project:Option<&ProjectInputs>,context:Option<(u64,Option<&Path>)>)->Result<(),&'static str>{
+    let Some(project)=project else{return Ok(());};
+    let Some((revision,root))=context else{return Err("Missing current project owner context");};
+    let base=project.descriptor.path.parent().ok_or("Missing project directory")?;
+    let effective_root=root.filter(|root|base.starts_with(root)).unwrap_or(base);
+    if revision!=project.workspace_revision||effective_root!=project.root{
+        return Err("Project workspace changed before staged publication");
     }
     Ok(())
 }
