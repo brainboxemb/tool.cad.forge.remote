@@ -38,9 +38,9 @@ pub fn self_test()->Result<Value,String>{
     if denied.wait()!=Err(crate::mcp_bridge::BridgeError::Rejected){return Err("Private model validation grant leaked".into());}
     cases.push("private-denied");
     let source_cases=[
-        ("syntax-error","from forge import Box\nmodel = Box(\n","syntax","invalid",Some("PYTHON_SYNTAX")),
-        ("guessed-api","from forge import MissingSymbol\n","model","invalid",Some("API_SYMBOL_UNAVAILABLE")),
-        ("valid-model","from forge import Box\nmodel = Box(1,2,3)\n","model","valid",None),
+        ("syntax-error","from cbpf import Box\nmodel = Box(\n","syntax","invalid",Some("PYTHON_SYNTAX")),
+        ("guessed-api","from cbpf import MissingSymbol\n","model","invalid",Some("API_SYMBOL_UNAVAILABLE")),
+        ("valid-model","from cbpf import Box\nmodel = Box(1,2,3)\n","model","valid",None),
     ];
     for (name,source,stage,status,code) in source_cases{
         let revision=workspace.active_model().summary.revision;

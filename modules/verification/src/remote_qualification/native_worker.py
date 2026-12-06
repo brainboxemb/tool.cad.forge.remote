@@ -570,7 +570,7 @@ def main() -> None:
     flange_contract = flange_geometry.load_contract()
     cases = {
         "box": (
-            "from forge import Box\nprint('hello from model')\nmodel = Box(20,10,5)\n",
+            "from cbpf import Box\nprint('hello from model')\nmodel = Box(20,10,5)\n",
             [1000],
         ),
         "parametric_box": (
@@ -658,10 +658,10 @@ def main() -> None:
     )
     negative = {
         "invalid_dimension": (
-            "from forge import Box\nmodel = Box(0,10,5)\n",
+            "from cbpf import Box\nmodel = Box(0,10,5)\n",
             "INVALID_DIMENSION",
         ),
-        "syntax_error": ("from forge import Box\nmodel = Box(\n", "MODEL_SYNTAX_ERROR"),
+        "syntax_error": ("from cbpf import Box\nmodel = Box(\n", "MODEL_SYNTAX_ERROR"),
     }
     evidence = {
         "binary_sha256": hashlib.sha256(remote.read_bytes()).hexdigest(),

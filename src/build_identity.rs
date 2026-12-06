@@ -22,7 +22,7 @@ pub fn metadata() -> Value {
 
 pub fn summary() -> String {
     let v = metadata();
-    format!("Forge CAD Remote {} · {} · Forge DEV {} · SolidCraft target {}",
+    format!("Forge CAD Remote {} · {} · CBPF {} · SolidCraft target {}",
         field(&v, "development_version"), crate::REVISION,
         field(&v["forge"], "step"), field(&v, "solidcraft_target"))
 }
@@ -41,7 +41,7 @@ pub fn about(ui: &mut eframe::egui::Ui, host: Option<&forge_cad_remote::mcp::Hos
         ("Version", field(&v, "development_version")),
         ("Remote commit", field(&v, "remote_commit")),
         ("Build UTC", field(&v, "built_at_utc")),
-        ("Forge DEV snapshot", field(&v["forge"], "step")),
+        ("CBPF snapshot", field(&v["forge"], "step")),
         ("Forge package version", field(&v["forge"], "package_version")),
         ("Forge revision", field(&v["forge"], "revision")),
         ("Runtime version", field(&v["runtime"], "version")),

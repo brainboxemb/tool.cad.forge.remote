@@ -482,7 +482,7 @@ def test(cli: Path) -> None:
         raise ValueError("Incomplete real generic Runtime CAD evidence")
     catalog_folder = ROOT / "tests/fixtures/catalog/simple-box"
     for filename, expected_blob in (
-        ("model.py", "d58d426169eb430bbebcdaeb6723f90d7a8b1881"),
+        ("model.py", "f618dd0fcea6953d8e88ff39b845093abe497726"),
         ("solidcraft.json", "35893c5e6f178a75a2c476a9f0c62ef845707172"),
         ("parameters.add.json", "57fb73276271b4ad2b8a129955b69d163c917780"),
     ):

@@ -1,4 +1,4 @@
-from forge import Axis, Box, Cylinder, Sphere
+from cbpf import Axis, Box, Cylinder, Sphere
 
 size_mm = 50
 

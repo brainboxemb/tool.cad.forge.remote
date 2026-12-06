@@ -1,4 +1,4 @@
-from forge import Box, Component, Cylinder
+from cbpf import Box, Component, Cylinder
 
 with Component("Bracket"):
     Box(60, 40, 10)

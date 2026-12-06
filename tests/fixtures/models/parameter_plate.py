@@ -1,4 +1,4 @@
-from forge import Circle2D, Rectangle2D, Sketch
+from cbpf import Circle2D, Rectangle2D, Sketch
 
 width_mm = 60
 depth_mm = 40

@@ -154,7 +154,7 @@ mod tests{
         let mut workspace=Workspace::default();
         let execution=Execution::default();
         let current=workspace.active_model().summary.id;
-        let private=workspace.create_model("Private","from forge import Box",Origin::Local).unwrap();
+        let private=workspace.create_model("Private","from cbpf import Box",Origin::Local).unwrap();
         let mut grant=ModelGrant::new(current);
         let created=grant.call("model_create",&json!({"name":"Assistant","source":"model = Box(1,2,3)","request_id":"validate-1"}),&mut workspace,&execution,false).unwrap();
         let id=ModelId::parse(created["model_id"].as_str().unwrap()).unwrap();
