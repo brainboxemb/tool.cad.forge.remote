@@ -115,6 +115,18 @@ mod tests {
         ModelSummary { id: ModelId(id), name: format!("model {id}"), revision }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn project_runs_require_the_whole_editor_revision() {
+        let mut history = History::default();
+        history.start(RunId(1), model(1, 2));
+        history.bind_project(RunId(1), 8);
+        let run = history.get(RunId(1)).unwrap();
+        assert!(View::new(model(1, 2), [run], None).with_workspace_revision(8).is_current(run));
+        assert!(!View::new(model(1, 2), [run], None).with_workspace_revision(9).is_current(run));
+        assert!(!View::new(model(1, 2), [run], None).is_current(run));
+    }
+
     #[test]
     fn only_active_model_and_exact_revision_are_projected() {
         let mut history = History::default();
