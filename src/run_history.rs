@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 pub struct View<'a> {
     model: ModelSummary,
+    workspace_revision: Option<u64>,
     runs: Vec<&'a ForgeRun>,
     selected: Option<&'a ForgeRun>,
 }
@@ -16,7 +17,12 @@ impl<'a> View<'a> {
         runs.sort_by_key(|run| std::cmp::Reverse(run.id.0));
         let selected = preferred.and_then(|id| runs.iter().copied().find(|run| run.id == id))
             .or_else(|| runs.first().copied());
-        Self { model, runs, selected }
+        Self { model, workspace_revision: None, runs, selected }
+    }
+
+    pub fn with_workspace_revision(mut self, revision: u64) -> Self {
+        self.workspace_revision = Some(revision);
+        self
     }
 
     pub fn model(&self) -> &ModelSummary { &self.model }
@@ -25,6 +31,7 @@ impl<'a> View<'a> {
 
     pub fn is_current(&self, run: &ForgeRun) -> bool {
         run.model.id == self.model.id && run.model.revision == self.model.revision
+            && run.project_workspace_revision().is_none_or(|revision| self.workspace_revision == Some(revision))
     }
 
     /// Compare only two consecutive retained source runs of this model.
