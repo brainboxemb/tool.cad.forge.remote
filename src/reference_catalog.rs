@@ -64,8 +64,8 @@ impl Catalog {
         }
         for g in index["geometry_types"].as_array().ok_or("Missing geometry types")? {
             let name=g.as_str().ok_or("Missing geometry type name")?.to_owned();
-            entries.push(Entry{id:format!("forge.{name}"),name:name.clone(),category:"geometry".into(),
-                syntax:format!("forge.{name}"),summary:"Geometric value type".into()});
+            entries.push(Entry{id:format!("cbpf.{name}"),name:name.clone(),category:"geometry".into(),
+                syntax:format!("cbpf.{name}"),summary:"Geometric value type".into()});
         }
         let ids:std::collections::BTreeSet<_>=entries.iter().map(|e|&e.id).collect();
         if ids.len()!=entries.len() { return Err("Duplicate API reference entry".into()); }
@@ -99,7 +99,7 @@ mod tests {
         let moves=catalog.search("move",None);
         assert!(moves.iter().filter(|e|e.name=="move").count()>=2);
         let anchors=catalog.search("Anchor",Some("geometry"));
-        assert_eq!(anchors[0].id,"forge.Anchor");
+        assert_eq!(anchors[0].id,"cbpf.Anchor");
         assert_eq!(catalog.detail(&anchors[0].id).unwrap()["geometry_type"]["name"],"Anchor");
         assert!(catalog.detail("../private").is_err());
         assert!(catalog.search(&"x".repeat(129),None).is_empty());
