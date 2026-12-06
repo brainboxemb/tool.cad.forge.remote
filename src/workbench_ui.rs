@@ -95,6 +95,10 @@ impl eframe::App for Editor {
                         ui.close();
                         self.open_project_dialog(&ctx);
                     }
+                    if ui.add_enabled(self.enabled(Command::Open) && self.document.path().is_some(), egui::Button::new("Create Project…")).clicked() {
+                        ui.close();
+                        self.create_active_project(&ctx);
+                    }
                     self.command_button(ui, Command::Save, &ctx);
                     self.command_button(ui, Command::SaveAs, &ctx);
                     ui.separator();
@@ -237,7 +241,9 @@ impl eframe::App for Editor {
                     "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                 if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
                 if let Some(Ok(Some(path))) = self.project_context() {
-                    let settings = ui.button("Project settings").on_hover_text(path.display().to_string());
+                    let settings = ui.add_enabled(self.enabled(Command::Open),egui::Button::new("Project settings")).on_hover_text(path.display().to_string());
+                    self.ui_controls.push(json!({"command":"ui.project_settings","enabled":settings.enabled(),
+                        "rect":{"x":settings.rect.min.x,"y":settings.rect.min.y,"width":settings.rect.width(),"height":settings.rect.height()}}));
                     if settings.clicked() { self.open_active_project_settings(&ctx); }
                 }
                 if self.draft_dirty(){
