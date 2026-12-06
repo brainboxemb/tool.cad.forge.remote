@@ -234,3 +234,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Python infrastructure module ownership
 
 - [0256-python-modules.md](changes/0256-python-modules.md) — issue #256.
+
+## Runtime distribution notices
+
+- [0260-runtime-notices.md](changes/0260-runtime-notices.md) — issue #260.

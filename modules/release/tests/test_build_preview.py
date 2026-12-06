@@ -2,13 +2,19 @@
 
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from buildctl import package_checksums
-from buildctl.preview import REQUIRED_ASSISTANT_CASES, package, verify_assistant
+from buildctl.preview import (
+    REQUIRED_ASSISTANT_CASES,
+    _runtime_notices,
+    package,
+    verify_assistant,
+)
 
 NATIVE_CASES = (
     "box",
@@ -154,21 +160,31 @@ class PreviewTests(unittest.TestCase):
             (root / "tests/fixtures/models").mkdir(parents=True)
             (root / "tests/fixtures/models/parameter_box.py").write_text("# Example")
             (root / "build").mkdir()
+            _, runtime_revision, original = _notice_fixture(root)
             identity = {
                 "remote_commit": "a" * 40,
-                "runtime": {"revision": "b" * 40},
+                "runtime": {"revision": runtime_revision},
+                "forge": {"revision": "c" * 40},
                 "archive_id": "example-dev-build",
             }
             (root / "build/build-identity.json").write_text(json.dumps(identity))
+            real_git = subprocess.check_output
+
+            def command(args, **kwargs):
+                if args[0] == "git" and "-C" in args:
+                    return real_git(args, **kwargs)
+                if args[0] == "git":
+                    return "a" * 40
+                return json.dumps(identity)
+
             with patch(
-                "buildctl.preview.subprocess.check_output",
-                side_effect=["a" * 40, json.dumps(identity)],
+                "buildctl.preview.subprocess.check_output", side_effect=command
             ):
                 manifest = package(
                     root,
                     binary,
                     {
-                        "shared_runtime": {"revision": "b" * 40},
+                        "shared_runtime": {"revision": runtime_revision},
                         "toolchain": {"solidcraft": "0.54.1"},
                     },
                 )
@@ -184,6 +200,21 @@ class PreviewTests(unittest.TestCase):
             self.assertTrue((output / "examples/invalid_box.py").is_file())
             self.assertTrue((output / "manifest.json").is_file())
             package_checksums.verify(output)
+            self.assertEqual(
+                manifest["runtime_notices"]["runtime_revision"], runtime_revision
+            )
+            self.assertFalse(manifest["runtime_notices"]["complete_distribution_audit"])
+            self.assertFalse(
+                manifest["runtime_notices"]["forge_redistribution_approved"]
+            )
+            for name, data in original.items():
+                self.assertEqual(
+                    (output / "LICENSES/runtime" / name).read_bytes(), data
+                )
+                self.assertEqual(
+                    manifest["runtime_notices"]["files"][name],
+                    hashlib.sha256(data).hexdigest(),
+                )
             self.assertIn(
                 f"{digest}  {binary.name}\n",
                 (output / "SHA256SUMS").read_text(encoding="utf-8"),
@@ -199,3 +230,65 @@ class PreviewTests(unittest.TestCase):
                 )
             for manual in ("user_manual.md", "developer_manual.md"):
                 self.assertEqual((output / manual).read_text(encoding="utf-8"), manual)
+
+
+    def test_pinned_runtime_notice_bytes_and_rejections(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime, revision, original = _notice_fixture(root)
+            identity = {
+                "runtime": {"revision": revision},
+                "forge": {"revision": "c" * 40},
+            }
+            (runtime / "LICENSE").write_bytes(b"dirty working notice")
+            notices, proof = _runtime_notices(root, identity)
+            self.assertEqual(notices, original)
+            self.assertEqual(proof["forge_license"], "UNKNOWN")
+            self.assertFalse(proof["forge_redistribution_approved"])
+            with self.assertRaisesRegex(ValueError, "pinned checkout"):
+                _runtime_notices(root, dict(identity, runtime={"revision": "d" * 40}))
+            with self.assertRaisesRegex(ValueError, "CBPF notice identity"):
+                _runtime_notices(root, dict(identity, forge={"revision": "d" * 40}))
+
+            _git(runtime, "rm", "LICENSES/Python-PSF.txt")
+            _git(runtime, "commit", "-m", "Remove required notice")
+            revision = _git(runtime, "rev-parse", "HEAD").strip()
+            with self.assertRaisesRegex(ValueError, "Missing committed Runtime notice"):
+                _runtime_notices(root, dict(identity, runtime={"revision": revision}))
+
+
+def _git(root, *args):
+    return subprocess.check_output(
+        ["git", "-C", str(root), *args], text=True, stderr=subprocess.STDOUT
+    )
+
+
+def _notice_fixture(root):
+    runtime = root / ".deps/forge-runtime"
+    (runtime / "LICENSES").mkdir(parents=True)
+    original = {
+        "LICENSE": b"Runtime license\n",
+        "RustPython-MIT.txt": b"RustPython license\r\n",
+        "Python-PSF.txt": b"Python license\n",
+        "source-status.json": json.dumps(
+            {
+                "schema": 1,
+                "forge_dev": {
+                    "revision": "c" * 40,
+                    "license": "UNKNOWN",
+                    "redistribution_approved": False,
+                },
+            }
+        ).encode(),
+    }
+    _git(runtime, "init", "-q")
+    _git(runtime, "config", "user.email", "fixture@example.invalid")
+    _git(runtime, "config", "user.name", "Fixture")
+    _git(runtime, "config", "core.autocrlf", "false")
+    (runtime / "LICENSE").write_bytes(original["LICENSE"])
+    for name, data in original.items():
+        if name != "LICENSE":
+            (runtime / "LICENSES" / name).write_bytes(data)
+    _git(runtime, "add", ".")
+    _git(runtime, "commit", "-m", "Pinned notices")
+    return runtime, _git(runtime, "rev-parse", "HEAD").strip(), original
