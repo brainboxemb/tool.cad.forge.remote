@@ -57,7 +57,7 @@ mod tests{
         let root=tempfile::tempdir().unwrap();
         let marker=root.path().join("unexpected.txt");
         let write=format!("open({}, 'w').write('unexpected')",serde_json::to_string(&marker.to_string_lossy()).unwrap());
-        let good="from forge import Box\nmodel = Box(1,2,3)\n";
+        let good="from cbpf import Box\nmodel = Box(1,2,3)\n";
         let loop_source=format!("{good}while True:\n    pass\n");
         let oversized="x".repeat(65537);
         let rows=[
@@ -66,9 +66,9 @@ mod tests{
             (Mode::Syntax,"while True:\n    pass\n","syntax_valid"),
             (Mode::Syntax,write.as_str(),"syntax_valid"),
             (Mode::Model,good,"model_valid"),
-            (Mode::Model,"from forge import MissingSymbol\n","model_invalid"),
+            (Mode::Model,"from cbpf import MissingSymbol\n","model_invalid"),
             (Mode::Model,"import forge\nmodel = forge.box(80,40,5)\n","model_invalid"),
-            (Mode::Model,"from forge import Box\nmodel = Box(0,2,3)\n","model_invalid"),
+            (Mode::Model,"from cbpf import Box\nmodel = Box(0,2,3)\n","model_invalid"),
             (Mode::Model,loop_source.as_str(),"model_unavailable"),
             (Mode::Model,good,"model_valid"),
             (Mode::Syntax,oversized.as_str(),"unavailable"),
