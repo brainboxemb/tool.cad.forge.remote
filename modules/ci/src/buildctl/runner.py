@@ -490,6 +490,12 @@ class Build:
             str(candidates[0].resolve()),
         )
 
+    def wasm_cad_private_test(self) -> None:
+        """Qualify the Windows private gate without declaring a GUI gate."""
+        if platform.system() != "Windows":
+            raise ValueError("Windows private WASM CAD requires Windows")
+        self.wasm_cad_test()
+
     def native_test(self) -> None:
         """Qualify the native CAD worker."""
         self._native_test(self._executable("examples/native_worker"))
