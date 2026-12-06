@@ -18,7 +18,7 @@ impl eframe::App for Editor {
             let assistant_busy=self.incoming.assistant_busy();
             #[cfg(not(feature="incoming-mcp"))]
             let assistant_busy=false;
-            if !assistant_busy && self.file_pending.is_none() && (self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy())) {
+            if !assistant_busy && self.file_pending.is_none() && !self.project_busy() && (self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.project_dirty() && !self.draft_dirty() && !self.execution.busy())) {
                 return;
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -91,6 +91,10 @@ impl eframe::App for Editor {
                         ui.close();
                         self.open_explorer_folder(&ctx);
                     }
+                    if ui.add_enabled(self.enabled(Command::Open), egui::Button::new("Open Project…")).clicked() {
+                        ui.close();
+                        self.open_project_dialog(&ctx);
+                    }
                     self.command_button(ui, Command::Save, &ctx);
                     self.command_button(ui, Command::SaveAs, &ctx);
                     ui.separator();
@@ -113,6 +117,7 @@ impl eframe::App for Editor {
                 });
                 ui.menu_button("View", |ui| {
                     if ui.button("Toggle Explorer").clicked() { self.toggle_explorer(); ui.close(); }
+                    if ui.button("Project Settings…").clicked() { self.open_active_project_settings(&ctx); ui.close(); }
                     if ui.button(if self.dock_expanded {"Collapse diagnostics"} else {"Expand diagnostics"}).clicked() {
                         self.dock_expanded = !self.dock_expanded;
                         ui.close();
@@ -259,6 +264,7 @@ impl eframe::App for Editor {
             }
         }
         self.show_explorer(root, &ctx);
+        self.show_project(&ctx);
         let showing = self.dock_expanded;
         let mut toggle = false;
         let maximum = (root.available_height() - 150.0).max(155.0);
@@ -324,7 +330,11 @@ impl eframe::App for Editor {
                     OutputTab::Runs => super::run_history_ui::show(ui, &self.document, &self.execution,
                         &mut self.selected_run, &mut self.ui_controls),
                     OutputTab::Problems => {
-                        let blocked=!self.enabled(Command::SetSource);
+                        let project_blocked = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
+                        if project_blocked {
+                            ui.colored_label(ui.visuals().warn_fg_color, "Project model validation is not yet available; source-only syntax checks are not project validation.");
+                        }
+                        let blocked=!self.enabled(Command::SetSource) || project_blocked;
                         if let Some(target)=validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls){
                             self.diagnostic_jump=Some(target);
                         }
