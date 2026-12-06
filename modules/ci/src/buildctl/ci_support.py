@@ -89,9 +89,9 @@ def promotion_run(root: Path, plan: dict) -> int | None:
             for step in aggregate["steps"]
         ):
             return None
-        artifacts = _actions_api(
-            repo, f"actions/runs/{run_id}/artifacts?per_page=100"
-        )["artifacts"]
+        artifacts = _actions_api(repo, f"actions/runs/{run_id}/artifacts?per_page=100")[
+            "artifacts"
+        ]
         platforms = {"windows-latest": "Windows", "macos-latest": "macOS"}
         required = {"evidence-Linux-X64"} | {
             f"evidence-{platforms[runner]}-X64" for runner in plan["matrix"]
