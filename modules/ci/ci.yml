@@ -9,3 +9,4 @@ watch:
   - requirements-build.txt
   - .github/actions/build/action.yml
   - .github/workflows/ci.yml
+  - ruff.toml
