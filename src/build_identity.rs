@@ -30,6 +30,13 @@ pub fn summary() -> String {
 pub fn about(ui: &mut eframe::egui::Ui, host: Option<&forge_cad_remote::mcp::HostBuild>) {
     let v = metadata();
     ui.strong("Forge CAD Remote — development preview");
+    ui.hyperlink_to("Source code and build instructions", "https://github.com/brainboxemb/tool.cad.forge.remote");
+    ui.label("Open-source components");
+    ui.hyperlink_to("Forge Runtime — MIT", "https://github.com/brainboxemb/lib.rs.cad.forge.runtime");
+    ui.hyperlink_to("RustPython — MIT", "https://github.com/RustPython/RustPython");
+    ui.hyperlink_to("Malachite — LGPL-3.0-only", "https://github.com/mhogrefe/malachite");
+    ui.label("Third-party licenses and notices: LICENSES/ and NOTICE.md in the portable package.");
+    ui.separator();
     for (name, value) in [
         ("Version", field(&v, "development_version")),
         ("Remote commit", field(&v, "remote_commit")),
