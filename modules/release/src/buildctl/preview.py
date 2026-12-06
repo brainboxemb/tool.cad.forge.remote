@@ -3,6 +3,7 @@
 import hashlib
 import json
 import platform
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -144,6 +145,7 @@ def package(root: Path, binary: Path, config: dict, *, assistant: bool = False) 
             and "assistant-model-validate-and-correct" not in proof["cases"]
         ):
             raise ValueError("Missing actual Assistant/Editor validation acceptance")
+    notices, notice_identity = _runtime_notices(root, identity)
     output = root / "build/preview"
     if output.exists():
         shutil.rmtree(output)
@@ -157,6 +159,10 @@ def package(root: Path, binary: Path, config: dict, *, assistant: bool = False) 
     for notice in ("LICENSE", "NOTICE.md"):
         shutil.copy2(root / notice, output / notice)
     shutil.copytree(root / "LICENSES", output / "LICENSES")
+    runtime_notices = output / "LICENSES/runtime"
+    runtime_notices.mkdir()
+    for name, data in notices.items():
+        (runtime_notices / name).write_bytes(data)
     for manual in ("user_manual.md", "developer_manual.md"):
         shutil.copy2(root / "docs" / manual, output / manual)
     examples = output / "examples"
@@ -181,6 +187,7 @@ def package(root: Path, binary: Path, config: dict, *, assistant: bool = False) 
         "version": version,
         "remote_commit": revision,
         "shared_runtime": config["shared_runtime"],
+        "runtime_notices": notice_identity,
         "build_identity": identity,
         "solidcraft": config["toolchain"]["solidcraft"],
         "binary": binary.name,
@@ -227,3 +234,56 @@ def package(root: Path, binary: Path, config: dict, *, assistant: bool = False) 
         raise ValueError("Copied validation worker differs from qualified executable")
     package_checksums.write(output)
     return manifest
+
+
+def _runtime_notices(root: Path, identity: dict) -> tuple[dict, dict]:
+    """Collect original notice bytes from the exact pinned Runtime Git object."""
+    runtime = root / ".deps/forge-runtime"
+    revision = identity["runtime"]["revision"]
+    forge_revision = identity["forge"]["revision"]
+    if not all(
+        re.fullmatch(r"[a-f0-9]{40}", value) for value in (revision, forge_revision)
+    ):
+        raise ValueError("Invalid immutable Runtime or CBPF notice identity")
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(runtime), *args], timeout=30)
+
+    if (
+        Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve()
+        != runtime.resolve()
+        or git("rev-parse", "HEAD").decode().strip() != revision
+    ):
+        raise ValueError("Runtime notices differ from the pinned checkout")
+    files = {
+        "LICENSE": "LICENSE",
+        "RustPython-MIT.txt": "LICENSES/RustPython-MIT.txt",
+        "Python-PSF.txt": "LICENSES/Python-PSF.txt",
+        "source-status.json": "LICENSES/source-status.json",
+    }
+    try:
+        notices = {
+            name: git("show", f"{revision}:{path}") for name, path in files.items()
+        }
+    except subprocess.CalledProcessError as error:
+        raise ValueError("Missing committed Runtime notice") from error
+    source_status = json.loads(notices["source-status.json"])
+    status = source_status["forge_dev"]
+    if (
+        source_status["schema"] != 1
+        or status["revision"] != forge_revision
+        or not isinstance(status["license"], str)
+        or type(status["redistribution_approved"]) is not bool
+        or not all(notices.values())
+    ):
+        raise ValueError("Incomplete or mismatched CBPF notice identity")
+    return notices, {
+        "runtime_revision": revision,
+        "forge_revision": forge_revision,
+        "files": {
+            name: hashlib.sha256(data).hexdigest() for name, data in notices.items()
+        },
+        "forge_license": status["license"],
+        "forge_redistribution_approved": status["redistribution_approved"],
+        "complete_distribution_audit": False,
+    }

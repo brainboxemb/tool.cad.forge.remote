@@ -9,6 +9,8 @@ Deze handleiding beschrijft de huidige ontwikkelpreview. Er is nog geen stabiele
 3. Controleer manifest.json: platform, exacte revisies, SolidCraft-versie en hashes. De meegeleverde handleidingen, voorbeelden, changelog en licenties horen bij de build.
 4. Start Forge CAD Remote. Linux: maak het bestand zo nodig uitvoerbaar. Je hoeft geen Rust, systeem-Python of Forge-plugin te installeren voor een complete portable preview.
 
+Systeemeisen: Windows x64 kan de officiële Microsoft Visual C++ x64 Redistributable nodig hebben (beide S103-executables importeren VCRUNTIME140.dll). Linux x64: de S103 Assistant-app vereist glibc-symbolen tot 2.43; de worker tot 2.34. Gebruik een compatibele host; brede Linux-distributieondersteuning is niet gekwalificeerd.
+
 Gebruik op Windows desgewenst `Get-FileHash .\forge-cad-remote.exe -Algorithm SHA256` en controleer bij de Assistant-preview ook de workerhash tegen de bijbehorende manifestinformatie. De handmatige Windows-acceptatie is nog niet volledig vastgesteld.
 
 ## SolidCraft verbinden
