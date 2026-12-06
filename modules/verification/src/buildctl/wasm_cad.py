@@ -132,7 +132,7 @@ def verify_lock() -> dict:
         )
 
     upstream = host_identities(
-        metadata(HOST / "Cargo.toml", "--features", "staged-abi"),
+        metadata(HOST / "Cargo.toml", "--features", "staged-abi,project-preprocessor"),
         RUNTIME / "Cargo.lock",
         None,
     )
