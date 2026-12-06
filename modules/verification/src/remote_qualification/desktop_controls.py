@@ -7,6 +7,8 @@ import time
 from collections.abc import Callable
 from ctypes import wintypes
 
+from .assistant_native_window_windows import Desktop
+
 
 def stable_center(
     rpc: Callable[..., dict], name: str, timeout: float = 10
@@ -85,82 +87,54 @@ def click_control(
         )
 
 
-class _WindowsInput:
+class _WindowsInput(Desktop):
     def __init__(self):
-        self.api = ctypes.WinDLL("user32", use_last_error=True)
-        self.callback = ctypes.WINFUNCTYPE(
-            wintypes.BOOL, wintypes.HWND, wintypes.LPARAM
-        )
-        self._bind("EnumWindows", [self.callback, wintypes.LPARAM], wintypes.BOOL)
-        self._bind("IsWindowVisible", [wintypes.HWND], wintypes.BOOL)
-        self._bind("IsIconic", [wintypes.HWND], wintypes.BOOL)
-        self._bind(
-            "GetWindowThreadProcessId",
-            [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)],
-            wintypes.DWORD,
-        )
-        self._bind(
-            "GetWindowTextW",
-            [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
-            ctypes.c_int,
-        )
-        self._bind("ShowWindow", [wintypes.HWND, ctypes.c_int], wintypes.BOOL)
-        self._bind("SetForegroundWindow", [wintypes.HWND], wintypes.BOOL)
-        self._bind("GetForegroundWindow", [], wintypes.HWND)
-        self._bind("GetDpiForWindow", [wintypes.HWND], wintypes.UINT)
-        self._bind(
-            "SetThreadDpiAwarenessContext", [ctypes.c_void_p], ctypes.c_void_p
-        )
-        self._bind(
+        super().__init__()
+        self.bind("IsIconic", [wintypes.HWND], wintypes.BOOL)
+        self.bind("ShowWindow", [wintypes.HWND, ctypes.c_int], wintypes.BOOL)
+        self.bind("SetForegroundWindow", [wintypes.HWND], wintypes.BOOL)
+        self.bind("GetForegroundWindow", [], wintypes.HWND)
+        self.bind("GetDpiForWindow", [wintypes.HWND], wintypes.UINT)
+        self.bind("SetThreadDpiAwarenessContext", [ctypes.c_void_p], ctypes.c_void_p)
+        self.bind(
             "GetClientRect",
             [wintypes.HWND, ctypes.POINTER(wintypes.RECT)],
             wintypes.BOOL,
         )
-        self._bind(
+        self.bind(
             "ClientToScreen",
             [wintypes.HWND, ctypes.POINTER(wintypes.POINT)],
             wintypes.BOOL,
         )
-        self._bind("WindowFromPoint", [wintypes.POINT], wintypes.HWND)
-        self._bind("GetAncestor", [wintypes.HWND, wintypes.UINT], wintypes.HWND)
-        self._bind("SetCursorPos", [ctypes.c_int, ctypes.c_int], wintypes.BOOL)
-        self._bind(
+        self.bind("WindowFromPoint", [wintypes.POINT], wintypes.HWND)
+        self.bind("GetAncestor", [wintypes.HWND, wintypes.UINT], wintypes.HWND)
+        self.bind("SetCursorPos", [ctypes.c_int, ctypes.c_int], wintypes.BOOL)
+        self.bind(
             "mouse_event",
             [wintypes.DWORD] * 4 + [ctypes.c_size_t],
             None,
         )
 
-    def focus(self, pid: int) -> int:
+    def focus(self, pid: int) -> tuple[int, int]:
         """Resolve the real visible top-level window and confirm foreground."""
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            matches = []
-
-            @self.callback
-            def collect(hwnd, _):
-                owner = wintypes.DWORD()
-                self.api.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-                if owner.value == pid and self.api.IsWindowVisible(hwnd):
-                    title = ctypes.create_unicode_buffer(256)
-                    self.api.GetWindowTextW(hwnd, title, len(title))
-                    if title.value.startswith("Forge CAD Remote "):
-                        matches.append(hwnd)
-                return True
-
-            if not self.api.EnumWindows(collect, 0):
-                raise OSError("Could not enumerate Windows editor windows")
+            matches = self.windows(pid, "Forge CAD Remote ", prefix=True)
             if len(matches) == 1:
                 window = matches[0]
+                self.require_owned(window, pid)
                 if self.api.IsIconic(window):
                     self.api.ShowWindow(window, 9)  # SW_RESTORE
                 self.api.SetForegroundWindow(window)
                 if self.api.GetForegroundWindow() == window:
-                    return window
+                    return window, pid
             time.sleep(0.1)
         raise TimeoutError("Actual Windows editor did not become foreground")
 
-    def click(self, window: int, x: float, y: float) -> None:
+    def click(self, target: tuple[int, int], x: float, y: float) -> None:
         """Map egui logical points to physical client pixels, with occlusion guard."""
+        window, pid = target
+        self.require_owned(window, pid)
         previous = self.api.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
         if not previous:
             raise OSError("Cannot establish per-monitor-aware input coordinates")
@@ -184,6 +158,7 @@ class _WindowsInput:
                 raise RuntimeError("Editor target is occluded")
             if not self.api.SetCursorPos(point.x, point.y):
                 raise OSError("Cannot position actual mouse")
+            self.require_owned(window, pid)
             if self.api.GetForegroundWindow() != window:
                 raise RuntimeError("Editor lost focus before click")
             self.api.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
@@ -191,7 +166,3 @@ class _WindowsInput:
         finally:
             self.api.SetThreadDpiAwarenessContext(previous)
 
-    def _bind(self, name, args, result):
-        function = getattr(self.api, name)
-        function.argtypes = args
-        function.restype = result
