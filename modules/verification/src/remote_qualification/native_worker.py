@@ -42,7 +42,9 @@ def worker(remote: Path, cli: Path, source: str, workspace: Path) -> dict:
         ) from exc
 
 
-def parameter_stage(remote: Path, cli: Path, source: Path, table: dict, workspace: Path, changes: dict) -> dict:
+def parameter_stage(
+    remote: Path, cli: Path, source: Path, table: dict, workspace: Path, changes: dict
+) -> dict:
     """Exercise parameter staging in an isolated workspace."""
     workspace.mkdir()
     shutil.copyfile(source, workspace / "source.sc")
@@ -70,7 +72,9 @@ def parameter_stage(remote: Path, cli: Path, source: Path, table: dict, workspac
     return json.loads(run.stdout)
 
 
-def native_commands(cli: Path, design: Path, commands: list[tuple[str, dict]]) -> list[dict]:
+def native_commands(
+    cli: Path, design: Path, commands: list[tuple[str, dict]]
+) -> list[dict]:
     """Reopen the saved design in a fresh SolidCraft process; no Forge-side measurement."""
     # Windows temp roots can use DOS aliases. Resolve the actual saved file for
     # the independent CLI, but keep the original workspace in the worker request.
@@ -153,7 +157,9 @@ def check_measure(native: dict, expected: list[float]) -> None:
     check_volumes([body["volume_mm3"] for body in native["bodies"]], expected)
 
 
-def bracket_volume(length: float, height: float, width: float, thickness: float, diameter: float) -> float:
+def bracket_volume(
+    length: float, height: float, width: float, thickness: float, diameter: float
+) -> float:
     """Calculate the analytic reference volume for the bracket."""
     section = thickness * (length + height - thickness) - 4 * (1 - math.pi / 4)
     return section * width - 2 * math.pi * (diameter / 2) ** 2 * thickness
@@ -215,7 +221,9 @@ def check_consumer_geometry(cli: Path, design: Path, name: str, values: dict) ->
     return {"measure": measured, "parameters": table, "hole_centers": sorted(observed)}
 
 
-def check_consumer_edits(remote: Path, cli: Path, root: Path, design: Path, name: str) -> dict:
+def check_consumer_edits(
+    remote: Path, cli: Path, root: Path, design: Path, name: str
+) -> dict:
     """Qualify consumer-model parameter edits and rollback."""
     if name == "consumer_plate":
         values = {
@@ -414,7 +422,15 @@ def check_vent_edits(remote: Path, cli: Path, root: Path, design: Path) -> dict:
     }
 
 
-def positive_case(remote: Path, cli: Path, flange_contract: dict, name: str, source: str, volumes: list[float], root: Path) -> dict:
+def positive_case(
+    remote: Path,
+    cli: Path,
+    flange_contract: dict,
+    name: str,
+    source: str,
+    volumes: list[float],
+    root: Path,
+) -> dict:
     """Run a positive model case and qualify the saved native design."""
     workspace = root / "build"
     entry = {"expected_volumes_mm3": volumes, "result": "failed"}
@@ -507,7 +523,9 @@ def positive_case(remote: Path, cli: Path, flange_contract: dict, name: str, sou
     return entry
 
 
-def negative_case(remote: Path, cli: Path, name: str, source: str, code: str, root: Path) -> dict:
+def negative_case(
+    remote: Path, cli: Path, name: str, source: str, code: str, root: Path
+) -> dict:
     """Run a rejected model case and verify its failure evidence."""
     workspace = root / "build"
     entry = {"expected_code": code, "result": "failed"}

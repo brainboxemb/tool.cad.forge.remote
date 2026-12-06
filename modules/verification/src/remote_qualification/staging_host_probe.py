@@ -51,7 +51,9 @@ def execute(ident: int, command: str, params: dict) -> dict:
     )
 
 
-def observe(cli: Path, root: Path, messages: list[dict], design: Path | None = None) -> tuple[dict, dict]:
+def observe(
+    cli: Path, root: Path, messages: list[dict], design: Path | None = None
+) -> tuple[dict, dict]:
     """Bound a fixed direct-child observation, not a general-purpose transport."""
     data = b"".join(
         (json.dumps(m, separators=(",", ":")) + "\n").encode() for m in messages

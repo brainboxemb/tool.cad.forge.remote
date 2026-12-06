@@ -1,8 +1,8 @@
 """Independent ACP fixture expectations from the exact qualified contract bytes."""
 
-from pathlib import Path
 import json
 from collections import Counter
+from pathlib import Path
 
 from .paths import ROOT
 

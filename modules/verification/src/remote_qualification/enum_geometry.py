@@ -1,8 +1,8 @@
 """Independent saved-design checks for the exact upstream Step0063 Enum fixture."""
 
+import math
 from collections.abc import Callable
 from pathlib import Path
-import math
 
 from .paths import FIXTURES
 
@@ -36,7 +36,13 @@ def volume(variant: str, size: float = 4) -> float:
     return 60 * 40 * 12 - removed
 
 
-def verify_geometry(native_commands: Callable[..., list[dict]], cli: Path, design: Path, variant: str, size: float = 4) -> dict:
+def verify_geometry(
+    native_commands: Callable[..., list[dict]],
+    cli: Path,
+    design: Path,
+    variant: str,
+    size: float = 4,
+) -> dict:
     """Check actual native geometry and the parameter table for an enum variant."""
     measured, table = native_commands(
         cli, design, [("inspect.measure", {}), ("parameters.list", {"filter": "user"})]
@@ -77,7 +83,15 @@ def verify_trace(trace: list[str], variant: str) -> list[str]:
     return actual
 
 
-def verify_staged_edit(native_commands: Callable[..., list[dict]], parameter_stage: Callable[..., dict], remote: Path, cli: Path, root: Path, design: Path, variant: str) -> dict:
+def verify_staged_edit(
+    native_commands: Callable[..., list[dict]],
+    parameter_stage: Callable[..., dict],
+    remote: Path,
+    cli: Path,
+    root: Path,
+    design: Path,
+    variant: str,
+) -> dict:
     """Verify that a staged enum edit preserves the original document."""
     original = design.read_bytes()
     before = verify_geometry(native_commands, cli, design, variant)

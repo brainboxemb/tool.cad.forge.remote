@@ -106,7 +106,6 @@ class ModuleOwnershipTests(unittest.TestCase):
                         stale.append((str(path.relative_to(ROOT)), old))
         self.assertFalse(stale, stale)
 
-
     def test_public_tooling_annotations_and_definition_order(self):
         for name, (_, path) in _sources().items():
             tree = ast.parse(path.read_text(encoding="utf-8"))

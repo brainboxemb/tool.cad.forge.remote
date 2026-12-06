@@ -1,12 +1,14 @@
 """Bounded independent native case scheduling; all evidence is returned to the owner."""
 
-from collections.abc import Callable, Iterator
-from pathlib import Path
 import time
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
 
-def run_cases(root: Path, tasks: list[tuple[str, Callable[[Path], dict]]], jobs: int) -> Iterator[tuple[str, dict]]:
+def run_cases(
+    root: Path, tasks: list[tuple[str, Callable[[Path], dict]]], jobs: int
+) -> Iterator[tuple[str, dict]]:
     """Execute independent native cases within the configured bounded concurrency."""
     if type(jobs) is not int or not 1 <= jobs <= 4:
         raise ValueError("Native worker count must be between 1 and 4")

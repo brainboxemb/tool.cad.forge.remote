@@ -60,7 +60,9 @@ REQUIRED_ASSISTANT_CASES = {
 }
 
 
-def verify_assistant(proof: dict, features: dict, digest: str, identity: dict, system: str) -> None:
+def verify_assistant(
+    proof: dict, features: dict, digest: str, identity: dict, system: str
+) -> None:
     """Require Assistant acceptance evidence matching the exact executable and platform."""
     gate = {"Linux": "linux-gui", "Windows": "windows-process"}.get(system)
     if gate is None or features != {

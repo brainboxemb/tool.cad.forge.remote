@@ -1,15 +1,14 @@
 """Prove the Assistant is an independently managed OS window, not an overlay."""
 
-from collections.abc import Callable
-from typing import TypeVar
 import json
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 from .x11_close import request_close
-
 
 T = TypeVar("T")
 
@@ -42,7 +41,9 @@ def geometry(window: str) -> dict[str, int]:
     }
 
 
-def wait_for(predicate: Callable[[], T], process: subprocess.Popen, timeout: float = 20) -> T:
+def wait_for(
+    predicate: Callable[[], T], process: subprocess.Popen, timeout: float = 20
+) -> T:
     """Wait for the requested native window condition within a bounded interval."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

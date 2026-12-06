@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from . import forge_reference, identity, preview, runtime_dependency, validation_package
+from .checks import test_directories
 from .ci_support import assistant_desktop
 from .console import echo
 
@@ -66,7 +67,8 @@ class Build:
 
     def validate(self) -> None:
         """Run repository configuration and source checks."""
-        for owner in ("build", "ci", "release", "verification"):
+        for directory in test_directories(ROOT):
+            owner = directory.parent.name
             self._command(
                 f"{owner}-python-tests",
                 sys.executable,
@@ -74,10 +76,19 @@ class Build:
                 "unittest",
                 "discover",
                 "-s",
-                f"modules/{owner}/tests",
+                directory,
                 "-p",
                 "test_*.py",
             )
+
+        self.python_style()
+
+    def python_style(self) -> None:
+        """Check maintained tooling with the shared pinned Ruff configuration."""
+        self._command("python-lint", sys.executable, "-m", "ruff", "check", "modules")
+        self._command(
+            "python-format", sys.executable, "-m", "ruff", "format", "--check", "modules"
+        )
 
     def dependency_licenses(self) -> None:
         """Generate the locked dependency license inventory."""

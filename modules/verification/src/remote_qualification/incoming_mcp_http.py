@@ -3,11 +3,11 @@
 Do not print raw headers, responses, socket buffers or credentials.
 """
 
-from collections.abc import Callable
 import contextlib
 import json
 import socket
 import time
+from collections.abc import Callable
 
 
 def qualify(endpoint: tuple[int, str], case: Callable[[str], None]) -> None:

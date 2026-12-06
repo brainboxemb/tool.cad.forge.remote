@@ -36,7 +36,9 @@ def dependencies(path: Path) -> set[tuple[str, str, str | None, str | None]]:
     }
 
 
-def command(*args: str | Path, env: dict[str, str] | None = None, timeout: int = 1500) -> None:
+def command(
+    *args: str | Path, env: dict[str, str] | None = None, timeout: int = 1500
+) -> None:
     """Run a bounded qualification command from the repository root."""
     subprocess.run(
         [str(a) for a in args], cwd=ROOT, env=env, check=True, timeout=timeout

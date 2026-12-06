@@ -33,7 +33,9 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_worker(root: Path, manifest: dict, identity: dict, lock_hashes: list[str] | None = None) -> dict:
+def verify_worker(
+    root: Path, manifest: dict, identity: dict, lock_hashes: list[str] | None = None
+) -> dict:
     """Verify the worker manifest and exact executable against the expected identity."""
     if (
         manifest.get("schema") != 2
@@ -101,7 +103,9 @@ def cached_runtime(root: Path, runtime: Path, identity: dict) -> Iterator[None]:
             target.rename(cached_target)
 
 
-def build(root: Path, runtime: Path, identity: dict, command: Callable[..., None]) -> dict:
+def build(
+    root: Path, runtime: Path, identity: dict, command: Callable[..., None]
+) -> dict:
     """Build and verify a fresh paired validation worker using the pinned Runtime."""
     # Never restore cached qualification reports or a worker executable as proof.
     package = runtime / "build/validation-worker"
@@ -133,7 +137,9 @@ def build(root: Path, runtime: Path, identity: dict, command: Callable[..., None
         return worker_identity
 
 
-def build_guest(root: Path, runtime: Path, identity: dict, command: Callable[..., None]) -> tuple[dict, Path]:
+def build_guest(
+    root: Path, runtime: Path, identity: dict, command: Callable[..., None]
+) -> tuple[dict, Path]:
     """Build the exact shared guest and verify its lock and identity."""
     # Prepare the exact shared guest once; do not build a native worker.
     manifest_path = runtime / "build/validation-guest.json"
@@ -162,7 +168,9 @@ def build_guest(root: Path, runtime: Path, identity: dict, command: Callable[...
         return expected, guest.resolve()
 
 
-def verify_guest(root: Path, manifest: dict, identity: dict, locks: list[str]) -> tuple[Path, dict]:
+def verify_guest(
+    root: Path, manifest: dict, identity: dict, locks: list[str]
+) -> tuple[Path, dict]:
     """Verify the guest manifest, lock hashes, identity and guest bytes."""
     if (
         set(manifest) != {"schema", "guest", "identity", "lock_sha256"}
@@ -282,7 +290,9 @@ def embedded_identity(binary: Path) -> dict:
     )
 
 
-def qualify(root: Path, binary: Path, identity: dict, *, cwd: Path | None = None) -> dict:
+def qualify(
+    root: Path, binary: Path, identity: dict, *, cwd: Path | None = None
+) -> dict:
     """Qualify the application and its paired worker using actual acceptance."""
     manifest = json.loads(
         (root / "build/validation-worker.json").read_text(encoding="utf-8")

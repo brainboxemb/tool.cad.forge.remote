@@ -15,7 +15,13 @@ from . import validation_package as package
 ORDER = ("paired", "linked", "linked", "paired", "paired", "linked")
 
 
-def compare(root: Path, runtime: Path, identity: dict, command: Callable[..., None], build_adapter: Callable[..., Path]) -> dict:
+def compare(
+    root: Path,
+    runtime: Path,
+    identity: dict,
+    command: Callable[..., None],
+    build_adapter: Callable[..., Path],
+) -> dict:
     """Measure paired and linked validation adapters against the same freshly built guest."""
     if sys.platform != "linux" or not Path("/proc/self/status").is_file():
         raise ValueError("Same-runner resource comparison requires Linux procfs")

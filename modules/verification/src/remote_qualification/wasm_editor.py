@@ -1,7 +1,5 @@
 """Actual local WASM Run UI; no simulated CAD peer and no remote execution grant."""
 
-from collections.abc import Callable
-from typing import TypeVar
 import base64
 import json
 import queue
@@ -10,16 +8,19 @@ import socket
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 from .paths import FIXTURES
 from .x11_controls import click_control
 
-
 T = TypeVar("T")
 
 
-def wait(action: Callable[[], T], predicate: Callable[[T], bool], seconds: float = 60) -> T:
+def wait(
+    action: Callable[[], T], predicate: Callable[[T], bool], seconds: float = 60
+) -> T:
     """Poll a bounded editor operation until the expected condition is met."""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -30,7 +31,15 @@ def wait(action: Callable[[], T], predicate: Callable[[T], bool], seconds: float
     raise TimeoutError("Expected editor state not reached")
 
 
-def qualify(binary: Path, cli: Path, cad_port: int, cad_token: str, report: Path, env: dict[str, str], root: Path) -> None:
+def qualify(
+    binary: Path,
+    cli: Path,
+    cad_port: int,
+    cad_token: str,
+    report: Path,
+    env: dict[str, str],
+    root: Path,
+) -> None:
     """Qualify the WASM editor and its native CAD interaction."""
 
     def exchange(port, request):

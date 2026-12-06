@@ -1,14 +1,14 @@
 """Exercise real, PID-owned Windows viewports without launching an agent."""
 
-from collections.abc import Callable
-from typing import TypeVar
 import ctypes as c
 import json
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from ctypes import wintypes as w
 from pathlib import Path
+from typing import TypeVar
 
 WM_CLOSE = 0x0010
 
@@ -87,7 +87,9 @@ class Desktop:
             "height": rect.bottom - rect.top,
         }
 
-    def move(self, handle: int, pid: int, x: int, y: int, width: int, height: int) -> None:
+    def move(
+        self, handle: int, pid: int, x: int, y: int, width: int, height: int
+    ) -> None:
         """Move and resize the process-owned native window."""
         self.require_owned(handle, pid)
         if not self.api.MoveWindow(handle, x, y, width, height, True):
@@ -100,7 +102,9 @@ class Desktop:
             raise c.WinError(c.get_last_error())
 
 
-def wait_for(predicate: Callable[[], T], process: subprocess.Popen, timeout: float = 40) -> T:
+def wait_for(
+    predicate: Callable[[], T], process: subprocess.Popen, timeout: float = 40
+) -> T:
     """Wait for the expected native window condition."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

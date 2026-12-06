@@ -24,6 +24,13 @@ class PlanTests(unittest.TestCase):
         )
         self.assertEqual(self.config["profiles"]["fast"]["platforms"], ["linux"])
 
+    def test_python_style_is_isolated(self):
+        self.assertEqual(self.actions("python-style"), ["python-style"])
+        self.assertNotIn("python-style", self.config["runner"]["rust_actions"])
+        self.assertEqual(
+            self.config["profiles"]["python-style"]["platforms"], ["linux"]
+        )
+
     def test_dependency_license_inventory_uses_metadata_not_builds(self):
         for profile in ("dependency-licenses", "dependency-licenses-platform"):
             self.assertEqual(

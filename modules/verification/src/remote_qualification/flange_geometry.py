@@ -1,9 +1,9 @@
 """Independent saved-design checks for the exact upstream Step0062 flange contract."""
 
-from collections.abc import Callable
-from pathlib import Path
 import json
 import math
+from collections.abc import Callable
+from pathlib import Path
 
 from .paths import FIXTURES
 
@@ -15,7 +15,14 @@ def load_contract() -> dict:
     return json.loads(CONTRACT.read_text(encoding="utf-8"))
 
 
-def verify_geometry(native_commands: Callable[..., list[dict]], cli: Path, design: Path, expected: dict, values: dict, contract: dict) -> dict:
+def verify_geometry(
+    native_commands: Callable[..., list[dict]],
+    cli: Path,
+    design: Path,
+    expected: dict,
+    values: dict,
+    contract: dict,
+) -> dict:
     """Check the measured flange and parameter values against the independent contract."""
     tol = contract["tolerance_mm"]
     volume_tol = contract["tolerance_mm3"]
@@ -122,7 +129,14 @@ def verify_trace(trace: list[str], contract: dict) -> dict:
     return observed
 
 
-def verify_staged_edits(native_commands: Callable[..., list[dict]], parameter_stage: Callable[..., dict], remote: Path, cli: Path, root: Path, design: Path) -> dict:
+def verify_staged_edits(
+    native_commands: Callable[..., list[dict]],
+    parameter_stage: Callable[..., dict],
+    remote: Path,
+    cli: Path,
+    root: Path,
+    design: Path,
+) -> dict:
     """Qualify staged flange edits against the independent contract."""
     contract = load_contract()
     initial = {name: row["value"] for name, row in contract["parameters"].items()}
