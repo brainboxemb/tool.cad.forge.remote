@@ -353,15 +353,21 @@ def qualify(
                 body = geometry_project["bodies"][0]
                 assert body["closed"]
                 assert abs(body["volume_mm3"] - width * 20 * 3) < 0.001
-                assert abs(
-                    retained_project["measurement"]["measurement"]["bodies"][0][
-                        "volume_mm3"
-                    ]
-                    - width * 20 * 3
-                ) < 0.001
+                assert (
+                    abs(
+                        retained_project["measurement"]["measurement"]["bodies"][0][
+                            "volume_mm3"
+                        ]
+                        - width * 20 * 3
+                    )
+                    < 0.001
+                )
                 project_results.append(
-                    {"width_mm": width, "geometry": geometry_project,
-                     "retained": retained_project}
+                    {
+                        "width_mm": width,
+                        "geometry": geometry_project,
+                        "retained": retained_project,
+                    }
                 )
             assert entry.read_bytes() == entry_bytes
             assert helper.read_bytes() == helper_bytes
