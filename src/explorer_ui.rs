@@ -14,6 +14,11 @@ pub(super) struct Explorer {
 }
 
 impl Explorer {
+    pub(super) fn snapshot(&self) -> serde_json::Value {
+        json!({"visible":self.visible,"busy":self.pending.is_some(),"loaded":self.inventory.is_some(),
+            "incomplete":self.inventory.as_ref().is_some_and(|tree|tree.incomplete)})
+    }
+
     pub(super) fn root(&self) -> Option<&Path> {
         self.inventory.as_ref().map(|tree| tree.root.as_path())
     }
@@ -79,7 +84,10 @@ impl Editor {
             .size_range(150.0..=450.0).show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.strong("Explorer");
-                    close = ui.button("Hide").clicked();
+                    let button = ui.button("Hide");
+                    self.ui_controls.push(json!({"command":"ui.explorer_hide","enabled":button.enabled(),
+                        "rect":{"x":button.rect.min.x,"y":button.rect.min.y,"width":button.rect.width(),"height":button.rect.height()}}));
+                    close = button.clicked();
                 });
                 ui.horizontal_wrapped(|ui| {
                     pick_folder = ui.add_enabled(can_open, egui::Button::new("Open Folder…")).clicked();
