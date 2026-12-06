@@ -14,6 +14,17 @@ pub(super) struct Explorer {
 }
 
 impl Explorer {
+    pub(super) fn root(&self) -> Option<&Path> {
+        self.inventory.as_ref().map(|tree| tree.root.as_path())
+    }
+
+    pub(super) fn ensure_folder(&mut self, folder: PathBuf, ctx: &egui::Context) {
+        self.visible = true;
+        if !self.root().is_some_and(|root| folder.starts_with(root)) {
+            self.scan(folder, ctx);
+        }
+    }
+
     fn scan(&mut self, folder: PathBuf, ctx: &egui::Context) {
         if self.pending.is_some() { return; }
         let (send, receive) = mpsc::channel();
@@ -94,11 +105,21 @@ impl Editor {
         if close { self.explorer.visible = false; }
         if pick_folder { self.open_explorer_folder(ctx); }
         if refresh {
+            self.invalidate_project_context();
             if let Some(folder) = self.explorer.inventory.as_ref().map(|tree| tree.root.clone()) {
                 self.explorer.scan(folder, ctx);
             }
         }
         if let Some(path) = open {
+            if path.file_name().and_then(|name| name.to_str()) == Some(forge_cad_remote::project::FILE_NAME) {
+                let result = self.explorer.inventory.as_ref().ok_or("Explorer folder not selected".to_owned())
+                    .and_then(|tree| tree.project_path(&path));
+                match result {
+                    Ok(path) => self.open_project_path(path, false, ctx),
+                    Err(error) => self.output = error,
+                }
+                return;
+            }
             let result = self.explorer.inventory.as_ref().ok_or("Explorer folder not selected".to_owned())
                 .and_then(|tree| tree.source_path(&path))
                 .and_then(|path| path.to_str().map(str::to_owned).ok_or("Non-UTF-8 source path".into()));
@@ -119,12 +140,13 @@ fn show_entry(ui: &mut egui::Ui, entry: &Entry, active: Option<&Path>, enabled: 
                 for child in children { show_entry(ui, child, active, enabled, open); }
             });
     } else if entry.path.extension().and_then(|s| s.to_str()) == Some("py") {
-        let response = ui.add_enabled(enabled, egui::Button::selectable(active == Some(entry.path.as_path()), name.as_ref()));
+        let response = ui.add_enabled_ui(enabled, |ui| ui.selectable_label(active == Some(entry.path.as_path()), name.as_ref())).inner;
+        if response.double_clicked() { *open = Some(entry.path.clone()); }
+    } else if name == forge_cad_remote::project::FILE_NAME {
+        let response = ui.add_enabled_ui(enabled, |ui| ui.selectable_label(false, name.as_ref())).inner
+            .on_hover_text("Double-click to edit project settings");
         if response.double_clicked() { *open = Some(entry.path.clone()); }
     } else {
-        let response = ui.label(name.as_ref());
-        if name == "proj.yml" {
-            response.on_hover_text("Project descriptor detected. Configuration loading and project execution are not implemented yet.");
-        }
+        ui.label(name.as_ref());
     }
 }
