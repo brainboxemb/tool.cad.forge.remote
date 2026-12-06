@@ -53,6 +53,19 @@ impl ProjectInputs {
             buffers,restricted,workspace_revision:workspace.revision(),entry_runnable:workspace.can_build()}))
     }
 
+    /// Called only on the existing local CAD worker; use the shared dependency
+    /// resolver and keep the exact immutable manifest for this Run.
+    #[cfg(all(target_os="linux",feature="wasm-execution"))]
+    pub(crate) fn prepare_for_run(&self)->Result<forge_wasm_host::project_preprocessor::PreparedProject,String>{
+        use forge_wasm_host::project_preprocessor::{prepare,ProjectInput};
+        let base=self.descriptor.path.parent().ok_or("Project has no directory")?;
+        let prepared=prepare(ProjectInput{workspace_root:&self.root,project_dir:base,
+            entry:Path::new(&self.descriptor.settings.entry),entry_source:&self.entry_source,
+            import_paths:&self.descriptor.settings.import_paths,buffers:&self.buffers})?;
+        self.check_run_permissions(prepared.files.values())?;
+        Ok(prepared)
+    }
+
     /// The preprocessor returns the exact resolved local file map. Deny
     /// Assistant-origin dependencies as well as a non-runnable entry. Merely
     /// opening a project or validating source never changes existing admission.
