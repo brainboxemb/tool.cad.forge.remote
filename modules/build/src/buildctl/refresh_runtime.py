@@ -36,26 +36,31 @@ def prepare(root: Path, revision: str, apply: bool = False) -> dict:
     root = root.resolve()
     _revision(revision)
     _clean(root)
+    base = _git(root, "rev-parse", "HEAD").strip()
     originals = _files(root)
     old = _check_pins(originals)
     if revision == old:
         return {"status": "unchanged", "revision": revision, "diff": ""}
     with tempfile.TemporaryDirectory(prefix="remote-runtime-refresh-") as directory:
         work = Path(directory) / "candidate"
-        _git(root, "worktree", "add", "--detach", "--quiet", str(work), "HEAD")
+        _git(root, "worktree", "add", "--detach", "--quiet", str(work), base)
         try:
             if _files(work) != originals:
                 raise ValueError("Candidate checkout differs from the clean inputs")
+            manifests = {}
             for name in MANIFESTS:
                 if originals[name].count(old.encode()) != 1:
                     raise ValueError(f"Expected one revision declaration in {name}")
-                (work / name).write_bytes(
-                    originals[name].replace(old.encode(), revision.encode())
+                manifests[name] = originals[name].replace(
+                    old.encode(), revision.encode()
                 )
+                (work / name).write_bytes(manifests[name])
             runtime = checkout(work, {"repository": REPOSITORY, "revision": revision})
             for manifest in MANIFESTS[1:]:
                 _cargo(work, "update", "--manifest-path", manifest, "--package", HOST)
             candidate = _files(work)
+            if any(candidate[name] != data for name, data in manifests.items()):
+                raise ValueError("Cargo changed a prepared manifest")
             if _check_pins(candidate) != revision:
                 raise ValueError("Cargo resolution did not retain the requested revision")
             for name in LOCKS:
@@ -76,16 +81,16 @@ def prepare(root: Path, revision: str, apply: bool = False) -> dict:
                 )
             if _files(work) != candidate:
                 raise ValueError("Locked metadata changed the prepared candidate")
-            if set(_git(work, "diff", "--name-only").splitlines()) != set(FILES):
+            if set(_git(work, "diff", "HEAD", "--name-only").splitlines()) != set(FILES):
                 raise ValueError("Unexpected candidate file changes")
-            diff = _git(work, "diff", "--", *FILES)
-            _clean(root)
-            if _files(root) != originals:
-                raise ValueError("Caller inputs changed during preparation")
-            if apply:
-                _apply(root, originals, candidate)
+            diff = _git(work, "diff", "HEAD", "--", *FILES)
         finally:
             _git(root, "worktree", "remove", "--force", str(work))
+    _clean(root)
+    if _git(root, "rev-parse", "HEAD").strip() != base or _files(root) != originals:
+        raise ValueError("Caller inputs changed during preparation")
+    if apply:
+        _apply(root, originals, candidate)
     return {
         "status": "applied" if apply else "candidate",
         "revision": revision,
@@ -94,7 +99,7 @@ def prepare(root: Path, revision: str, apply: bool = False) -> dict:
 
 
 def _revision(value: str) -> None:
-    if not re.fullmatch(r"[a-f0-9]{40}", value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{40}", value):
         raise ValueError("Runtime revision must be a full immutable commit SHA")
 
 

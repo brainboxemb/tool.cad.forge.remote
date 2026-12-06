@@ -163,3 +163,41 @@ class RuntimeRefreshTests(unittest.TestCase):
         self.assertEqual(
             self.git("worktree", "list", "--porcelain").count("worktree "), 1
         )
+
+
+    def test_cargo_cannot_change_other_manifest_content(self):
+        def changed(work, *args):
+            self.cargo(work, *args)
+            if args[0] == "update":
+                manifest = work / "Cargo.toml"
+                manifest.write_bytes(manifest.read_bytes() + b"\n# unrelated\n")
+
+        with self.assertRaisesRegex(ValueError, "changed a prepared manifest"):
+            self.prepare(True, changed)
+        self.assertEqual(self.files(), self.before)
+
+    def test_caller_head_change_rejected_even_when_five_files_match(self):
+        def changed(work, *args):
+            self.cargo(work, *args)
+            if len(self.cargo_calls) == 1:
+                self.write("README.md", "concurrent committed change")
+                self.commit()
+
+        with self.assertRaisesRegex(ValueError, "Caller inputs changed"):
+            self.prepare(True, changed)
+        self.assertEqual(self.files(), self.before)
+
+    def test_unrelated_checksum_change_rejected(self):
+        def changed(work, *args):
+            self.cargo(work, *args)
+            if args[0] == "update":
+                lock = (work / args[args.index("--manifest-path") + 1]).with_name(
+                    "Cargo.lock"
+                )
+                lock.write_bytes(
+                    lock.read_bytes().replace(b"fixture-checksum", b"changed-checksum")
+                )
+
+        with self.assertRaisesRegex(ValueError, "unrelated dependency changes"):
+            self.prepare(True, changed)
+        self.assertEqual(self.files(), self.before)
