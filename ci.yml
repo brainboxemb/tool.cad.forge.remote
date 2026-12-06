@@ -80,6 +80,7 @@ profiles:
   staging-host-cross: {actions: [staging-host-adapter], platforms: [linux, windows], secondary_profile: staging-host-adapter}
   wasm-cad-lock: {actions: [wasm-cad-lock], platforms: [linux]}
   wasm-cad: {actions: [wasm-cad-test], platforms: [linux], gui: true}
+  wasm-cad-cross: {actions: [wasm-cad-test], platforms: [linux, windows], secondary_profile: wasm-cad, gui: true}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
   platform: {actions: [package-preview], platforms: [linux]}
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}

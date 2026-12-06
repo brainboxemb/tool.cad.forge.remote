@@ -450,10 +450,12 @@ class Build:
 
     def wasm_cad_test(self) -> None:
         """Run the WASM CAD qualification."""
-        if platform.system() != "Linux":
-            raise ValueError("Experimental WASM CAD gate requires Linux")
+        system = platform.system()
+        if system not in {"Linux", "Windows"}:
+            raise ValueError("Experimental WASM CAD gate requires Linux or Windows")
         root = ROOT / ".host" / self.config["toolchain"]["solidcraft"]
-        candidates = [p for p in root.rglob("solidcraft-cli") if p.is_file()]
+        executable = "solidcraft-cli.exe" if system == "Windows" else "solidcraft-cli"
+        candidates = [p for p in root.rglob(executable) if p.is_file()]
         if len(candidates) != 1:
             raise ValueError("Expected one checksum-qualified SolidCraft CLI")
         # Separate timed/logged actions: the shared guest build may be expensive
