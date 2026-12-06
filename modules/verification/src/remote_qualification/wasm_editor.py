@@ -186,7 +186,7 @@ def qualify(
                 lambda: rpc("connection.status"), lambda v: v["mode"] == "wasm-preview"
             )
             connect()
-            box = "from forge import Box\nprint('generic-editor-output')\nmodel = Box(60,40,10,name='FixtureBody')\n"
+            box = "from cbpf import Box\nprint('generic-editor-output')\nmodel = Box(60,40,10,name='FixtureBody')\n"
             revision = source(box)
             commands = {v["id"]: v for v in rpc("app.commands")}
             assert (
@@ -250,7 +250,7 @@ def qualify(
             assert execute("document.list") == tabs
             assert execute("inspect.measure") == original_geometry
             connect()
-            source("from forge import Box\nmodel = Box(17,21,3,name='RecoveredBody')\n")
+            source("from cbpf import Box\nmodel = Box(17,21,3,name='RecoveredBody')\n")
             recovered = run("success")
             assert (
                 recovered["run_history"]["selected"]["runtime"]["status"] == "completed"
