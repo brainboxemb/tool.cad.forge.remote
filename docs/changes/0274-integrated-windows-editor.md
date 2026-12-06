@@ -1,0 +1,7 @@
+# Change 0274 — Integrated Windows editor acceptance (#247)
+
+The final developer preview must contain Explorer/project settings, paired isolated project validation, existing Assistant/native functionality and the same WASM project execution route in one actual application binary. No public release or default execution/permission switch.
+
+First qualify the existing actual editor fixture on Windows, with real foreground-window mouse input and client coordinates mapped from egui points using per-monitor DPI; do not allow the control API to invoke Run. Reuse the same source, geometry, denied remote Run, helper overlay, rollback, recovery and screenshot assertions. Fail if the target window is absent, not foreground, or occluded. Use standard Python/Win32 only, no product-side testing command or additional dependency.
+
+Then qualify the exact combined executable with paired worker self-test, existing native/Assistant gates and real WASM editor acceptance. Package only when all reports bind to the same executable SHA-256, runtime/CBPF identity and guest bytes; retain manuals, sample project and checksums. Independent Windows private CAD acceptance (#273) and local project validation (#272) must be reconciled before integration. Actual user acceptance remains a separate milestone.
