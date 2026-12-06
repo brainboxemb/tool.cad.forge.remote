@@ -195,7 +195,7 @@ impl Editor {
                     ui.label(project.path.display().to_string());
                     if !project.settings.import_paths.is_empty() {
                         let message=if self.execution.mode().uses_staged_run(){
-                            "Project Run uses the isolated Runtime; project model validation is not yet available."
+                            "Project Run uses the isolated Runtime."
                         }else{"Project Run requires the isolated WASM execution route."};
                         ui.colored_label(ui.visuals().warn_fg_color,message);
                     }
@@ -268,6 +268,9 @@ impl Editor {
                     }
                 }
             }
+        }
+        if self.project_dirty(){
+            if let Some(service)=self.validation.as_mut(){service.invalidate_project();}
         }
         if revert {
             if let Some(project) = self.project_panel.project.clone() { self.project_panel.reset(&project); }
