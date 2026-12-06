@@ -140,7 +140,7 @@ def main() -> None:
             [sys.argv[1], "--version"], text=True, timeout=10
         ).strip()
         assert version_text.startswith(
-            f"Forge CAD Remote {info['version']}-dev · {info['revision']} · Forge DEV "
+            f"Forge CAD Remote {info['version']}-dev · {info['revision']} · CBPF "
         )
         identity = json.loads(
             subprocess.check_output(
