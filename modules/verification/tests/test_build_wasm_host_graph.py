@@ -118,7 +118,7 @@ class HostGraphTests(unittest.TestCase):
                     if "--locked" in args[0]:
                         self.assertEqual(lock.read_bytes(), b"generated")
                     else:
-                        self.assertEqual(lock.read_bytes(), b"qualified upstream")
+                        self.assertEqual(lock.read_bytes(), b"previous candidate")
                         lock.write_bytes(b"generated")
 
                 cargo.side_effect = resolve
@@ -132,6 +132,26 @@ class HostGraphTests(unittest.TestCase):
                 self.assertEqual(lock.read_bytes(), b"generated")
                 self.assertEqual(
                     (output / "wasm-cad-Cargo.lock").read_bytes(), b"generated"
+                )
+                self.assertEqual(
+                    (runtime / "Cargo.lock").read_bytes(), b"qualified upstream"
+                )
+                # Bootstrap still uses the independently qualified upstream seed.
+                lock.unlink()
+
+                def bootstrap(*args, **kwargs):
+                    if "--locked" in args[0]:
+                        self.assertEqual(lock.read_bytes(), b"generated bootstrap")
+                    else:
+                        self.assertEqual(lock.read_bytes(), b"qualified upstream")
+                        lock.write_bytes(b"generated bootstrap")
+
+                cargo.side_effect = bootstrap
+                wasm_cad.lock()
+                self.assertEqual(lock.read_bytes(), b"generated bootstrap")
+                self.assertEqual(
+                    (output / "wasm-cad-Cargo.lock").read_bytes(),
+                    b"generated bootstrap",
                 )
                 self.assertEqual(
                     (runtime / "Cargo.lock").read_bytes(), b"qualified upstream"

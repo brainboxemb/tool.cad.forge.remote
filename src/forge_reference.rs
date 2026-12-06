@@ -108,7 +108,7 @@ fn matches_name(op:&Value,query:&str)->bool{
 mod tests{
     use super::*;
     #[test]
-    fn complete_step0085_contract_is_discoverable_within_response_limit(){
+    fn complete_step0103_contract_is_discoverable_within_response_limit(){
         let d:Value=serde_json::from_str(MODELING).unwrap();
         let p:Value=serde_json::from_str(PROVENANCE).unwrap();
         let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
@@ -140,8 +140,8 @@ mod tests{
         let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
         let i=get(true,"index");
         assert_eq!(i["status"],"matched");
-        assert_eq!(i["operation_count"],112);
-        assert_eq!(i["forge"]["step"],"step0085");
+        assert_eq!(i["operation_count"],137);
+        assert_eq!(i["forge"]["step"],"step0103");
         assert_eq!(i["categories"].as_array().unwrap().len(),11);
         assert!(get(true,"primitives3d")["operations"].as_array().unwrap().iter().any(|o|o["id"]=="primitives3d.box"));
         assert_eq!(get(false,"forge.Box")["operation"]["syntax"],"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)");
@@ -150,6 +150,10 @@ mod tests{
         assert_eq!(get(false,"move")["candidates"].as_array().unwrap().len(),5);
         assert_eq!(get(false,"PlacedHole.move")["operation"]["id"],"primitives3d.hole-move");
         assert_eq!(get(false,"forge.Loft")["operation"]["id"],"features.loft");
+        assert_eq!(get(false,"primitives3d.tapered-box")["operation"]["id"],"primitives3d.tapered-box");
+        assert_eq!(get(false,"components.assembly-decorator")["operation"]["id"],"components.assembly-decorator");
+        assert_eq!(get(false,"components.configure")["operation"]["id"],"components.configure");
+        assert_eq!(get(false,"features.boss")["operation"]["id"],"features.boss");
         assert_eq!(get(false,"Sketch.revolve")["operation"]["id"],"features.revolve");
         assert_eq!(get(false,"forge.AxisLine")["geometry_type"]["name"],"AxisLine");
         let operation=&get(false,"Shape.rectangular_pattern")["operation"];

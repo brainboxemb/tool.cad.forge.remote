@@ -33,6 +33,9 @@ REQUIRED_NATIVE_CASES = frozenset(
         "component_enum_fillet",
         "component_enum_chamfer",
         "component_enum_sharp",
+        "assembly_decorator",
+        "tapered_box",
+        "native_boss",
     }
 )
 

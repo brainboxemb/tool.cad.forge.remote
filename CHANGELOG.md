@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Step0103 preview candidate: exact upstream modeling reference with 137 operations, including assembly, configured components, native plastic features and tapered extrusion. Preserve existing native/Assistant permissions (#210).
 - Experimental local WASM Run admits the qualified Simple Box parameter subset, retaining read-only parameters in the Parameters and Runs panels (#242).
 - Experimental WASM Run uses the public shared Runtime facade with live command metadata, bounded execution metrics and buffered source output retained in Runs; literal Box/Sphere scope and permissions unchanged (#237).
 - Problems diagnostics with valid source lines can navigate to and select the line in the exact editor revision (#224).

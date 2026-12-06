@@ -32,6 +32,9 @@ NATIVE_CASES = (
     "component_enum_fillet",
     "component_enum_chamfer",
     "component_enum_sharp",
+    "assembly_decorator",
+    "tapered_box",
+    "native_boss",
 )
 
 
@@ -101,6 +104,7 @@ class PreviewTests(unittest.TestCase):
                     if not k.startswith("component_enum_")
                 },
                 dict(complete, component_enum_sharp={"result": "failed"}),
+                {k: v for k, v in complete.items() if k != "native_boss"},
                 dict(complete, syntax_error={"result": "failed"}),
                 dict(complete, unexpected={"result": "passed"}),
             ):
