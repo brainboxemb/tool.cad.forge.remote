@@ -87,7 +87,13 @@ class Build:
         """Check maintained tooling with the shared pinned Ruff configuration."""
         self._command("python-lint", sys.executable, "-m", "ruff", "check", "modules")
         self._command(
-            "python-format", sys.executable, "-m", "ruff", "format", "--check", "modules"
+            "python-format",
+            sys.executable,
+            "-m",
+            "ruff",
+            "format",
+            "--check",
+            "modules",
         )
 
     def dependency_licenses(self) -> None:
