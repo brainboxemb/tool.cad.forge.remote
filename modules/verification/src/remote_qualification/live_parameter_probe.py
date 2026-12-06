@@ -1,10 +1,12 @@
 """Trusted direct host experiment on a newly generated disposable parameter_box."""
 
+from collections.abc import Callable
 import math
 
 
-def qualify(cad, refresh=None):
+def qualify(cad: Callable[..., dict], refresh: Callable[[], None] | None = None) -> dict:
     """Qualify live parameter editing and document state through the native CAD interface."""
+
     def execute(command, params=None):
         return cad("engine.execute", {"command": command, "params": params or {}})
 

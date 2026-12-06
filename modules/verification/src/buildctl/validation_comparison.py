@@ -5,6 +5,7 @@ import shutil
 import statistics
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from . import validation_package as package
@@ -14,7 +15,7 @@ from . import validation_package as package
 ORDER = ("paired", "linked", "linked", "paired", "paired", "linked")
 
 
-def compare(root, runtime, identity, command, build_adapter):
+def compare(root: Path, runtime: Path, identity: dict, command: Callable[..., None], build_adapter: Callable[..., Path]) -> dict:
     """Measure paired and linked validation adapters against the same freshly built guest."""
     if sys.platform != "linux" or not Path("/proc/self/status").is_file():
         raise ValueError("Same-runner resource comparison requires Linux procfs")
@@ -84,7 +85,7 @@ def compare(root, runtime, identity, command, build_adapter):
             raise ValueError("Comparison changed committed locks")
 
 
-def summarize(rows, expected, locks):
+def summarize(rows: list[dict], expected: dict, locks: list[str]) -> dict:
     """Verify comparable trials and summarize observed resources and elapsed times."""
     if tuple(row["adapter"] for row in rows) != ORDER:
         raise ValueError("Incomplete or reordered comparison")

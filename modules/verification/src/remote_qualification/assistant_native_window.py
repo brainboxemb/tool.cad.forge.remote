@@ -1,5 +1,7 @@
 """Prove the Assistant is an independently managed OS window, not an overlay."""
 
+from collections.abc import Callable
+from typing import TypeVar
 import json
 import subprocess
 import sys
@@ -9,7 +11,10 @@ from pathlib import Path
 from .x11_close import request_close
 
 
-def windows(pattern):
+T = TypeVar("T")
+
+
+def windows(pattern: str) -> list[str]:
     """Find native windows matching the specified title pattern."""
     result = subprocess.run(
         ["xdotool", "search", "--onlyvisible", "--name", pattern],
@@ -22,7 +27,7 @@ def windows(pattern):
     return result.stdout.split()
 
 
-def geometry(window):
+def geometry(window: str) -> dict[str, int]:
     """Read the current native window geometry."""
     result = subprocess.check_output(
         ["xdotool", "getwindowgeometry", "--shell", window],
@@ -37,7 +42,7 @@ def geometry(window):
     }
 
 
-def wait_for(predicate, process, timeout=20):
+def wait_for(predicate: Callable[[], T], process: subprocess.Popen, timeout: float = 20) -> T:
     """Wait for the requested native window condition within a bounded interval."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -50,7 +55,7 @@ def wait_for(predicate, process, timeout=20):
     raise RuntimeError("Timed out waiting for native window state")
 
 
-def main():
+def main() -> None:
     """Qualify the native Assistant window independently of the CAD document."""
     process = subprocess.Popen([str(Path(sys.argv[1]).resolve()), "--assistant-window"])
     try:

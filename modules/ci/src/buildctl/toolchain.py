@@ -1,9 +1,9 @@
 """Isolate the declared compiler in a disposable GitHub runner."""
 
 import argparse
-from collections.abc import Mapping
 import os
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 

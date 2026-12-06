@@ -107,6 +107,36 @@ class ModuleOwnershipTests(unittest.TestCase):
         self.assertFalse(stale, stale)
 
 
+    def test_public_tooling_annotations_and_definition_order(self):
+        for name, (_, path) in _sources().items():
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            scopes = [tree, *(n for n in tree.body if isinstance(n, ast.ClassDef))]
+            for scope in scopes:
+                private_seen = False
+                for node in scope.body:
+                    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    if node.name.startswith("_") and node.name != "__init__":
+                        private_seen = True
+                        continue
+                    self.assertFalse(private_seen, (name, node.name))
+                    self.assertIsNotNone(node.returns, (name, node.name))
+                    arguments = [
+                        *node.args.posonlyargs,
+                        *node.args.args,
+                        *node.args.kwonlyargs,
+                    ]
+                    if node.args.vararg:
+                        arguments.append(node.args.vararg)
+                    if node.args.kwarg:
+                        arguments.append(node.args.kwarg)
+                    for argument in arguments:
+                        if argument.arg not in {"self", "cls"}:
+                            self.assertIsNotNone(
+                                argument.annotation, (name, node.name, argument.arg)
+                            )
+
+
 def _sources():
     result = {}
     for owner in DEPENDENCIES:

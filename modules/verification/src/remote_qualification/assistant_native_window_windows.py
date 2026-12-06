@@ -1,5 +1,7 @@
 """Exercise real, PID-owned Windows viewports without launching an agent."""
 
+from collections.abc import Callable
+from typing import TypeVar
 import ctypes as c
 import json
 import subprocess
@@ -11,9 +13,13 @@ from pathlib import Path
 WM_CLOSE = 0x0010
 
 
+T = TypeVar("T")
+
+
 class Desktop:
     """Access the Windows desktop through process-owned native handles."""
-    def __init__(self):
+
+    def __init__(self) -> None:
         """Bind the required Win32 window functions."""
         self.api = c.WinDLL("user32", use_last_error=True)
         self.callback = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
@@ -32,13 +38,13 @@ class Desktop:
         dpi.restype = w.BOOL
         dpi(c.c_void_p(-4))
 
-    def bind(self, name, args, result):
+    def bind(self, name: str, args: list, result: type) -> None:
         """Bind a Win32 function with the specified argument and result types."""
         method = getattr(self.api, name)
         method.argtypes = args
         method.restype = result
 
-    def owned(self, handle, pid):
+    def owned(self, handle: int, pid: int) -> bool:
         """Check whether the native window belongs to the expected process."""
         owner = w.DWORD()
         return (
@@ -46,7 +52,7 @@ class Desktop:
             and owner.value == pid
         )
 
-    def windows(self, pid, title, prefix=False):
+    def windows(self, pid: int, title: str, prefix: bool = False) -> list[int]:
         """Enumerate process-owned windows matching the requested title."""
         found = []
 
@@ -63,12 +69,12 @@ class Desktop:
             raise c.WinError(c.get_last_error())
         return found
 
-    def require_owned(self, handle, pid):
+    def require_owned(self, handle: int, pid: int) -> None:
         """Reject a handle not owned by the qualified process."""
         if not self.owned(handle, pid):
             raise RuntimeError("Window no longer belongs to the test process")
 
-    def geometry(self, handle, pid):
+    def geometry(self, handle: int, pid: int) -> dict[str, int]:
         """Read the geometry of the process-owned native window."""
         self.require_owned(handle, pid)
         rect = w.RECT()
@@ -81,20 +87,20 @@ class Desktop:
             "height": rect.bottom - rect.top,
         }
 
-    def move(self, handle, pid, x, y, width, height):
+    def move(self, handle: int, pid: int, x: int, y: int, width: int, height: int) -> None:
         """Move and resize the process-owned native window."""
         self.require_owned(handle, pid)
         if not self.api.MoveWindow(handle, x, y, width, height, True):
             raise c.WinError(c.get_last_error())
 
-    def close(self, handle, pid):
+    def close(self, handle: int, pid: int) -> None:
         """Request closure of the process-owned native window."""
         self.require_owned(handle, pid)
         if not self.api.PostMessageW(handle, WM_CLOSE, 0, 0):
             raise c.WinError(c.get_last_error())
 
 
-def wait_for(predicate, process, timeout=40):
+def wait_for(predicate: Callable[[], T], process: subprocess.Popen, timeout: float = 40) -> T:
     """Wait for the expected native window condition."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -107,7 +113,7 @@ def wait_for(predicate, process, timeout=40):
     raise RuntimeError("Timed out waiting for Windows native window state")
 
 
-def main():
+def main() -> None:
     """Qualify Assistant window movement and closure on Windows."""
     if sys.platform != "win32":
         raise RuntimeError("Windows native viewport test requires Windows")

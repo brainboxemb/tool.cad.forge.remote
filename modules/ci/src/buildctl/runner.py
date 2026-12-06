@@ -21,6 +21,7 @@ SYSTEM = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}
 
 class Build:
     """Execute a resolved build plan and retain action-level evidence."""
+
     def __init__(self, config: dict, profile: str, actions: list[str]) -> None:
         """Initialize build state and the action evidence directory."""
         self.config = config
@@ -523,7 +524,7 @@ class Build:
         """Qualify native desktop CAD behavior."""
         self._native_test(self._executable("forge-cad-remote"))
 
-    def desktop_e2e(self):
+    def desktop_e2e(self) -> None:
         """Run the end-to-end desktop qualification."""
         self._gui(
             "desktop-e2e", self._executable("forge-cad-remote"), "--solidcraft", ".host"

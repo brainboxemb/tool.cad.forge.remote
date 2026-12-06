@@ -60,7 +60,7 @@ REQUIRED_ASSISTANT_CASES = {
 }
 
 
-def verify_assistant(proof, features, digest, identity, system):
+def verify_assistant(proof: dict, features: dict, digest: str, identity: dict, system: str) -> None:
     """Require Assistant acceptance evidence matching the exact executable and platform."""
     gate = {"Linux": "linux-gui", "Windows": "windows-process"}.get(system)
     if gate is None or features != {
@@ -81,7 +81,7 @@ def verify_assistant(proof, features, digest, identity, system):
         raise ValueError("Missing or mismatched Assistant qualification")
 
 
-def package(root: Path, binary: Path, config: dict, *, assistant=False) -> dict:
+def package(root: Path, binary: Path, config: dict, *, assistant: bool = False) -> dict:
     """Package the exact accepted executable, evidence and required documentation."""
     evidence = json.loads(
         (root / "native-headless-evidence.json").read_text(encoding="utf-8")

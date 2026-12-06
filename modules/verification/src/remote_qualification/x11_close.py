@@ -4,7 +4,7 @@ import ctypes as c
 import ctypes.util
 
 
-def request_close(window_id):
+def request_close(window_id: int | str) -> None:
     """Request closure of the specified native X11 window."""
     x11 = c.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
 

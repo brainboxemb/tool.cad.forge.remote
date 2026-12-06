@@ -1,5 +1,6 @@
 """CI policy and build selection are separate and runner setup follows actions."""
 
+import ast
 import tempfile
 import tomllib
 import unittest
@@ -20,11 +21,20 @@ class StructureTests(unittest.TestCase):
         ui = Path(
             "modules/verification/src/remote_qualification/incoming_mcp_ui.py"
         ).read_text(encoding="utf-8")
-        for marker in (
-            'modern(first,"server/discover")',
+        calls = {
+            ast.dump(node)
+            for node in ast.walk(ast.parse(ui))
+            if isinstance(node, ast.Call)
+        }
+        for expression in (
+            'modern(first, "server/discover")',
             "tools(first)",
-            'call(first,"app_info")',
-            "http(first,init)",
+            'call(first, "app_info")',
+            "http(first, init)",
+            "qualify_http_parser(first, case)",
+        ):
+            self.assertIn(ast.dump(ast.parse(expression, mode="eval").body), calls)
+        for marker in (
             "notifications/initialized",
             "legacy-protocol",
             "missing-auth",
@@ -35,7 +45,6 @@ class StructureTests(unittest.TestCase):
             "oversize",
             "malformed",
             "unknown-tool",
-            "qualify_http_parser(first, case)",
         ):
             self.assertIn(marker, ui)
 

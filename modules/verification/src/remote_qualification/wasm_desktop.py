@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 
-def main():
+def main() -> None:
     """Qualify the isolated desktop using the selected WASM runtime and native host."""
     binary, module, cli, desktop, report = map(Path, sys.argv[1:6])
     editor = sys.argv[6:] == ["--editor"]

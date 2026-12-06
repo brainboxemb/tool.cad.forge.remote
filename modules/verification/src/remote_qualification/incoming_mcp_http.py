@@ -3,13 +3,14 @@
 Do not print raw headers, responses, socket buffers or credentials.
 """
 
+from collections.abc import Callable
 import contextlib
 import json
 import socket
 import time
 
 
-def qualify(endpoint, case):
+def qualify(endpoint: tuple[int, str], case: Callable[[str], None]) -> None:
     """Exercise the HTTP protocol validation and negative MCP cases."""
     port, credential = endpoint
     payload = json.dumps(

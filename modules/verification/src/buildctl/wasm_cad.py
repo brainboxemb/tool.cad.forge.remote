@@ -22,12 +22,12 @@ LOCK = QUALIFICATION / "Cargo.lock"
 PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
 
 
-def digest(path):
+def digest(path: Path) -> str:
     """Return the SHA-256 digest of the supplied file."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def dependencies(path):
+def dependencies(path: Path) -> set[tuple[str, str, str | None, str | None]]:
     """Read external dependency identities from a committed Cargo lock."""
     return {
         (p["name"], p["version"], p.get("source"), p.get("checksum"))
@@ -36,14 +36,14 @@ def dependencies(path):
     }
 
 
-def command(*args, env=None, timeout=1500):
+def command(*args: str | Path, env: dict[str, str] | None = None, timeout: int = 1500) -> None:
     """Run a bounded qualification command from the repository root."""
     subprocess.run(
         [str(a) for a in args], cwd=ROOT, env=env, check=True, timeout=timeout
     )
 
 
-def lock(*, refresh=False):
+def lock(*, refresh: bool = False) -> None:
     """Explicitly prepare or refresh the separately locked qualification workspace."""
     if LOCK.exists() and not refresh:
         raise ValueError("Experimental lock already exists; no implicit refresh")
@@ -84,7 +84,7 @@ def lock(*, refresh=False):
         raise
 
 
-def verify_lock():
+def verify_lock() -> dict:
     """Verify the reachable host dependency graph against the exact Runtime lock."""
     # The consolidated lock also contains native/guest-only dependencies.
     # Compare the actual reachable host graph, not the whole upstream workspace.
@@ -141,7 +141,7 @@ def verify_lock():
     return graph
 
 
-def compare_host_graphs(upstream, actual):
+def compare_host_graphs(upstream: set[tuple], actual: set[tuple]) -> dict:
     """Admit only qualified identities; workspace feature union can add unused edges."""
     if not actual or not actual <= upstream:
         raise ValueError(
@@ -154,7 +154,7 @@ def compare_host_graphs(upstream, actual):
     }
 
 
-def host_identities(metadata, lock, source):
+def host_identities(metadata: dict, lock: Path, source: str | None) -> set[tuple]:
     """Return exact reachable external host identities, excluding the host itself."""
     rows = tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
     locked = {(p["name"], p["version"], p.get("source")): p for p in rows}
@@ -182,7 +182,7 @@ def host_identities(metadata, lock, source):
     return identities
 
 
-def verify_named_reference():
+def verify_named_reference() -> dict:
     """Consumer's independently reviewed literal policy; upstream only binds schema provenance."""
     folder = CONTRACTS
     upstream = json.loads(
@@ -228,7 +228,7 @@ def verify_named_reference():
     }
 
 
-def verify_named_results(actual):
+def verify_named_results(actual: dict) -> list[str]:
     """Verify the independent expected named CAD qualification results."""
     expected = [
         "named-box",
@@ -268,7 +268,7 @@ def verify_named_results(actual):
     return expected
 
 
-def test(cli):
+def test(cli: Path) -> None:
     """Qualify the real isolated WASM CAD and desktop paths."""
     if not cli.is_absolute() or not cli.is_file():
         raise ValueError("Expected qualified native CLI")
@@ -643,7 +643,7 @@ def test(cli):
     )
 
 
-def main():
+def main() -> None:
     """Dispatch the explicit lock maintenance or real WASM CAD qualification command."""
     OUTPUT.mkdir(exist_ok=True)
     before = [digest(p) for p in PROTECTED]

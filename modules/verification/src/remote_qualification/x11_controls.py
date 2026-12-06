@@ -1,10 +1,11 @@
 """Click a real X11 control only after its layout settles across rendered frames."""
 
+from collections.abc import Callable
 import subprocess
 import time
 
 
-def click_control(rpc, window, name, timeout=10):
+def click_control(rpc: Callable[..., dict], window: str, name: str, timeout: float = 10) -> None:
     """No semantic shortcut or repeated click: discover a stable enabled target."""
     deadline = time.monotonic() + timeout
     previous = None

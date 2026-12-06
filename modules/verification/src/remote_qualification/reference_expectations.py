@@ -1,12 +1,13 @@
 """Independent ACP fixture expectations from the exact qualified contract bytes."""
 
+from pathlib import Path
 import json
 from collections import Counter
 
 from .paths import ROOT
 
 
-def write_reference_expectations(directory):
+def write_reference_expectations(directory: Path) -> None:
     """Write the exact reference expectations for independent native qualification."""
     folder = ROOT / "src/forge_reference"
     provenance = json.loads((folder / "provenance.json").read_text(encoding="utf-8"))

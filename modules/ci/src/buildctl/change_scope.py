@@ -1,8 +1,8 @@
 """Conservative narrative-only selection; never substitute for binary qualification."""
 
 import re
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 # Deliberately exclude packaged manuals, CHANGELOG, licenses, release policy,
 # preview instructions, generated references, build and machine-readable inputs.
@@ -52,7 +52,15 @@ def is_narrative_only(root: Path, base: str) -> bool:
         return False
 
 
-def select_profile(config: dict, normal: str, requested: str, target: str, actions: list[str] | None, root: Path, base: str) -> str:
+def select_profile(
+    config: dict,
+    normal: str,
+    requested: str,
+    target: str,
+    actions: list[str] | None,
+    root: Path,
+    base: str,
+) -> str:
     """Only automatic selection may choose the existing Python-only plan."""
     if (
         requested

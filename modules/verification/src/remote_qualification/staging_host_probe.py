@@ -21,12 +21,12 @@ TIMEOUT = 45
 BODY = "FixtureBody"
 
 
-def request(ident, method, params):
+def request(ident: int, method: str, params: dict) -> dict:
     """Construct a JSON-RPC request with the specified identity and parameters."""
     return {"jsonrpc": "2.0", "id": ident, "method": method, "params": params}
 
 
-def initialize():
+def initialize() -> list[dict]:
     """Construct the fixed host initialization sequence."""
     return [
         request(
@@ -42,7 +42,7 @@ def initialize():
     ]
 
 
-def execute(ident, command, params):
+def execute(ident: int, command: str, params: dict) -> dict:
     """Construct a tool execution request for the staged host."""
     return request(
         ident,
@@ -51,7 +51,7 @@ def execute(ident, command, params):
     )
 
 
-def observe(cli, root, messages, design=None):
+def observe(cli: Path, root: Path, messages: list[dict], design: Path | None = None) -> tuple[dict, dict]:
     """Bound a fixed direct-child observation, not a general-purpose transport."""
     data = b"".join(
         (json.dumps(m, separators=(",", ":")) + "\n").encode() for m in messages
@@ -146,7 +146,7 @@ def observe(cli, root, messages, design=None):
     }
 
 
-def unique(pairs):
+def unique(pairs: list[tuple[str, object]]) -> dict:
     """Decode object pairs and reject duplicate keys."""
     result = {}
     for key, value in pairs:
@@ -156,7 +156,7 @@ def unique(pairs):
     return result
 
 
-def decode_frames(raw, messages):
+def decode_frames(raw: bytes, messages: list[dict]) -> tuple[dict, list, list]:
     """Decode and validate the bounded JSON-RPC response frames."""
     ids = {m["id"] for m in messages if "id" in m}
     if not raw.endswith(b"\n"):
@@ -196,7 +196,7 @@ def decode_frames(raw, messages):
     return replies, frames, notifications
 
 
-def payload(reply):
+def payload(reply: dict) -> dict:
     """Extract the successful execution result from a host reply."""
     if reply.get("isError", False) is not False:
         raise ValueError("Host tool error")
@@ -213,7 +213,7 @@ def payload(reply):
     return value
 
 
-def verify_box(measured):
+def verify_box(measured: dict) -> dict:
     """Verify independent measurements for the reference box."""
     assert measured["body_count"] == 1 and len(measured["bodies"]) == 1
     body = measured["bodies"][0]
@@ -234,7 +234,7 @@ def verify_box(measured):
     }
 
 
-def main():
+def main() -> None:
     """Run the direct-child staged host qualification."""
     cli = executable(Path(".host"), "solidcraft-cli")
     with tempfile.TemporaryDirectory(prefix="forge-staging-observe-") as name:

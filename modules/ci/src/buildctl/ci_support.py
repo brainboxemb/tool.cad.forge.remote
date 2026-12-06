@@ -1,11 +1,11 @@
 """Generic runner setup and GitHub outputs derived from root ci.yml."""
 
 import hashlib
-from collections.abc import Iterable
 import json
 import platform
 import subprocess
 import time
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 

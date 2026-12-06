@@ -27,7 +27,7 @@ META = {
 }
 
 
-def main():
+def main() -> None:
     """Qualify actual MCP interactions with the desktop application."""
     token = secrets.token_hex(32)
     fake = tempfile.TemporaryDirectory()

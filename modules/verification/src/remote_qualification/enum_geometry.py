@@ -1,5 +1,7 @@
 """Independent saved-design checks for the exact upstream Step0063 Enum fixture."""
 
+from collections.abc import Callable
+from pathlib import Path
 import math
 
 from .paths import FIXTURES
@@ -7,7 +9,7 @@ from .paths import FIXTURES
 FIXTURE = FIXTURES / "models/component_enum.py"
 
 
-def sources():
+def sources() -> dict[str, str]:
     """Return the exact fixture and its independent enum variants."""
     exact = FIXTURE.read_text(encoding="utf-8")
     prefix, separator, final = exact.rpartition("\nmodel = ")
@@ -24,7 +26,7 @@ def sources():
     }
 
 
-def volume(variant, size=4):
+def volume(variant: str, size: float = 4) -> float:
     """Calculate the expected analytic volume for the selected enum variant."""
     removed = {
         "fillet": 4 * (1 - math.pi / 4) * size**2 * 12,
@@ -34,7 +36,7 @@ def volume(variant, size=4):
     return 60 * 40 * 12 - removed
 
 
-def verify_geometry(native_commands, cli, design, variant, size=4):
+def verify_geometry(native_commands: Callable[..., list[dict]], cli: Path, design: Path, variant: str, size: float = 4) -> dict:
     """Check actual native geometry and the parameter table for an enum variant."""
     measured, table = native_commands(
         cli, design, [("inspect.measure", {}), ("parameters.list", {"filter": "user"})]
@@ -63,7 +65,7 @@ def verify_geometry(native_commands, cli, design, variant, size=4):
     return {"measure": measured, "parameters": table}
 
 
-def verify_trace(trace, variant):
+def verify_trace(trace: list[str], variant: str) -> list[str]:
     """Check the emitted native operations against the selected variant."""
     actual = [
         name
@@ -75,9 +77,7 @@ def verify_trace(trace, variant):
     return actual
 
 
-def verify_staged_edit(
-    native_commands, parameter_stage, remote, cli, root, design, variant
-):
+def verify_staged_edit(native_commands: Callable[..., list[dict]], parameter_stage: Callable[..., dict], remote: Path, cli: Path, root: Path, design: Path, variant: str) -> dict:
     """Verify that a staged enum edit preserves the original document."""
     original = design.read_bytes()
     before = verify_geometry(native_commands, cli, design, variant)

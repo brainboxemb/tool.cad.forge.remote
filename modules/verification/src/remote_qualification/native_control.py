@@ -22,7 +22,7 @@ from .x11_close import request_close
 from .x11_controls import click_control as click_stable_control
 
 
-def main():
+def main() -> None:
     """Run the native desktop end-to-end control qualification."""
     token = secrets.token_hex(32)
     env = dict(os.environ, FORGE_REMOTE_CONTROL_TOKEN=token)

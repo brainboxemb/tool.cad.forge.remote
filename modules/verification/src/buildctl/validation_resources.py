@@ -112,7 +112,7 @@ def summarize(samples: list[dict]) -> dict:
     return result
 
 
-def run_self_test(binary: Path, cwd=None) -> tuple[dict, float, dict]:
+def run_self_test(binary: Path, cwd: Path | None = None) -> tuple[dict, float, dict]:
     """Run exactly the existing acceptance executable and sample while it runs."""
     command = [str(binary), "--validation-self-test"]
     start = time.monotonic()

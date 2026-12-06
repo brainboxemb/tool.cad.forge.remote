@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from .native_schedule import run_cases
 from .paths import FIXTURES
 
 
-def worker(remote, cli, source, workspace):
+def worker(remote: Path, cli: Path, source: str, workspace: Path) -> dict:
     """Execute a model in the native worker and return its recorded result."""
     request = json.dumps(
         {"cli": str(cli), "source": source, "workspace": str(workspace)}
@@ -41,7 +42,7 @@ def worker(remote, cli, source, workspace):
         ) from exc
 
 
-def parameter_stage(remote, cli, source, table, workspace, changes):
+def parameter_stage(remote: Path, cli: Path, source: Path, table: dict, workspace: Path, changes: dict) -> dict:
     """Exercise parameter staging in an isolated workspace."""
     workspace.mkdir()
     shutil.copyfile(source, workspace / "source.sc")
@@ -69,7 +70,7 @@ def parameter_stage(remote, cli, source, table, workspace, changes):
     return json.loads(run.stdout)
 
 
-def native_commands(cli, design, commands):
+def native_commands(cli: Path, design: Path, commands: list[tuple[str, dict]]) -> list[dict]:
     """Reopen the saved design in a fresh SolidCraft process; no Forge-side measurement."""
     # Windows temp roots can use DOS aliases. Resolve the actual saved file for
     # the independent CLI, but keep the original workspace in the worker request.
@@ -134,7 +135,7 @@ def native_commands(cli, design, commands):
     return results
 
 
-def check_volumes(actual, expected):
+def check_volumes(actual: Sequence[float], expected: Sequence[float]) -> None:
     """Compare measured and independently expected solid volumes."""
     actual, expected = sorted(actual), sorted(expected)
     assert len(actual) == len(expected), (actual, expected)
@@ -144,7 +145,7 @@ def check_volumes(actual, expected):
     ), (actual, expected)
 
 
-def check_measure(native, expected):
+def check_measure(native: dict, expected: list[float]) -> None:
     """Check the measured bodies against the expected body inventory."""
     assert native["body_count"] == len(expected), native
     assert len(native["bodies"]) == len(expected), native
@@ -152,13 +153,13 @@ def check_measure(native, expected):
     check_volumes([body["volume_mm3"] for body in native["bodies"]], expected)
 
 
-def bracket_volume(length, height, width, thickness, diameter):
+def bracket_volume(length: float, height: float, width: float, thickness: float, diameter: float) -> float:
     """Calculate the analytic reference volume for the bracket."""
     section = thickness * (length + height - thickness) - 4 * (1 - math.pi / 4)
     return section * width - 2 * math.pi * (diameter / 2) ** 2 * thickness
 
 
-def check_consumer_geometry(cli, design, name, values):
+def check_consumer_geometry(cli: Path, design: Path, name: str, values: dict) -> dict:
     """Check saved native consumer geometry against independent formulas."""
     (measured,) = native_commands(cli, design, [("inspect.measure", {})])
     assert measured["body_count"] == 1 and len(measured["bodies"]) == 1, measured
@@ -214,7 +215,7 @@ def check_consumer_geometry(cli, design, name, values):
     return {"measure": measured, "parameters": table, "hole_centers": sorted(observed)}
 
 
-def check_consumer_edits(remote, cli, root, design, name):
+def check_consumer_edits(remote: Path, cli: Path, root: Path, design: Path, name: str) -> dict:
     """Qualify consumer-model parameter edits and rollback."""
     if name == "consumer_plate":
         values = {
@@ -264,7 +265,7 @@ def check_consumer_edits(remote, cli, root, design, name):
     }
 
 
-def check_body_pattern(native, kind):
+def check_body_pattern(native: dict, kind: str) -> list[tuple]:
     """Check the independent expected native body pattern."""
     count = 8 if kind == "shape_pattern_rectangular" else 4
     check_measure(native, [240] * count)
@@ -285,7 +286,7 @@ def check_body_pattern(native, kind):
     return sorted(centers)
 
 
-def check_vent_geometry(cli, design, values):
+def check_vent_geometry(cli: Path, design: Path, values: dict) -> dict:
     """Check the measured vent plate against its analytic reference."""
     (measured,) = native_commands(cli, design, [("inspect.measure", {})])
     (
@@ -367,7 +368,7 @@ def check_vent_geometry(cli, design, values):
     }
 
 
-def check_vent_edits(remote, cli, root, design):
+def check_vent_edits(remote: Path, cli: Path, root: Path, design: Path) -> dict:
     """Qualify staged vent plate edits against the independent reference."""
     values = {
         "length_mm": 120,
@@ -413,7 +414,7 @@ def check_vent_edits(remote, cli, root, design):
     }
 
 
-def positive_case(remote, cli, flange_contract, name, source, volumes, root):
+def positive_case(remote: Path, cli: Path, flange_contract: dict, name: str, source: str, volumes: list[float], root: Path) -> dict:
     """Run a positive model case and qualify the saved native design."""
     workspace = root / "build"
     entry = {"expected_volumes_mm3": volumes, "result": "failed"}
@@ -506,7 +507,7 @@ def positive_case(remote, cli, flange_contract, name, source, volumes, root):
     return entry
 
 
-def negative_case(remote, cli, name, source, code, root):
+def negative_case(remote: Path, cli: Path, name: str, source: str, code: str, root: Path) -> dict:
     """Run a rejected model case and verify its failure evidence."""
     workspace = root / "build"
     entry = {"expected_code": code, "result": "failed"}
@@ -526,7 +527,7 @@ def negative_case(remote, cli, name, source, code, root):
     return entry
 
 
-def main():
+def main() -> None:
     """Dispatch the independent native CAD qualification cases."""
     parser = argparse.ArgumentParser()
     parser.add_argument("remote", type=Path)

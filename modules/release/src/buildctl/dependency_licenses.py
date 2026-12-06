@@ -213,7 +213,7 @@ def collect(root: Path, runtime: Path) -> dict:
     }
 
 
-def main():
+def main() -> None:
     """Write dependency license evidence for the current repository and Runtime checkout."""
     report = collect(ROOT, ROOT / ".deps/forge-runtime")
     path = ROOT / "build/dependency-licenses.json"

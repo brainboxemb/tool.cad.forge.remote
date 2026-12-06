@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -32,7 +33,7 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_worker(root: Path, manifest: dict, identity: dict, lock_hashes=None) -> dict:
+def verify_worker(root: Path, manifest: dict, identity: dict, lock_hashes: list[str] | None = None) -> dict:
     """Verify the worker manifest and exact executable against the expected identity."""
     if (
         manifest.get("schema") != 2
@@ -72,7 +73,7 @@ def verify_identity(manifest: dict, identity: dict) -> dict:
 
 
 @contextmanager
-def cached_runtime(root: Path, runtime: Path, identity: dict):
+def cached_runtime(root: Path, runtime: Path, identity: dict) -> Iterator[None]:
     """Retain dependency build caches without accepting cached test evidence."""
     # The pinned runtime's own controller owns compilation and actual acceptance.
     # Cache Cargo targets and content-addressed source blobs, never qualification reports.
@@ -100,7 +101,7 @@ def cached_runtime(root: Path, runtime: Path, identity: dict):
             target.rename(cached_target)
 
 
-def build(root: Path, runtime: Path, identity: dict, command) -> dict:
+def build(root: Path, runtime: Path, identity: dict, command: Callable[..., None]) -> dict:
     """Build and verify a fresh paired validation worker using the pinned Runtime."""
     # Never restore cached qualification reports or a worker executable as proof.
     package = runtime / "build/validation-worker"
@@ -132,7 +133,7 @@ def build(root: Path, runtime: Path, identity: dict, command) -> dict:
         return worker_identity
 
 
-def build_guest(root: Path, runtime: Path, identity: dict, command):
+def build_guest(root: Path, runtime: Path, identity: dict, command: Callable[..., None]) -> tuple[dict, Path]:
     """Build the exact shared guest and verify its lock and identity."""
     # Prepare the exact shared guest once; do not build a native worker.
     manifest_path = runtime / "build/validation-guest.json"
@@ -161,7 +162,7 @@ def build_guest(root: Path, runtime: Path, identity: dict, command):
         return expected, guest.resolve()
 
 
-def verify_guest(root: Path, manifest: dict, identity: dict, locks):
+def verify_guest(root: Path, manifest: dict, identity: dict, locks: list[str]) -> tuple[Path, dict]:
     """Verify the guest manifest, lock hashes, identity and guest bytes."""
     if (
         set(manifest) != {"schema", "guest", "identity", "lock_sha256"}
@@ -177,7 +178,7 @@ def verify_guest(root: Path, manifest: dict, identity: dict, locks):
     return guest, expected
 
 
-def verify_linked_lock(root: Path, runtime: Path, revision: str):
+def verify_linked_lock(root: Path, runtime: Path, revision: str) -> None:
     """Require the ordinary Git host identity and all qualified host dependencies."""
 
     def rows(path):
@@ -281,7 +282,7 @@ def embedded_identity(binary: Path) -> dict:
     )
 
 
-def qualify(root: Path, binary: Path, identity: dict, *, cwd=None) -> dict:
+def qualify(root: Path, binary: Path, identity: dict, *, cwd: Path | None = None) -> dict:
     """Qualify the application and its paired worker using actual acceptance."""
     manifest = json.loads(
         (root / "build/validation-worker.json").read_text(encoding="utf-8")

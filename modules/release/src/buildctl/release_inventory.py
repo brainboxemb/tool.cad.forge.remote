@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
@@ -45,7 +46,7 @@ def inventory(root: Path, revision: str) -> dict:
     return describe(revision, lambda path: _git(root, "show", f"{revision}:{path}"))
 
 
-def describe(revision: str, read) -> dict:
+def describe(revision: str, read: Callable[[str], bytes]) -> dict:
     """Describe the product workspace and separately locked compatibility tests."""
     data = {path: read(path) for path in INPUTS}
     config = yaml.safe_load(data["ci.yml"])
@@ -149,7 +150,7 @@ def describe(revision: str, read) -> dict:
     }
 
 
-def main():
+def main() -> None:
     """Write the source inventory for the requested immutable Git revision."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
