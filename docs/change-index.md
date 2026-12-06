@@ -252,3 +252,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0268-project-explorer.md](changes/0268-project-explorer.md) — issue #268.
 
 - [0271-project-runtime.md](changes/0271-project-runtime.md) — #268 local project input and shared sandbox integration.
+
+- [0272-project-validation.md](changes/0272-project-validation.md) — #268 local project validation using the existing worker scheduler.
