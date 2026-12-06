@@ -35,12 +35,33 @@ The Assistant variant includes validation-worker.json, validation-acceptance.jso
 
 ## Release candidate gates
 
-1. Complete outstanding repository and Runtime cleanup; review actual application design and permission model. Do not promote generic WASM execution or remove the current worker before qualification.
+1. Freeze a bounded release candidate. Only defects, dependencies and qualifications affecting its declared scope are release blockers; unrelated backlog, refactoring, future CBPF snapshots and CI optimizations are not prerequisites. Do not promote generic WASM execution or remove the current worker before qualification.
 2. Select a bounded release scope and compatibility matrix. Ensure changelog, README, user and developer manuals describe exactly those features. Reconcile dev/main via normal merge commit; never rewrite history or bypass qualified PRs.
 3. Build exact candidate with committed locks on each supported platform. For current combined preview, use assistant-preview and its Windows secondary assistant-preview-win; require Linux GUI, actual native CAD/reopen, Assistant protocol, validation and Windows native/ACP process gates. A candidate for a different runtime or packaging architecture must qualify the replacement, not simply reuse an old profile's evidence. Run all relevant gates after integration.
 4. Perform [Windows manual acceptance](acceptance/windows-preview.md) on the exact artifact, including real provider and native-window usability for the Assistant variant. Record pass/fail/not-run per supported feature. Do not claim a provider, platform or layout mode as supported without evidence.
 5. Finish the distribution inventory below. Generate final asset checksums, preserve exact CI run/artifact provenance and verify extracted package on supported machines. Do not assemble a release from binaries from different runs.
 6. Obtain explicit version/release approval. Move accepted Unreleased entries to the authorized version/date; qualify the actual versioned main tree and publish exactly those assets with checksums, compatibility and known limitations. No tag or release from an unqualified branch.
+
+
+## Minimal release procedure
+
+Ordinary CBPF/Runtime dependency updates and qualified development previews are not versioned releases. Use the existing CI and GitHub Releases; no separate build system, dist branch or automatic version bump.
+
+For the first bounded experimental native/Assistant prerelease, use the existing workspace version (0.1.0 is a candidate, not an authorized tag) and record the exact Runtime/CBPF/SolidCraft compatibility. Finish only the applicable acceptance, license review and version approval. Move the accepted Unreleased entries to the approved version/date and integrate through dev to main. Freeze main during final asset preparation. A tagged prerelease may retain the existing experimental preview manifest status; do not claim stable execution or Windows WASM functionality it did not qualify.
+
+1. From GitHub Actions, dispatch the existing **CI** workflow on main with profile `assistant-preview` (or use `gh workflow run ci.yml --ref main -f profile=assistant-preview`). Record the exact main SHA and successful run ID. Require both platform jobs and aggregate ci; confirm the archived manifests embed that exact main SHA, version, runtime pin and run ID. Use the two platform packages from that one run, not older PR artifacts.
+2. Download the original ZIPs by their exact artifact IDs (GitHub Actions or `gh api repos/brainboxemb/tool.cad.forge.remote/actions/artifacts/<artifact-id>/zip` redirected to a file). Compare archive SHA-256 to GitHub's published digest; verify each package's SHA256SUMS and exact native/Assistant/worker evidence. Generate an external SHA256SUMS for the two release ZIP files. Keep the approved compatibility, manual acceptance or explicit experimental limitations, notices and exact run link in release notes.
+3. After the rights, version and publication approval, verify that main is still the accepted SHA and that the tag does not exist. Create an annotated tag at that exact commit, push it, and use the standard GitHub release command with the already verified ZIPs and checksum file. For an experimental first release, use a draft prerelease for final review, then publish it explicitly. Example commands (replace placeholders with reviewed identities, not literal values):
+
+```sh
+git fetch origin main --tags
+git tag -a <approved-tag> <qualified-main-sha> -m "Approved experimental release"
+git push origin refs/tags/<approved-tag>
+gh release create <approved-tag> --verify-tag --draft --prerelease \
+  --notes-file release-notes.md <linux-zip> <windows-zip> SHA256SUMS
+```
+
+The draft does not grant distribution rights or replace a missing check. Do not create a tag or upload a package until the actual release scope is cleared. Review the draft asset identities and publish it via GitHub Releases. A failed gate returns to the affected product change, not to another repository-wide redesign.
 
 ## Generate the source inventory
 

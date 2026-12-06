@@ -13,7 +13,10 @@ def boss_volume(height: float) -> float:
 def check_bounds(body: dict, lower: tuple, upper: tuple) -> None:
     """Require a closed body and its independent expected bounds."""
     assert body["closed"], body
-    for actual, expected in ((body["bbox"]["min"], lower), (body["bbox"]["max"], upper)):
+    for actual, expected in (
+        (body["bbox"]["min"], lower),
+        (body["bbox"]["max"], upper),
+    ):
         assert len(actual) == 3 and all(
             math.isclose(a, b, rel_tol=0, abs_tol=1e-5)
             for a, b in zip(actual, expected, strict=True)
@@ -90,14 +93,16 @@ def verify_boss_edit(
     before, table = native_commands(
         cli, design, [("inspect.measure", {}), ("parameters.list", {"filter": "user"})]
     )
-    assert {
-        row["name"]: row["display_value"] for row in table["parameters"]
-    } == {"size_mm": 8}, table
+    assert {row["name"]: row["display_value"] for row in table["parameters"]} == {
+        "size_mm": 8
+    }, table
     verify_geometry("native_boss", before, None)
     destination = root / "boss-parameter-edit"
     reply = parameter_stage(remote, cli, design, table, destination, {"size_mm": 10})
     assert reply["ok"] is True and reply["result"]["change"]["errors"] == [], reply
-    (after,) = native_commands(cli, destination / "edited.sc", [("inspect.measure", {})])
+    (after,) = native_commands(
+        cli, destination / "edited.sc", [("inspect.measure", {})]
+    )
     verify_geometry("native_boss", after, None, height=10)
     verify_geometry("native_boss", reply["result"]["measure"], None, height=10)
     assert design.read_bytes() == original

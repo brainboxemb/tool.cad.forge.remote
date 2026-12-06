@@ -150,7 +150,8 @@ class HostGraphTests(unittest.TestCase):
                 wasm_cad.lock()
                 self.assertEqual(lock.read_bytes(), b"generated bootstrap")
                 self.assertEqual(
-                    (output / "wasm-cad-Cargo.lock").read_bytes(), b"generated bootstrap"
+                    (output / "wasm-cad-Cargo.lock").read_bytes(),
+                    b"generated bootstrap",
                 )
                 self.assertEqual(
                     (runtime / "Cargo.lock").read_bytes(), b"qualified upstream"

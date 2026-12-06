@@ -519,7 +519,9 @@ def positive_case(
             )
         if name in ("assembly_decorator", "tapered_box", "native_boss"):
             entry["s103_geometry"] = s103_geometry.verify_geometry(
-                name, results[0], lambda commands: native_commands(cli, design, commands)
+                name,
+                results[0],
+                lambda commands: native_commands(cli, design, commands),
             )
         if name == "native_boss":
             assert trace.count("→ tools/call execute plastic.boss") == 1, trace

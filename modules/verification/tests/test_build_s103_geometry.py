@@ -61,7 +61,9 @@ class Step0103GeometryTests(unittest.TestCase):
                 body((-30, -20, 0), (30, 20, 10), 12000 + 5 * (2400 - 500 + 100 / 3))
             ],
         }
-        faces = {"faces": [{"plane_normal": [0, 0, 1], "point": [0, 0, 10], "area": 1500}]}
+        faces = {
+            "faces": [{"plane_normal": [0, 0, 1], "point": [0, 0, 10], "area": 1500}]
+        }
         verify_geometry("tapered_box", measured, lambda _: [faces])
         faces["faces"][0]["area"] = 1510
         with self.assertRaises(AssertionError):
