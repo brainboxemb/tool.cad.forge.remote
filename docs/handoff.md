@@ -1,6 +1,6 @@
 # Developer handoff
 
-Updated 2026-12-05. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
+Updated 2026-12-06. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
 
 ## Integrated baseline
 
@@ -10,7 +10,7 @@ Updated 2026-12-05. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AG
 
 ## Active integration and next actions
 
-- Maintainer approved #256: finish Python module ownership and shared style qualification before S103 integration #254; see [Change 0256](changes/0256-python-modules.md). Do not alter the existing preview candidate or consumer pin during cleanup.
+- #256 / [Change 0256](changes/0256-python-modules.md): the four independent module installations, 95 permanent Python tests, Ruff and native/Assistant Linux/Windows preview at 957e7301 are qualified (47635978401). The retained actual Linux WASM CAD/editor profile must also pass before integrating the relocation; restore fast afterwards. Do not repin or publish a release as part of this cleanup. S103 #254 and the other open experimental drafts retain their original branches pending reconciliation.
 
 1. #242/#243 actual unchanged catalog Simple Box through the public Runtime: six private cases and actual local editor original/height variant, read-only parameter observation passed combined gate 47442519982; final fast 47444131702 and merged f6086103. Earlier timeout remains tracked in #246. Do not equate native qualification with actual WASM execution.
 2. #244/#245 generic owned-body create/change/consume policy integrated; authored CSG private 47442357447 passed five cases; editor candidate #248 combined 47445293750 failed in first old native save (5000 ms ReadTimeout) before new editor tests. Exact combined rerun 47445839906 after the host save fix. No per-shape runtime modes or geometry implementation. Existing quotas until measured need.
