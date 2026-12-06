@@ -91,6 +91,7 @@ impl Execution {
         if self.mode!=Mode::Native&&!self.mode.uses_staged_run(){return Err("Experimental staging requires a desktop CAD connection".into());}
         let (id,work)=self.begin_model_work(model)?;
         let Work::Build{cli,port,source,token,..}=work else{unreachable!()};
+        if let Some(project)=&project{self.runs.bind_project(id,project.workspace_revision);}
         let binding=Arc::new(StageBinding{id,model:model.summary.clone(),source,project,cli,port,
             desktop:token,deadline:Instant::now()+Duration::from_secs(30),phase:AtomicU8::new(STAGING)});
         self.pending_stage=Some(OwnerStage(binding.clone()));
