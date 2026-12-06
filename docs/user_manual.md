@@ -84,4 +84,15 @@ Klik bij een diagnose met een geldige bronregel op **Go to line**. De editor sel
 
 Use File > Open Folder to select a local folder, then expand directories and double-click a Python file to open it in a normal editor tab. View > Toggle Explorer hides or restores the resizable panel. Refresh rescans the directory; the active document is highlighted when visible. The inventory excludes symlinks, common generated directories and is bounded; a warning indicates a partial inventory. Existing tabs remain open when changing folders. This local view does not grant remote or Assistant file access.
 
-A future project descriptor lives at `cbpf/proj.yml` next to `model.py`. This first Explorer slice displays YAML filenames only: it does not parse or apply their contents, nor enable multi-file Run/validation. Existing standalone source execution remains unchanged.
+A project descriptor lives at `cbpf/proj.yml` next to `model.py`:
+
+```yaml
+schema: 1
+entry: model.py
+import_paths:
+  - ../../../components/**/cbpf
+```
+
+File > Open Project loads the specified entry into a normal Python tab and opens its directory in Explorer (an existing enclosing Explorer root is retained). Double-click proj.yml in Explorer or choose View > Project Settings for the active script. The settings window edits the original YAML text; Save validates it and preserves comments, and refuses an externally changed file. Paths are relative to the descriptor. The nearest descriptor inside the selected local Explorer folder is associated with a script; without an Explorer root only an adjacent descriptor is considered.
+
+Project model validation and Run with nonempty import paths are explicitly unsupported until the shared Runtime accepts multi-file inputs. A project with no configured import paths can still use the existing source-only Run. No project grants remote or Assistant file access. This candidate does not include graphical add/remove/browse controls for each path yet.
