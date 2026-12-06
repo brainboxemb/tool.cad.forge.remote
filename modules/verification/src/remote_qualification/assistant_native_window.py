@@ -1,17 +1,21 @@
 """Prove the Assistant is an independently managed OS window, not an overlay."""
+
 import json
-from pathlib import Path
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from .x11_close import request_close
 
 
 def windows(pattern):
+    """Find native windows matching the specified title pattern."""
     result = subprocess.run(
         ["xdotool", "search", "--onlyvisible", "--name", pattern],
-        text=True, capture_output=True, check=False,
+        text=True,
+        capture_output=True,
+        check=False,
     )
     if result.returncode not in (0, 1):
         raise RuntimeError(result.stderr)
@@ -19,15 +23,22 @@ def windows(pattern):
 
 
 def geometry(window):
+    """Read the current native window geometry."""
     result = subprocess.check_output(
-        ["xdotool", "getwindowgeometry", "--shell", window], text=True,
+        ["xdotool", "getwindowgeometry", "--shell", window],
+        text=True,
     )
-    return {key: int(value) for key, value in
-            (line.split("=", 1) for line in result.splitlines() if "=" in line)
-            if key in {"X", "Y", "WIDTH", "HEIGHT"}}
+    return {
+        key: int(value)
+        for key, value in (
+            line.split("=", 1) for line in result.splitlines() if "=" in line
+        )
+        if key in {"X", "Y", "WIDTH", "HEIGHT"}
+    }
 
 
 def wait_for(predicate, process, timeout=20):
+    """Wait for the requested native window condition within a bounded interval."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if process.poll() is not None:
@@ -40,6 +51,7 @@ def wait_for(predicate, process, timeout=20):
 
 
 def main():
+    """Qualify the native Assistant window independently of the CAD document."""
     process = subprocess.Popen([str(Path(sys.argv[1]).resolve()), "--assistant-window"])
     try:
         root = wait_for(lambda: windows("^Forge CAD Remote"), process)[0]
@@ -54,13 +66,21 @@ def main():
 
         def changed():
             current = geometry(assistant)
-            return current if (
-                current["WIDTH"] == 510 and current["HEIGHT"] == 470
-                and (current["X"], current["Y"]) != (assistant_before["X"], assistant_before["Y"])
-            ) else None
+            return (
+                current
+                if (
+                    current["WIDTH"] == 510
+                    and current["HEIGHT"] == 470
+                    and (current["X"], current["Y"])
+                    != (assistant_before["X"], assistant_before["Y"])
+                )
+                else None
+            )
 
         assistant_after = wait_for(changed, process)
-        assert geometry(root) == document_before, "Assistant move/resize changed the document"
+        assert geometry(root) == document_before, (
+            "Assistant move/resize changed the document"
+        )
         request_close(assistant)
         wait_for(lambda: not windows("^ForgeScript Assistant$"), process)
         assert root in windows("^Forge CAD Remote")
@@ -68,15 +88,22 @@ def main():
         assert process.wait(timeout=20) == 0
         output = Path("build/assistant-native-window.json")
         output.parent.mkdir(exist_ok=True)
-        output.write_text(json.dumps({
-            "result": "passed",
-            "distinct_os_windows": True,
-            "document_unchanged": True,
-            "assistant_before": assistant_before,
-            "assistant_after": assistant_after,
-            "assistant_close_preserved_document": True,
-            "document_close_exit": 0,
-        }, indent=2) + "\n", encoding="utf-8")
+        output.write_text(
+            json.dumps(
+                {
+                    "result": "passed",
+                    "distinct_os_windows": True,
+                    "document_unchanged": True,
+                    "assistant_before": assistant_before,
+                    "assistant_after": assistant_after,
+                    "assistant_close_preserved_document": True,
+                    "document_close_exit": 0,
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
     finally:
         if process.poll() is None:
             process.terminate()

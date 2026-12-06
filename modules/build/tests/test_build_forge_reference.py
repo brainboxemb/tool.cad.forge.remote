@@ -1,10 +1,11 @@
 """Verify exact generated contract bytes across Windows-style Git checkouts."""
+
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 from buildctl.forge_reference import verify
 
@@ -15,8 +16,9 @@ REL = "src/forge_reference/modeling.json"
 class ForgeReferenceTests(unittest.TestCase):
     def test_exact_checkout_and_tamper_denial(self):
         def git(root, *args):
-            subprocess.run(["git", "-C", str(root), *args], check=True,
-                           capture_output=True)
+            subprocess.run(
+                ["git", "-C", str(root), *args], check=True, capture_output=True
+            )
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -37,15 +39,22 @@ class ForgeReferenceTests(unittest.TestCase):
             self.assertEqual((folder / "modeling.json").read_bytes(), raw)
             self.assertEqual((folder / "manifest.json").read_bytes(), manifest_bytes)
 
-            identity = json.loads((folder / "provenance.json").read_text(
-                encoding="utf-8"))["forge"]
+            identity = json.loads(
+                (folder / "provenance.json").read_text(encoding="utf-8")
+            )["forge"]
             runtime = root / "runtime-checkout"
             (runtime / "runtime").mkdir(parents=True)
-            manifest = {"forge": {"repo": identity["repository"],
-                                  "commit": identity["revision"],
-                                  "step": identity["step"],
-                                  "package_version": identity["package_version"]}}
-            (runtime / "runtime/sources.json").write_text(json.dumps(manifest), encoding="utf-8")
+            manifest = {
+                "forge": {
+                    "repo": identity["repository"],
+                    "commit": identity["revision"],
+                    "step": identity["step"],
+                    "package_version": identity["package_version"],
+                }
+            }
+            (runtime / "runtime/sources.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
             self.assertEqual(verify(root, runtime, identity)["result"], "passed")
             (folder / "modeling.json").write_bytes(raw.replace(b"\n", b"\r\n"))
             with self.assertRaisesRegex(ValueError, "Git blob mismatch"):

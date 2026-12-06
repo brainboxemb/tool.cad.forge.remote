@@ -1,8 +1,9 @@
 """Use real Git trees for the cheap narrative gate, never mock a successful diff."""
-from pathlib import Path
+
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 from buildctl.change_scope import is_narrative_only, select_profile
 
@@ -21,8 +22,9 @@ class ChangeScopeTests(unittest.TestCase):
         self.base = self.commit()
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.root, text=True,
-                                       stderr=subprocess.DEVNULL).strip()
+        return subprocess.check_output(
+            ["git", *args], cwd=self.root, text=True, stderr=subprocess.DEVNULL
+        ).strip()
 
     def write(self, name, content):
         path = self.root / name
@@ -41,20 +43,39 @@ class ChangeScopeTests(unittest.TestCase):
         self.assertTrue(is_narrative_only(self.root, self.base))
         config = {"default_profile": "fast", "extended_profile": "assistant-preview"}
         for profile in config.values():
-            self.assertEqual(select_profile(config, profile, "", "", None,
-                                            self.root, self.base), "plan")
-        self.assertEqual(select_profile(config, "fast", "fast", "", None,
-                                        self.root, self.base), "fast")
-        self.assertEqual(select_profile(config, "mcp-ui", "", "", None,
-                                        self.root, self.base), "mcp-ui")
-        self.assertEqual(select_profile(config, "fast", "", "ubuntu-latest", None,
-                                        self.root, self.base), "fast")
+            self.assertEqual(
+                select_profile(config, profile, "", "", None, self.root, self.base),
+                "plan",
+            )
+        self.assertEqual(
+            select_profile(config, "fast", "fast", "", None, self.root, self.base),
+            "fast",
+        )
+        self.assertEqual(
+            select_profile(config, "mcp-ui", "", "", None, self.root, self.base),
+            "mcp-ui",
+        )
+        self.assertEqual(
+            select_profile(
+                config, "fast", "", "ubuntu-latest", None, self.root, self.base
+            ),
+            "fast",
+        )
 
     def test_mixed_code_or_package_inputs_require_normal_gate(self):
-        for name in ("src/lib.rs", "ci.yml", "build.yml", "Cargo.lock",
-                     "docs/user_manual.md", "docs/preview/assistant.md",
-                     "docs/release.md", "NOTICE.md", "LICENSES/example.md",
-                     "docs/changes/generated.json", ".github/workflows/ci.yml"):
+        for name in (
+            "src/lib.rs",
+            "ci.yml",
+            "build.yml",
+            "Cargo.lock",
+            "docs/user_manual.md",
+            "docs/preview/assistant.md",
+            "docs/release.md",
+            "NOTICE.md",
+            "LICENSES/example.md",
+            "docs/changes/generated.json",
+            ".github/workflows/ci.yml",
+        ):
             with self.subTest(name=name):
                 self.git("reset", "--hard", self.base)
                 self.write("README.md", "changed")

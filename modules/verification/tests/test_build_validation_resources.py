@@ -1,7 +1,8 @@
 """Unit tests for procfs sampling; real memory evidence comes from acceptance."""
-from pathlib import Path
+
 import tempfile
 import unittest
+from pathlib import Path
 
 from buildctl.validation_resources import sample_tree, summarize
 
@@ -23,9 +24,15 @@ class ResourceTests(unittest.TestCase):
             self.write_process(root, 12, 30)
             self.write_process(root, 14, 40)
             sample = sample_tree(10, root)
-            self.assertEqual(sample, {"root_rss_bytes": 10240,
-                "descendant_rss_bytes": 92160, "descendants_observed": 3,
-                "complete": True})
+            self.assertEqual(
+                sample,
+                {
+                    "root_rss_bytes": 10240,
+                    "descendant_rss_bytes": 92160,
+                    "descendants_observed": 3,
+                    "complete": True,
+                },
+            )
 
     def test_disappearing_process_is_not_a_complete_zero(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -38,13 +45,28 @@ class ResourceTests(unittest.TestCase):
             self.assertIsNone(report["aggregate_peak_rss_bytes"])
 
     def test_aggregate_is_concurrent_not_sum_of_separate_peaks(self):
-        report = summarize([
-            {"root_rss_bytes": 80, "descendant_rss_bytes": 10,
-             "descendants_observed": 1, "complete": True},
-            {"root_rss_bytes": 40, "descendant_rss_bytes": 60,
-             "descendants_observed": 1, "complete": True},
-            {"root_rss_bytes": 1000, "descendant_rss_bytes": 0,
-             "descendants_observed": 0, "complete": False}])
+        report = summarize(
+            [
+                {
+                    "root_rss_bytes": 80,
+                    "descendant_rss_bytes": 10,
+                    "descendants_observed": 1,
+                    "complete": True,
+                },
+                {
+                    "root_rss_bytes": 40,
+                    "descendant_rss_bytes": 60,
+                    "descendants_observed": 1,
+                    "complete": True,
+                },
+                {
+                    "root_rss_bytes": 1000,
+                    "descendant_rss_bytes": 0,
+                    "descendants_observed": 0,
+                    "complete": False,
+                },
+            ]
+        )
         self.assertEqual(report["aggregate_peak_rss_bytes"], 100)
         self.assertEqual(report["root_peak_rss_bytes"], 80)
         self.assertEqual(report["descendant_peak_rss_bytes"], 60)

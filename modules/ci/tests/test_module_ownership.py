@@ -3,12 +3,11 @@
 import ast
 import importlib.util
 import json
-from pathlib import Path
 import tomllib
 import unittest
+from pathlib import Path
 
 import yaml
-
 
 ROOT = Path(__file__).resolve().parents[3]
 MODULES = ROOT / "modules"
@@ -29,7 +28,9 @@ class ModuleOwnershipTests(unittest.TestCase):
             directory = MODULES / owner
             for path in ("README.md", "ci.yml", "pyproject.toml", "src", "tests"):
                 self.assertTrue((directory / path).exists(), (owner, path))
-            manifest = tomllib.loads((directory / "pyproject.toml").read_text(encoding="utf-8"))
+            manifest = tomllib.loads(
+                (directory / "pyproject.toml").read_text(encoding="utf-8")
+            )
             project = manifest["project"]
             self.assertEqual(project["name"], f"forge-remote-{owner}")
             local = {
@@ -54,10 +55,14 @@ class ModuleOwnershipTests(unittest.TestCase):
                 for imported in _local_imports(name, node):
                     if imported in sources:
                         target = sources[imported][0]
-                        self.assertIn(target, {owner, *DEPENDENCIES[owner]}, (name, imported))
+                        self.assertIn(
+                            target, {owner, *DEPENDENCIES[owner]}, (name, imported)
+                        )
 
     def test_relocated_test_identities_and_harness_paths(self):
-        manifest = json.loads((MODULES / "test-relocation.json").read_text(encoding="utf-8"))
+        manifest = json.loads(
+            (MODULES / "test-relocation.json").read_text(encoding="utf-8")
+        )
         self.assertEqual(set(manifest["tests"]), set(manifest["test_ids"]))
         self.assertEqual(len(set(manifest["tests"].values())), len(manifest["tests"]))
         for old, new in manifest["tests"].items():
@@ -65,9 +70,11 @@ class ModuleOwnershipTests(unittest.TestCase):
             tree = ast.parse((ROOT / new).read_text(encoding="utf-8"))
             actual = {
                 f"{cls.name}.{method.name}"
-                for cls in tree.body if isinstance(cls, ast.ClassDef)
+                for cls in tree.body
+                if isinstance(cls, ast.ClassDef)
                 for method in cls.body
-                if isinstance(method, ast.FunctionDef) and method.name.startswith("test_")
+                if isinstance(method, ast.FunctionDef)
+                and method.name.startswith("test_")
             }
             self.assertTrue(set(manifest["test_ids"][old]) <= actual, new)
         for old, new in manifest["harnesses"].items():
@@ -81,12 +88,17 @@ class ModuleOwnershipTests(unittest.TestCase):
         self.assertFalse(stray, stray)
 
     def test_active_sources_do_not_invoke_relocated_harness_paths(self):
-        manifest = json.loads((MODULES / "test-relocation.json").read_text(encoding="utf-8"))
+        manifest = json.loads(
+            (MODULES / "test-relocation.json").read_text(encoding="utf-8")
+        )
         old_paths = tuple(manifest["harnesses"])
         stale = []
         for directory in ("src", "modules", "tests", ".github"):
             for path in (ROOT / directory).rglob("*"):
-                if path.suffix not in {".py", ".rs", ".yml", ".toml"} or not path.is_file():
+                if (
+                    path.suffix not in {".py", ".rs", ".yml", ".toml"}
+                    or not path.is_file()
+                ):
                     continue
                 text = path.read_text(encoding="utf-8")
                 for old in old_paths:
@@ -101,7 +113,9 @@ def _sources():
         for path in (MODULES / owner / "src").rglob("*.py"):
             if path.name in {"__init__.py", "__main__.py"}:
                 continue
-            name = ".".join(path.relative_to(MODULES / owner / "src").with_suffix("").parts)
+            name = ".".join(
+                path.relative_to(MODULES / owner / "src").with_suffix("").parts
+            )
             if name in result:
                 raise AssertionError(f"Duplicate owner for {name}")
             result[name] = (owner, path)

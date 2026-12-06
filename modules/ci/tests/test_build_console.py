@@ -1,6 +1,8 @@
 """Regression coverage for Windows legacy console and UTF-8 logging."""
+
 import io
 import unittest
+
 from buildctl.console import echo
 
 
@@ -23,4 +25,5 @@ class ConsoleTests(unittest.TestCase):
         class Closed:
             def write(self, text):
                 raise BrokenPipeError()
+
         echo("diagnostic", Closed())

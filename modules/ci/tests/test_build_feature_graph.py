@@ -1,6 +1,8 @@
 """Preserve isolation while sharing the combined desktop dependency graph."""
+
 import unittest
 from unittest.mock import Mock
+
 from buildctl.runner import Build
 
 
@@ -22,9 +24,17 @@ class FeatureGraphTests(unittest.TestCase):
                 build = self.build(actions)
                 build.runtime()
                 build._cargo.assert_called_once_with(
-                    "runtime-unit", "test", "--no-default-features", "--features", "native-runtime", "--lib")
+                    "runtime-unit",
+                    "test",
+                    "--no-default-features",
+                    "--features",
+                    "native-runtime",
+                    "--lib",
+                )
 
     def test_linked_feature_only_selected_for_explicit_candidate(self):
         self.assertEqual(self.build(["mcp-ui-build"])._mcp_features(), "incoming-mcp")
-        self.assertEqual(self.build(["prepare-linked-validation", "mcp-ui-build"])._mcp_features(),
-                         "incoming-mcp,linked-validation")
+        self.assertEqual(
+            self.build(["prepare-linked-validation", "mcp-ui-build"])._mcp_features(),
+            "incoming-mcp,linked-validation",
+        )

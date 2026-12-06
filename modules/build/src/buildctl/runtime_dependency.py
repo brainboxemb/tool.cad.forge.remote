@@ -1,17 +1,20 @@
 """Fetch the immutable shared runtime checkout and validate consumer dependency pins."""
+
 import hashlib
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Callable
+from pathlib import Path
 
 import yaml
 
 
 def checkout(root: Path, spec: dict) -> Path:
+    """Fetch the exact immutable Runtime revision into a clean dependency checkout."""
     revision = spec["revision"]
     repository = spec["repository"]
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
@@ -21,11 +24,16 @@ def checkout(root: Path, spec: dict) -> Path:
     destination = root / ".deps/forge-runtime"
     destination.parent.mkdir(exist_ok=True)
     if destination.exists():
-        if (_git(destination, "rev-parse", "HEAD") == revision
-                and not _git(destination, "status", "--porcelain", "--untracked-files=normal")):
+        if _git(destination, "rev-parse", "HEAD") == revision and not _git(
+            destination, "status", "--porcelain", "--untracked-files=normal"
+        ):
             return destination
-        raise ValueError("Runtime checkout differs from the pin; remove .deps/forge-runtime explicitly")
-    with tempfile.TemporaryDirectory(dir=destination.parent, prefix="runtime-") as directory:
+        raise ValueError(
+            "Runtime checkout differs from the pin; remove .deps/forge-runtime explicitly"
+        )
+    with tempfile.TemporaryDirectory(
+        dir=destination.parent, prefix="runtime-"
+    ) as directory:
         work = Path(directory) / "checkout"
         work.mkdir()
         _git(work, "init", "--quiet")
@@ -38,15 +46,23 @@ def checkout(root: Path, spec: dict) -> Path:
     return destination
 
 
-def prepare_sources(root: Path, runtime: Path, command) -> None:
+def prepare_sources(root: Path, runtime: Path, command: Callable[..., None]) -> None:
+    """Prepare frozen Forge sources through the pinned Runtime controller and verified cache."""
     # Cache only the verified blob store outside the checkout: actions/cache runs before Git checkout.
     cache = root / ".cache/shared-runtime"
     local = runtime / ".cache/python-sources"
     if cache.is_dir():
         shutil.copytree(cache, local, dirs_exist_ok=True)
     try:
-        command("shared-runtime-sources", sys.executable, runtime / "modules/ci/run.py",
-                "--profile", "fast", "--action", "prepare-forge")
+        command(
+            "shared-runtime-sources",
+            sys.executable,
+            runtime / "modules/ci/run.py",
+            "--profile",
+            "fast",
+            "--action",
+            "prepare-forge",
+        )
     finally:
         if local.is_dir():
             shutil.copytree(local, cache, dirs_exist_ok=True)
@@ -57,6 +73,7 @@ def prepare_sources(root: Path, runtime: Path, command) -> None:
 
 
 def check_lock(root: Path, runtime: Path) -> str:
+    """Check the consumer lock against qualified Runtime dependency identities."""
     policy = yaml.safe_load((runtime / "ci.yml").read_text(encoding="utf-8"))
     lock = root / "Cargo.lock"
     packages = tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
@@ -67,7 +84,9 @@ def check_lock(root: Path, runtime: Path) -> str:
     for name in ("rustpython-vm", "rustpython-stdlib"):
         matches = [p for p in packages if p["name"] == name]
         commit = policy["toolchain"].get("rustpython_commit")
-        if len(matches) != 1 or (commit and not matches[0].get("source", "").endswith("#" + commit)):
+        if len(matches) != 1 or (
+            commit and not matches[0].get("source", "").endswith("#" + commit)
+        ):
             raise ValueError(f"Consumer does not resolve the shared runtime's {name}")
     matches = [p for p in packages if p["name"] == "forge-runtime"]
     if len(matches) != 1 or "source" in matches[0]:
@@ -83,8 +102,13 @@ def check_lock(root: Path, runtime: Path) -> str:
 
 
 def _git(directory: Path, *args: str) -> str:
-    run = subprocess.run(["git", "-C", str(directory), *args], check=False,
-                         capture_output=True, encoding="utf-8", timeout=180)
+    run = subprocess.run(
+        ["git", "-C", str(directory), *args],
+        check=False,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=180,
+    )
     if run.returncode:
         raise RuntimeError(f"Git {args[0]} failed: {run.stderr[-2000:]}")
     return run.stdout.strip()

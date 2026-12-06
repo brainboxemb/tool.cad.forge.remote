@@ -1,9 +1,10 @@
 """Verify the exact reviewed named fixture before running expensive CAD qualification."""
-import shutil
+
 import json
-from pathlib import Path
+import shutil
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from buildctl import wasm_cad
@@ -21,7 +22,10 @@ class NamedReferenceTests(unittest.TestCase):
             shutil.copyfile(folder / "manifest.json", upstream)
             with patch.multiple(wasm_cad, CONTRACTS=folder, HOST=host):
                 proof = wasm_cad.verify_named_reference()
-                self.assertEqual(set(proof["records"]), {"solid.box", "solid.sphere", "inspect.measure"})
+                self.assertEqual(
+                    set(proof["records"]),
+                    {"solid.box", "solid.sphere", "inspect.measure"},
+                )
                 path = folder / "solid.box.json"
                 exact = path.read_bytes()
                 path.write_bytes(exact + b" ")

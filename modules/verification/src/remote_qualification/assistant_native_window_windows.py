@@ -1,18 +1,20 @@
 """Exercise real, PID-owned Windows viewports without launching an agent."""
+
 import ctypes as c
-from ctypes import wintypes as w
 import json
-from pathlib import Path
 import subprocess
 import sys
 import time
-
+from ctypes import wintypes as w
+from pathlib import Path
 
 WM_CLOSE = 0x0010
 
 
 class Desktop:
+    """Access the Windows desktop through process-owned native handles."""
     def __init__(self):
+        """Bind the required Win32 window functions."""
         self.api = c.WinDLL("user32", use_last_error=True)
         self.callback = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
         self.bind("EnumWindows", [self.callback, w.LPARAM], w.BOOL)
@@ -20,7 +22,9 @@ class Desktop:
         self.bind("GetWindowThreadProcessId", [w.HWND, c.POINTER(w.DWORD)], w.DWORD)
         self.bind("GetWindowTextW", [w.HWND, w.LPWSTR, c.c_int], c.c_int)
         self.bind("GetWindowRect", [w.HWND, c.POINTER(w.RECT)], w.BOOL)
-        self.bind("MoveWindow", [w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.BOOL], w.BOOL)
+        self.bind(
+            "MoveWindow", [w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.BOOL], w.BOOL
+        )
         self.bind("PostMessageW", [w.HWND, w.UINT, w.WPARAM, w.LPARAM], w.BOOL)
         # Compare screen coordinates using one DPI context for every operation.
         dpi = self.api.SetProcessDpiAwarenessContext
@@ -29,15 +33,21 @@ class Desktop:
         dpi(c.c_void_p(-4))
 
     def bind(self, name, args, result):
+        """Bind a Win32 function with the specified argument and result types."""
         method = getattr(self.api, name)
         method.argtypes = args
         method.restype = result
 
     def owned(self, handle, pid):
+        """Check whether the native window belongs to the expected process."""
         owner = w.DWORD()
-        return bool(self.api.GetWindowThreadProcessId(handle, c.byref(owner))) and owner.value == pid
+        return (
+            bool(self.api.GetWindowThreadProcessId(handle, c.byref(owner)))
+            and owner.value == pid
+        )
 
     def windows(self, pid, title, prefix=False):
+        """Enumerate process-owned windows matching the requested title."""
         found = []
 
         @self.callback
@@ -45,7 +55,7 @@ class Desktop:
             if self.owned(handle, pid) and self.api.IsWindowVisible(handle):
                 name = c.create_unicode_buffer(256)
                 self.api.GetWindowTextW(handle, name, len(name))
-                if (name.value.startswith(title) if prefix else name.value == title):
+                if name.value.startswith(title) if prefix else name.value == title:
                     found.append(handle)
             return True
 
@@ -54,29 +64,38 @@ class Desktop:
         return found
 
     def require_owned(self, handle, pid):
+        """Reject a handle not owned by the qualified process."""
         if not self.owned(handle, pid):
             raise RuntimeError("Window no longer belongs to the test process")
 
     def geometry(self, handle, pid):
+        """Read the geometry of the process-owned native window."""
         self.require_owned(handle, pid)
         rect = w.RECT()
         if not self.api.GetWindowRect(handle, c.byref(rect)):
             raise c.WinError(c.get_last_error())
-        return {"x": rect.left, "y": rect.top,
-                "width": rect.right - rect.left, "height": rect.bottom - rect.top}
+        return {
+            "x": rect.left,
+            "y": rect.top,
+            "width": rect.right - rect.left,
+            "height": rect.bottom - rect.top,
+        }
 
     def move(self, handle, pid, x, y, width, height):
+        """Move and resize the process-owned native window."""
         self.require_owned(handle, pid)
         if not self.api.MoveWindow(handle, x, y, width, height, True):
             raise c.WinError(c.get_last_error())
 
     def close(self, handle, pid):
+        """Request closure of the process-owned native window."""
         self.require_owned(handle, pid)
         if not self.api.PostMessageW(handle, WM_CLOSE, 0, 0):
             raise c.WinError(c.get_last_error())
 
 
 def wait_for(predicate, process, timeout=40):
+    """Wait for the expected native window condition."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if process.poll() is not None:
@@ -89,14 +108,19 @@ def wait_for(predicate, process, timeout=40):
 
 
 def main():
+    """Qualify Assistant window movement and closure on Windows."""
     if sys.platform != "win32":
         raise RuntimeError("Windows native viewport test requires Windows")
     desktop = Desktop()
     process = subprocess.Popen([str(Path(sys.argv[1]).resolve()), "--assistant-window"])
     pid = process.pid
     try:
-        roots = wait_for(lambda: desktop.windows(pid, "Forge CAD Remote", prefix=True), process)
-        assistants = wait_for(lambda: desktop.windows(pid, "ForgeScript Assistant"), process)
+        roots = wait_for(
+            lambda: desktop.windows(pid, "Forge CAD Remote", prefix=True), process
+        )
+        assistants = wait_for(
+            lambda: desktop.windows(pid, "ForgeScript Assistant"), process
+        )
         assert len(roots) == len(assistants) == 1
         root, assistant = roots[0], assistants[0]
         assert root != assistant
@@ -109,13 +133,20 @@ def main():
 
         def changed():
             current = desktop.geometry(assistant, pid)
-            return current if (
-                current["width"] == width and current["height"] == height
-                and (current["x"], current["y"]) != (before["x"], before["y"])
-            ) else None
+            return (
+                current
+                if (
+                    current["width"] == width
+                    and current["height"] == height
+                    and (current["x"], current["y"]) != (before["x"], before["y"])
+                )
+                else None
+            )
 
         after = wait_for(changed, process)
-        assert desktop.geometry(root, pid) == document_before, "Assistant changed document geometry"
+        assert desktop.geometry(root, pid) == document_before, (
+            "Assistant changed document geometry"
+        )
         desktop.close(assistant, pid)
         wait_for(lambda: not desktop.windows(pid, "ForgeScript Assistant"), process)
         assert root in desktop.windows(pid, "Forge CAD Remote", prefix=True)
@@ -124,12 +155,21 @@ def main():
         assert process.wait(timeout=30) == 0
         output = Path("build/assistant-native-window-windows.json")
         output.parent.mkdir(exist_ok=True)
-        evidence = {"result": "passed", "distinct_os_windows": True,
-                    "document_unchanged": True, "assistant_before": before,
-                    "assistant_after": after, "assistant_close_preserved_document": True,
-                    "document_close_exit": 0}
+        evidence = {
+            "result": "passed",
+            "distinct_os_windows": True,
+            "document_unchanged": True,
+            "assistant_before": before,
+            "assistant_after": after,
+            "assistant_close_preserved_document": True,
+            "document_close_exit": 0,
+        }
         output.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
-        print("Windows native Assistant window verified:", json.dumps(evidence), flush=True)
+        print(
+            "Windows native Assistant window verified:",
+            json.dumps(evidence),
+            flush=True,
+        )
     finally:
         if process.poll() is None:
             process.terminate()

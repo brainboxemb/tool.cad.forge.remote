@@ -1,6 +1,8 @@
 """Controlled comparison evidence must never combine different guest identities."""
+
 import copy
 import unittest
+
 from buildctl.validation_comparison import ORDER, summarize
 from buildctl.validation_package import CASES
 
@@ -10,12 +12,22 @@ class ComparisonTests(unittest.TestCase):
         self.identity = {"guest_sha256": "a" * 64}
         self.rows = []
         for i, adapter in enumerate(ORDER):
-            row = {"adapter": adapter, "identity": self.identity.copy(), "result": "passed",
-                   "cases": sorted(CASES), "binary_sha256": adapter, "binary_bytes": 100,
-                   "self_test_seconds": i + 1,
-                   "resource_observation": {"status": "sampled", "complete_samples": 10,
-                       "partial_samples": 0, "aggregate_peak_rss_bytes": 1000 + i,
-                       "max_descendants_observed": int(adapter == "paired")}}
+            row = {
+                "adapter": adapter,
+                "identity": self.identity.copy(),
+                "result": "passed",
+                "cases": sorted(CASES),
+                "binary_sha256": adapter,
+                "binary_bytes": 100,
+                "self_test_seconds": i + 1,
+                "resource_observation": {
+                    "status": "sampled",
+                    "complete_samples": 10,
+                    "partial_samples": 0,
+                    "aggregate_peak_rss_bytes": 1000 + i,
+                    "max_descendants_observed": int(adapter == "paired"),
+                },
+            }
             if adapter == "paired":
                 row.update(worker_sha256="worker", worker_bytes=20)
             else:
@@ -31,9 +43,12 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(report["order"], list(ORDER))
 
     def test_rejects_mismatched_guests_binaries_cases_or_samples(self):
-        for key, value in (("identity", {"guest_sha256": "different"}),
-                           ("binary_sha256", "changed"), ("cases", []),
-                           ("resource_observation", {"status": "unavailable"})):
+        for key, value in (
+            ("identity", {"guest_sha256": "different"}),
+            ("binary_sha256", "changed"),
+            ("cases", []),
+            ("resource_observation", {"status": "unavailable"}),
+        ):
             with self.subTest(key=key):
                 rows = copy.deepcopy(self.rows)
                 rows[0][key] = value

@@ -1,10 +1,11 @@
 """Download and verify the configured SolidCraft host, isolated by version."""
+
 import hashlib
-from pathlib import Path
 import platform
 import tarfile
 import urllib.request
 import zipfile
+from pathlib import Path
 
 from .plan import load_config
 
@@ -14,19 +15,8 @@ SYSTEM = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}
 ROOT = Path(".host")
 
 
-def executable(root, name):
-    suffix = ".exe" if platform.system() == "Windows" else ""
-    version_root = root / CONFIG["solidcraft"]
-    matches = [p for p in version_root.rglob(name + suffix) if p.is_file()]
-    if len(matches) != 1:
-        raise RuntimeError(f"Expected one {name} executable: {matches}")
-    path = matches[0]
-    if platform.system() != "Windows":
-        path.chmod(0o755)
-    return path.resolve()
-
-
-def main():
+def main() -> None:
+    """Download and verify the configured SolidCraft archive before exposing executables."""
     asset = CONFIG["host"][SYSTEM[platform.system()]]
     name, sha256 = asset["name"], asset["sha256"]
     ROOT.mkdir(exist_ok=True)
@@ -47,6 +37,19 @@ def main():
     print(executable(ROOT, "solidcraft-cli"))
     if platform.system() == "Linux":
         print(executable(ROOT, "solidcraft"))
+
+
+def executable(root: Path, name: str) -> Path:
+    """Resolve one executable in the exact configured SolidCraft version directory."""
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    version_root = root / CONFIG["solidcraft"]
+    matches = [p for p in version_root.rglob(name + suffix) if p.is_file()]
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected one {name} executable: {matches}")
+    path = matches[0]
+    if platform.system() != "Windows":
+        path.chmod(0o755)
+    return path.resolve()
 
 
 if __name__ == "__main__":

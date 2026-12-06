@@ -1,12 +1,13 @@
 """Standard SHA256SUMS for a complete portable directory, not authenticity."""
+
 import hashlib
 from pathlib import Path
-
 
 NAME = "SHA256SUMS"
 
 
 def digest(path: Path) -> str:
+    """Hash a package file using SHA-256."""
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
@@ -37,8 +38,12 @@ def _contents(root: Path) -> bytes:
     seen = set()
     for path in sorted(root.rglob("*"), key=lambda p: p.relative_to(root).as_posix()):
         relative = path.relative_to(root).as_posix()
-        if (path.is_symlink() or path.is_junction()
-                or "\\" in relative or any(ord(char) < 32 or ord(char) == 127 for char in relative)):
+        if (
+            path.is_symlink()
+            or path.is_junction()
+            or "\\" in relative
+            or any(ord(char) < 32 or ord(char) == 127 for char in relative)
+        ):
             raise ValueError("Non-portable package entry")
         folded = relative.casefold()
         if folded in seen:
