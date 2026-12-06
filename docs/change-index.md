@@ -242,3 +242,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Single qualification for main promotion
 
 - [0263-single-qualification.md](changes/0263-single-qualification.md) — issue #263.
+
+## Local Explorer and CBPF project descriptor
+
+- [0268-project-explorer.md](changes/0268-project-explorer.md) — issue #268.
