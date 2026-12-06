@@ -166,9 +166,12 @@ impl Editor {
                     self.project_panel.project = Some(project);
                     if let Some(folder) = self.project_panel.project.as_ref().and_then(|p| p.path.parent()) {
                         self.explorer.ensure_folder(folder.to_owned(), ctx);
+                        if let Some(root) = self.explorer.root().filter(|root| folder.starts_with(root)).map(Path::to_owned) {
+                            self.explorer.scan(root, ctx);
+                        }
                     }
                     self.project_panel.context_key = None;
-                    if let Some(entry) = entry {
+                    if let Some(entry) = entry.filter(|_| !self.close_prompt && !self.close_approved) {
                         match entry.and_then(|path| path.to_str().map(str::to_owned).ok_or("Non-UTF-8 project entry".into())) {
                             Ok(path) => {
                                 self.ui_command(Command::Open, json!({"path": path}), ctx);
