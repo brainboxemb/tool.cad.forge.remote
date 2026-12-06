@@ -1,4 +1,4 @@
-from forge import Close, Down, Edges, Hole, Left, Path2D, Plane, Right, Sketch, Start
+from cbpf import Close, Down, Edges, Hole, Left, Path2D, Plane, Right, Sketch, Start
 
 length_mm = 40
 height_mm = 30

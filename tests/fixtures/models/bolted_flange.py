@@ -1,4 +1,4 @@
-from forge import Anchor, Axis, Cylinder, Hole, half
+from cbpf import Anchor, Axis, Cylinder, Hole, half
 
 flange_diameter_mm = 100
 flange_thickness_mm = 10

@@ -1,4 +1,4 @@
-from forge import Box, Faces, Sketch, SlotArcThreePoint2D
+from cbpf import Box, Faces, Sketch, SlotArcThreePoint2D
 
 plate = Box(80, 80, 5)
 with Sketch("Slots", plane=plate.face(Faces.TOP)) as sketch:

@@ -1,6 +1,6 @@
 from enum import Enum
 
-from forge import Box, Edges, component
+from cbpf import Box, Edges, component
 
 
 class CornerType(Enum):
