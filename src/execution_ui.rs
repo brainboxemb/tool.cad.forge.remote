@@ -69,7 +69,7 @@ impl Editor {
                 let result=if self.close_prompt||self.close_approved||_ctx.input(|i|i.viewport().close_requested()){
                     Err("Run publication cancelled by window close".into())
                 }else{
-                    self.execution.authorize_staged_publication(stage,&self.document.active_model())
+                    self.execution.authorize_staged_project_publication(stage,&self.document.active_model(),self.document.revision(),self.explorer.root())
                         .and_then(|permit|self.pending.as_mut().expect("active job").authorize(permit))
                 };
                 if let Err(error)=result{
