@@ -1,10 +1,12 @@
 """Generic runner setup and GitHub outputs derived from root ci.yml."""
+
 import hashlib
 import json
-from pathlib import Path, PurePosixPath
 import platform
 import subprocess
 import time
+from collections.abc import Iterable
+from pathlib import Path, PurePosixPath
 
 
 def ci_profile(config: dict, requested: str, extended: bool) -> str:
@@ -27,11 +29,16 @@ def dispatch_profile(config: dict, requested: str, target: str) -> str:
         raise ValueError(f"Unknown profile: {profile}")
     if not target:
         return profile
-    platforms = {"ubuntu-latest": "linux", "windows-latest": "windows",
-                 "macos-latest": "macos"}
+    platforms = {
+        "ubuntu-latest": "linux",
+        "windows-latest": "windows",
+        "macos-latest": "macos",
+    }
     if target not in platforms:
         raise ValueError(f"Unknown runner: {target}")
-    actual = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}.get(platform.system())
+    actual = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}.get(
+        platform.system()
+    )
     selected = platforms[target]
     if actual != selected:
         raise ValueError(f"Runner mismatch: requested {selected}, got {actual}")
@@ -41,20 +48,28 @@ def dispatch_profile(config: dict, requested: str, target: str) -> str:
     if selected in spec["platforms"]:
         return spec["secondary_profile"]
     # A directly selected secondary profile is also a valid platform-only build.
-    if any(selected in p["platforms"] and p.get("secondary_profile") == profile
-           for p in profiles.values()):
+    if any(
+        selected in p["platforms"] and p.get("secondary_profile") == profile
+        for p in profiles.values()
+    ):
         return profile
     raise ValueError(f"Profile {profile} does not support {selected}")
 
 
-def assistant_desktop(actions) -> bool:
+def assistant_desktop(actions: Iterable[str]) -> bool:
     """The combined desktop/runtime feature graph is selected by Assistant gates."""
-    return bool(set(actions).intersection({
-        "assistant-preview-linux", "assistant-preview-windows", "package-assistant-preview",
-    }))
+    return bool(
+        set(actions).intersection(
+            {
+                "assistant-preview-linux",
+                "assistant-preview-windows",
+                "package-assistant-preview",
+            }
+        )
+    )
 
 
-def rust_cache_lane(actions) -> str:
+def rust_cache_lane(actions: Iterable[str]) -> str:
     """Match the actual Cargo feature graph, independent of profile name/platform.
 
     Keep separate ordinary input-cache lanes for frozen sources and CAD archives.
@@ -75,6 +90,7 @@ def rust_cache_lane(actions) -> str:
 
 
 def runner_plan(root: Path, config: dict, plan: dict) -> dict:
+    """Construct the runner and cache selection for the resolved actions."""
     policy = config["runner"]
     selected = set(plan["actions"])
     fingerprint = hashlib.sha256()
@@ -84,24 +100,39 @@ def runner_plan(root: Path, config: dict, plan: dict) -> dict:
     for group in policy.get("input_caches", []):
         if selected.intersection(group["actions"]):
             cache_paths.extend(group["paths"])
-    shared_input_key, shared_input_paths = _shared_input_cache(config, selected, cache_paths)
+    shared_input_key, shared_input_paths = _shared_input_cache(
+        config, selected, cache_paths
+    )
     rust_workspaces = [". -> target"]
     for group in policy.get("rust_workspaces", []):
         if selected.intersection(group["actions"]):
             rust_workspaces.extend(group["paths"])
     artifact = policy.get("artifact", {})
-    paths = artifact.get("paths", []) if selected.intersection(artifact.get("actions", [])) else []
-    return {**plan, "rust_enabled": bool(selected.intersection(policy["rust_actions"])),
-            "rust_cache_lane": rust_cache_lane(selected),
-            "rust": config["toolchain"]["rust"], "input_key": fingerprint.hexdigest(),
-            "cache_paths": list(dict.fromkeys(cache_paths)),
-            "shared_input_key": shared_input_key, "shared_input_paths": shared_input_paths,
-            "rust_workspaces": list(dict.fromkeys(rust_workspaces)),
-            "evidence_paths": policy["evidence_paths"], "artifact_paths": paths,
-            "artifact_name": artifact.get("assistant_name",artifact.get("name","build")) if "package-assistant-preview" in selected else artifact.get("name", "build")}
+    paths = (
+        artifact.get("paths", [])
+        if selected.intersection(artifact.get("actions", []))
+        else []
+    )
+    return {
+        **plan,
+        "rust_enabled": bool(selected.intersection(policy["rust_actions"])),
+        "rust_cache_lane": rust_cache_lane(selected),
+        "rust": config["toolchain"]["rust"],
+        "input_key": fingerprint.hexdigest(),
+        "cache_paths": list(dict.fromkeys(cache_paths)),
+        "shared_input_key": shared_input_key,
+        "shared_input_paths": shared_input_paths,
+        "rust_workspaces": list(dict.fromkeys(rust_workspaces)),
+        "evidence_paths": policy["evidence_paths"],
+        "artifact_paths": paths,
+        "artifact_name": artifact.get("assistant_name", artifact.get("name", "build"))
+        if "package-assistant-preview" in selected
+        else artifact.get("name", "build"),
+    }
 
 
 def prepare_runner(config: dict, plan: dict) -> dict:
+    """Prepare the selected runner's required toolchain and environment."""
     if platform.system() != "Linux":
         return {"requested_packages": 0, "missing_packages": 0}
     selected = set(plan["actions"])
@@ -111,16 +142,30 @@ def prepare_runner(config: dict, plan: dict) -> dict:
             packages.extend(group["packages"])
     missing = []
     for package in dict.fromkeys(packages):
-        status = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Status}", package],
-                                capture_output=True, text=True, check=False)
+        status = subprocess.run(
+            ["dpkg-query", "-W", "-f=${db:Status-Status}", package],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         if status.returncode or status.stdout.strip() != "installed":
             missing.append(package)
     if missing:
         # Bound mirror stalls and avoid installing unrequested recommended packages.
-        apt = ["sudo", "apt-get", "-o", "Acquire::Retries=2",
-               "-o", "Acquire::http::Timeout=30", "-o", "Acquire::https::Timeout=30"]
+        apt = [
+            "sudo",
+            "apt-get",
+            "-o",
+            "Acquire::Retries=2",
+            "-o",
+            "Acquire::http::Timeout=30",
+            "-o",
+            "Acquire::https::Timeout=30",
+        ]
         subprocess.run([*apt, "update"], check=True)
-        subprocess.run([*apt, "install", "-y", "--no-install-recommends", *missing], check=True)
+        subprocess.run(
+            [*apt, "install", "-y", "--no-install-recommends", *missing], check=True
+        )
     return {"requested_packages": len(set(packages)), "missing_packages": len(missing)}
 
 
@@ -135,25 +180,49 @@ def provision_runner(root: Path, config: dict, plan: dict) -> None:
         evidence["seconds"] = round(time.monotonic() - started, 3)
         output = root / "build"
         output.mkdir(exist_ok=True)
-        (output / "runner-setup.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        (output / "runner-setup.json").write_text(
+            json.dumps(evidence, indent=2), encoding="utf-8"
+        )
 
 
 def write_outputs(path: Path, plan: dict) -> None:
+    """Publish the resolved CI plan to the workflow output file."""
     with path.open("a", encoding="utf-8") as output:
-        for key in ("profile", "secondary_profile", "cache_lane", "rust_cache_lane", "rust", "input_key", "shared_input_key", "artifact_name"):
+        for key in (
+            "profile",
+            "secondary_profile",
+            "cache_lane",
+            "rust_cache_lane",
+            "rust",
+            "input_key",
+            "shared_input_key",
+            "artifact_name",
+        ):
             value = str(plan[key])
             if "\n" in value or "\r" in value:
                 raise ValueError("Invalid scalar output")
             output.write(f"{key}={value}\n")
         output.write(f"matrix={json.dumps(plan['matrix'])}\n")
         output.write(f"rust_enabled={str(plan['rust_enabled']).lower()}\n")
-        for key in ("cache_paths", "shared_input_paths", "evidence_paths", "artifact_paths", "rust_workspaces"):
+        for key in (
+            "cache_paths",
+            "shared_input_paths",
+            "evidence_paths",
+            "artifact_paths",
+            "rust_workspaces",
+        ):
             values = plan[key]
-            if any("\n" in value or "\r" in value or value == "END_PATHS" for value in values):
+            if any(
+                "\n" in value or "\r" in value or value == "END_PATHS"
+                for value in values
+            ):
                 raise ValueError("Invalid path output")
             output.write(f"{key}<<END_PATHS\n" + "\n".join(values) + "\nEND_PATHS\n")
 
-def _shared_input_cache(config: dict, selected: set, ordinary: list) -> tuple[str, list]:
+
+def _shared_input_cache(
+    config: dict, selected: set, ordinary: list
+) -> tuple[str, list]:
     """One optional exact, action-scoped cache independent of the profile lane."""
     group = config["runner"].get("shared_input_cache")
     if not group or not selected.intersection(group["actions"]):
@@ -163,9 +232,14 @@ def _shared_input_cache(config: dict, selected: set, ordinary: list) -> tuple[st
         raise ValueError("Invalid shared input cache paths")
     for path in paths:
         p = PurePosixPath(path)
-        if (p.is_absolute() or ".." in p.parts or len(p.parts) < 2
-                or p.parts[0] != ".cache" or "\\" in path
-                or any(c in path for c in "*?[]")):
+        if (
+            p.is_absolute()
+            or ".." in p.parts
+            or len(p.parts) < 2
+            or p.parts[0] != ".cache"
+            or "\\" in path
+            or any(c in path for c in "*?[]")
+        ):
             raise ValueError("Shared cache requires exact relative .cache paths")
         for other in ordinary:
             q = PurePosixPath(other)
@@ -182,6 +256,7 @@ def _shared_input_cache(config: dict, selected: set, ordinary: list) -> tuple[st
     if not values:
         raise ValueError("Missing shared cache identity")
     identity = {"name": group["name"], "paths": paths, "identity": values}
-    key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode("utf-8")).hexdigest()
+    key = hashlib.sha256(
+        json.dumps(identity, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     return key, paths
-

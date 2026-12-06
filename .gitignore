@@ -7,3 +7,6 @@
 /native-headless-evidence.json
 /native-*.png
 /.cache/
+__pycache__/
+*.egg-info/
+.ruff_cache/

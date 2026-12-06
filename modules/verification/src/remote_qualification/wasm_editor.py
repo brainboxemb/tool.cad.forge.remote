@@ -1,0 +1,354 @@
+"""Actual local WASM Run UI; no simulated CAD peer and no remote execution grant."""
+
+import base64
+import json
+import queue
+import secrets
+import socket
+import subprocess
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import TypeVar
+
+from .paths import FIXTURES
+from .x11_controls import click_control
+
+T = TypeVar("T")
+
+
+def wait(
+    action: Callable[[], T], predicate: Callable[[T], bool], seconds: float = 60
+) -> T:
+    """Poll a bounded editor operation until the expected condition is met."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        value = action()
+        if predicate(value):
+            return value
+        time.sleep(0.1)
+    raise TimeoutError("Expected editor state not reached")
+
+
+def qualify(
+    binary: Path,
+    cli: Path,
+    cad_port: int,
+    cad_token: str,
+    report: Path,
+    env: dict[str, str],
+    root: Path,
+) -> None:
+    """Qualify the WASM editor and its native CAD interaction."""
+
+    def exchange(port, request):
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+            sock.sendall(json.dumps(request).encode() + b"\n")
+            with sock.makefile("rb") as stream:
+                return json.loads(stream.readline(16 * 1024 * 1024))
+
+    def cad(method, params=None):
+        response = exchange(
+            cad_port,
+            {"id": 1, "method": method, "params": params or {}, "token": cad_token},
+        )
+        if response.get("ok") is not True:
+            raise RuntimeError(f"Fixture CAD command {method} failed")
+        return response["result"]
+
+    def execute(command, params=None):
+        return cad("engine.execute", {"command": command, "params": params or {}})
+
+    execute("file.new", {"name": "WASM editor sentinel", "new_tab": True})
+    execute("solid.box", {"length": 7, "width": 8, "height": 9})
+    original = cad("document.revision")
+    original_geometry = execute("inspect.measure")
+    assert original_geometry["body_count"] == 1
+    assert abs(original_geometry["bodies"][0]["volume_mm3"] - 504) < 0.001
+
+    token = secrets.token_hex(32)
+    workspace = root / "editor-source"
+    workspace.mkdir()
+    launch_env = dict(
+        env,
+        FORGE_REMOTE_CONTROL_TOKEN=token,
+        FORGE_REMOTE_CLI=str(cli),
+        FORGE_REMOTE_CAD_PORT=str(cad_port),
+        FORGE_REMOTE_WORKSPACE=str(workspace),
+    )
+    with Path("build/logs/wasm-editor.log").open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            [str(binary)],
+            env=launch_env,
+            stdout=subprocess.PIPE,
+            stderr=log,
+            text=True,
+            bufsize=1,
+        )
+        lines = queue.Queue()
+
+        def read_stdout():
+            for line in process.stdout:
+                if line.startswith("FORGE_REMOTE_CONTROL_PORT="):
+                    lines.put(int(line.partition("=")[2]))
+            lines.put(None)
+
+        threading.Thread(target=read_stdout, daemon=True).start()
+        try:
+            port = lines.get(timeout=60)
+            assert port is not None, "Editor exited before control startup"
+            request_id = 0
+
+            def rpc(method, params=None, error=None):
+                nonlocal request_id
+                request_id += 1
+                response = exchange(
+                    port,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": method,
+                        "params": params or {},
+                        "token": token,
+                    },
+                )
+                assert response["id"] == request_id, response
+                if error is not None:
+                    assert response["error"]["code"] == error, response
+                    return
+                assert "error" not in response, response
+                return response["result"]
+
+            def focus():
+                window = subprocess.check_output(
+                    [
+                        "xdotool",
+                        "search",
+                        "--onlyvisible",
+                        "--pid",
+                        str(process.pid),
+                        "--name",
+                        "^Forge CAD Remote ",
+                    ],
+                    text=True,
+                ).splitlines()[0]
+                subprocess.run(
+                    ["xdotool", "windowraise", window, "windowfocus", window],
+                    check=True,
+                )
+                return window
+
+            def click(name):
+                click_control(rpc, focus(), name, timeout=20)
+
+            def source(value):
+                old = rpc("editor.get_source")
+                return rpc(
+                    "editor.set_source",
+                    {
+                        "source": value,
+                        "expected_revision": old["revision"],
+                        "replace_dirty": True,
+                    },
+                )["revision"]
+
+            def connect():
+                click("connection.connect")
+                wait(
+                    lambda: rpc("connection.status"),
+                    lambda v: v["state"] == "connected",
+                    90,
+                )
+
+            def run(expected):
+                click("build.start")
+                busy = wait(
+                    lambda: rpc("build.status"), lambda v: v["state"] == "running", 15
+                )
+                frame = rpc("ui.state")["frame"]
+                # A subsequent actual frame is observable even during a worker operation.
+                wait(lambda: rpc("ui.state"), lambda v: v["frame"] > frame, 10)
+                result = wait(
+                    lambda: rpc("build.status"), lambda v: v["state"] != "running"
+                )
+                assert (
+                    result["job_id"] == busy["job_id"] and result["state"] == expected
+                ), result
+                return rpc("ui.state")
+
+            wait(lambda: rpc("ui.state"), lambda v: v["frame"] > 0)
+            assert rpc("connection.status")["mode"] == "native"
+            rpc("execution.set_mode", {"mode": "wasm-preview"}, error=-32000)
+            click("execution.set_mode")
+            click("ui.execution_mode.wasm-preview")
+            wait(
+                lambda: rpc("connection.status"), lambda v: v["mode"] == "wasm-preview"
+            )
+            connect()
+            box = "from forge import Box\nprint('generic-editor-output')\nmodel = Box(60,40,10,name='FixtureBody')\n"
+            revision = source(box)
+            commands = {v["id"]: v for v in rpc("app.commands")}
+            assert (
+                commands["build.start"]["enabled"]
+                and not commands["build.start"]["remote"]
+            )
+            before = execute("document.list")
+            rpc("build.start", error=-32000)
+            assert execute("document.list") == before
+            state = run("success")
+            assert "Shared WASM generic Run" in state["communication"]
+            assert "command.request call=1 solid.box" in state["communication"]
+            assert "command.response call=1 solid.box" in state["communication"]
+            assert "run.completed" in state["communication"]
+            retained = state["run_history"]["selected"]
+            assert retained["runtime"]["status"] == "completed"
+            assert (
+                retained["runtime"]["dispatched"]
+                == retained["runtime"]["delivered"]
+                == 2
+            )
+            assert (
+                retained["runtime"]["request_bytes"] > 0
+                and retained["runtime"]["response_bytes"] > 0
+            )
+            assert (
+                retained["runtime"]["events_dropped"] == 0
+                and retained["runtime"]["sink_failed"] is False
+            )
+            assert "generic-editor-output" in retained["output"]
+            assert retained["current_revision"] is True
+            assert retained["measurement"]["state"] == "available"
+            assert (
+                abs(
+                    retained["measurement"]["measurement"]["bodies"][0]["volume_mm3"]
+                    - 24000
+                )
+                < 0.001
+            )
+            published = cad("document.revision")
+            assert published["document_id"] != original["document_id"]
+            geometry = execute("inspect.measure")
+            assert geometry["body_count"] == 1
+            assert abs(geometry["bodies"][0]["volume_mm3"] - 24000) < 0.001
+
+            execute("document.activate", {"document_id": original["document_id"]})
+            assert cad("document.revision")["revision"] == original["revision"]
+            assert execute("inspect.measure") == original_geometry
+            connect()
+            source("from _forge_host import call\ncall('document.open','{}')\n")
+            tabs = execute("document.list")
+            failed = run("unknown_or_failed")
+            assert (
+                failed["run_history"]["selected"]["measurement"]["state"]
+                == "unavailable"
+            )
+            assert failed["run_history"]["selected"]["runtime"]["status"] == "denied"
+            assert failed["run_history"]["selected"]["runtime"]["delivered"] == 0
+            assert "command.denied" in failed["communication"]
+            assert "private stage discarded" in failed["communication"]
+            assert execute("document.list") == tabs
+            assert execute("inspect.measure") == original_geometry
+            connect()
+            source("from forge import Box\nmodel = Box(17,21,3,name='RecoveredBody')\n")
+            recovered = run("success")
+            assert (
+                recovered["run_history"]["selected"]["runtime"]["status"] == "completed"
+            )
+            assert (
+                abs(execute("inspect.measure")["bodies"][0]["volume_mm3"] - 1071)
+                < 0.001
+            )
+            # The same editor, actual catalog source, and read-only parameter observation.
+            catalog_path = FIXTURES / "catalog/simple-box/model.py"
+            exact = catalog_path.read_bytes()
+            catalog = exact.decode("utf-8")
+            assert catalog.count("height_mm = 10.0") == 1
+            catalog_results = []
+            for height, authored in [
+                (10, catalog),
+                (15, catalog.replace("height_mm = 10.0", "height_mm = 15.0")),
+            ]:
+                execute("document.activate", {"document_id": original["document_id"]})
+                assert cad("document.revision")["revision"] == original["revision"]
+                assert execute("inspect.measure") == original_geometry
+                connect()
+                source(authored)
+                rpc("build.start", error=-32000)
+                observed = run("success")
+                retained_catalog = observed["run_history"]["selected"]
+                assert retained_catalog["runtime"]["status"] == "completed"
+                assert retained_catalog["runtime"]["delivered"] == 5
+                assert retained_catalog["current_revision"] is True
+                assert retained_catalog["parameters"]["state"] == "available"
+                expected_values = {"length_mm": 40, "width_mm": 30, "height_mm": height}
+                for rows in (
+                    observed["parameters"],
+                    retained_catalog["parameters"]["parameters"],
+                ):
+                    user = {r["name"]: r for r in rows if r["source"] == "user"}
+                    assert set(user) == set(expected_values), user
+                    for name, value in expected_values.items():
+                        assert user[name]["unit"] == "mm"
+                        assert float(user[name]["expression"]) == value
+                assert observed["parameter_pending"] is None
+                geometry_catalog = execute("inspect.measure")
+                body = geometry_catalog["bodies"][0]
+                assert geometry_catalog["body_count"] == 1 and body["closed"]
+                assert abs(body["volume_mm3"] - 40 * 30 * height) < 0.001
+                for actual, expected in zip(
+                    body["bbox"]["min"] + body["bbox"]["max"],
+                    [-20, -15, 0, 20, 15, height],
+                ):
+                    assert abs(actual - expected) < 0.00001
+                catalog_results.append(
+                    {
+                        "height_mm": height,
+                        "geometry": geometry_catalog,
+                        "retained": retained_catalog,
+                    }
+                )
+            assert catalog_path.read_bytes() == exact
+            focus()
+            ticket = rpc("ui.screenshot")
+            capture = wait(
+                lambda: rpc(
+                    "ui.screenshot_status", {"capture_id": ticket["capture_id"]}
+                ),
+                lambda v: v["state"] != "running",
+                25,
+            )
+            assert capture["state"] == "success", capture
+            Path("build/wasm-editor.png").write_bytes(
+                base64.b64decode(capture["image"]["base64"], validate=True)
+            )
+            report.write_text(
+                json.dumps(
+                    {
+                        "result": "passed",
+                        "cases": [
+                            "local-box",
+                            "remote-denied",
+                            "unsupported-no-publication",
+                            "local-recovery",
+                            "local-catalog-box",
+                            "local-catalog-height-variant",
+                        ],
+                        "catalog": catalog_results,
+                        "source_revision": revision,
+                        "original_geometry": original_geometry,
+                        "published_geometry": geometry,
+                        "retained": retained,
+                        "recovery": recovered["run_history"]["selected"],
+                    },
+                    indent=2,
+                )
+            )
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
