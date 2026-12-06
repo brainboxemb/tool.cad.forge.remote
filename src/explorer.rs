@@ -33,6 +33,17 @@ impl Inventory {
         if path.extension().and_then(|s| s.to_str()) != Some("py") {
             return Err("Only Python source can be opened in the model editor".into());
         }
+        self.checked_file(path)
+    }
+
+    pub fn project_path(&self, path: &Path) -> Result<PathBuf, String> {
+        if path.file_name().and_then(|s| s.to_str()) != Some(crate::project::FILE_NAME) {
+            return Err("Select proj.yml".into());
+        }
+        self.checked_file(path)
+    }
+
+    fn checked_file(&self, path: &Path) -> Result<PathBuf, String> {
         let resolved = path.canonicalize().map_err(|e| e.to_string())?;
         if resolved != path || !resolved.starts_with(&self.root) || !resolved.is_file() {
             return Err("File moved or is outside the Explorer folder".into());
