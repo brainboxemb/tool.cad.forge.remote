@@ -387,7 +387,9 @@ def test(cli: Path) -> None:
         QUALIFICATION / "Cargo.toml",
         env=dict(os.environ, CARGO_TARGET_DIR=str(target)),
     )
-    binary = target / "debug/forge-wasm-cad-qualification"
+    binary = target / "debug" / (
+        "forge-wasm-cad-qualification.exe" if os.name == "nt" else "forge-wasm-cad-qualification"
+    )
     report = OUTPUT / "wasm-cad-results.json"
     report.unlink(missing_ok=True)
     command(binary, module, dynamic, cli, report, timeout=180)
@@ -523,6 +525,71 @@ def test(cli: Path) -> None:
         )
     ):
         raise ValueError("Incomplete authored catalog Runtime evidence")
+    project_rows = actual["project_cases"]
+    project_cases = ["project-source", "project-helper-overlay", "project-missing-import"]
+    if (
+        [r["name"] for r in project_rows] != project_cases
+        or [r["volume_mm3"] for r in project_rows[:2]] != [600, 900]
+        or any(r["published"] is not False for r in project_rows)
+        or any(r["metrics"]["status"] != "completed" for r in project_rows[:2])
+        or project_rows[-1]["cad_started"] is not False
+    ):
+        raise ValueError("Incomplete shared project private CAD evidence")
+    # Build the opt-in editor against the very same qualified guest, not a second guest build.
+    env = dict(
+        os.environ,
+        FORGE_REMOTE_STAGED_GUEST=str(dynamic.resolve()),
+        FORGE_REMOTE_STAGED_IDENTITY=json.dumps(identity),
+        FORGE_REMOTE_BUILD_IDENTITY=json.dumps(build_identity),
+        FORGE_REMOTE_BUILD_REVISION=build_identity["remote_commit"][:12],
+        CARGO_TARGET_DIR=str(ROOT / "target"),
+    )
+    command(
+        "cargo",
+        "build",
+        "--locked",
+        "--no-default-features",
+        "--features",
+        "wasm-run-preview",
+        "--bin",
+        "forge-cad-remote",
+        env=env,
+    )
+    editor = ROOT / "target/debug" / (
+        "forge-cad-remote.exe" if os.name == "nt" else "forge-cad-remote"
+    )
+    actual_identity = json.loads(
+        subprocess.check_output([str(editor), "--wasm-identity-json"], timeout=10)
+    )
+    if actual_identity != identity or digest(dynamic) != identity["identity"]["sha256"]:
+        raise ValueError("Editor guest identity mismatch")
+    if os.name == "nt":
+        if digest(LOCK) != before:
+            raise ValueError("Qualification changed experimental lock")
+        (OUTPUT / "wasm-cad-verification.json").write_text(
+            json.dumps(
+                {
+                    "result": "passed",
+                    "scope": "Windows actual private CAD and editor build identity only",
+                    "desktop_publication": "not tested",
+                    "cases": expected,
+                    "named_cases": named_cases,
+                    "consumer_admission_cases": consumer_cases,
+                    "generic_cases": generic_cases,
+                    "catalog_cases": catalog_cases,
+                    "project_cases": project_cases,
+                    "host_graph": host_graph,
+                    "editor_identity": identity,
+                    "editor_sha256": digest(editor),
+                    "consumer_sha256": digest(binary),
+                    "experimental_lock_sha256": before,
+                    "cli_sha256": digest(cli),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return
     # Keep private qualification separate from actual desktop publication.
     desktops = [p for p in (ROOT / ".host").rglob("solidcraft") if p.is_file()]
     if len(desktops) != 1:
@@ -564,32 +631,6 @@ def test(cli: Path) -> None:
         or not all(r["original_preserved"] is True for r in publication["cases"])
     ):
         raise ValueError("Incomplete actual desktop publication evidence")
-    # Build the opt-in editor against the very same qualified guest, not a second guest build.
-    env = dict(
-        os.environ,
-        FORGE_REMOTE_STAGED_GUEST=str(dynamic.resolve()),
-        FORGE_REMOTE_STAGED_IDENTITY=json.dumps(identity),
-        FORGE_REMOTE_BUILD_IDENTITY=json.dumps(build_identity),
-        FORGE_REMOTE_BUILD_REVISION=build_identity["remote_commit"][:12],
-        CARGO_TARGET_DIR=str(ROOT / "target"),
-    )
-    command(
-        "cargo",
-        "build",
-        "--locked",
-        "--no-default-features",
-        "--features",
-        "wasm-run-preview",
-        "--bin",
-        "forge-cad-remote",
-        env=env,
-    )
-    editor = ROOT / "target/debug/forge-cad-remote"
-    actual_identity = json.loads(
-        subprocess.check_output([str(editor), "--wasm-identity-json"], timeout=10)
-    )
-    if actual_identity != identity or digest(dynamic) != identity["identity"]["sha256"]:
-        raise ValueError("Editor guest identity mismatch")
     editor_report = OUTPUT / "wasm-editor-results.json"
     editor_report.unlink(missing_ok=True)
     command(
@@ -636,6 +677,7 @@ def test(cli: Path) -> None:
                 "consumer_admission_cases": consumer_cases,
                 "generic_cases": generic_cases,
                 "catalog_cases": catalog_cases,
+                "project_cases": project_cases,
                 "publication_cases": publication_cases,
                 "publication_report_sha256": digest(publication_report),
                 "editor_report_sha256": digest(editor_report),
