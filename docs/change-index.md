@@ -254,3 +254,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0271-project-runtime.md](changes/0271-project-runtime.md) — #268 local project input and shared sandbox integration.
 
 - [0273-windows-wasm-project.md](changes/0273-windows-wasm-project.md) — #247 shared Windows WASM project execution qualification.
+
+- [0274-integrated-windows-editor.md](changes/0274-integrated-windows-editor.md) — #247 integrated actual editor and preview acceptance.

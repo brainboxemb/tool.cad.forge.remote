@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from .paths import FIXTURES
-from .x11_controls import click_control
+from .desktop_controls import click_control, focus_editor
 
 T = TypeVar("T")
 
@@ -121,23 +121,7 @@ def qualify(
                 return response["result"]
 
             def focus():
-                window = subprocess.check_output(
-                    [
-                        "xdotool",
-                        "search",
-                        "--onlyvisible",
-                        "--pid",
-                        str(process.pid),
-                        "--name",
-                        "^Forge CAD Remote ",
-                    ],
-                    text=True,
-                ).splitlines()[0]
-                subprocess.run(
-                    ["xdotool", "windowraise", window, "windowfocus", window],
-                    check=True,
-                )
-                return window
+                return focus_editor(process.pid)
 
             def click(name):
                 click_control(rpc, focus(), name, timeout=20)
