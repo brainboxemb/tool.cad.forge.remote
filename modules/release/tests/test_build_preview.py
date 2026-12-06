@@ -177,9 +177,7 @@ class PreviewTests(unittest.TestCase):
                     return "a" * 40
                 return json.dumps(identity)
 
-            with patch(
-                "buildctl.preview.subprocess.check_output", side_effect=command
-            ):
+            with patch("buildctl.preview.subprocess.check_output", side_effect=command):
                 manifest = package(
                     root,
                     binary,
@@ -231,7 +229,6 @@ class PreviewTests(unittest.TestCase):
             for manual in ("user_manual.md", "developer_manual.md"):
                 self.assertEqual((output / manual).read_text(encoding="utf-8"), manual)
 
-
     def test_pinned_runtime_notice_bytes_and_rejections(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -245,6 +242,8 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(notices, original)
             self.assertEqual(proof["forge_license"], "UNKNOWN")
             self.assertFalse(proof["forge_redistribution_approved"])
+            with self.assertRaisesRegex(ValueError, "Invalid immutable"):
+                _runtime_notices(root, dict(identity, runtime={"revision": "HEAD"}))
             with self.assertRaisesRegex(ValueError, "pinned checkout"):
                 _runtime_notices(root, dict(identity, runtime={"revision": "d" * 40}))
             with self.assertRaisesRegex(ValueError, "CBPF notice identity"):

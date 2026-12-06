@@ -247,9 +247,7 @@ def _runtime_notices(root: Path, identity: dict) -> tuple[dict, dict]:
         raise ValueError("Invalid immutable Runtime or CBPF notice identity")
 
     def git(*args):
-        return subprocess.check_output(
-            ["git", "-C", str(runtime), *args], timeout=30
-        )
+        return subprocess.check_output(["git", "-C", str(runtime), *args], timeout=30)
 
     if (
         Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve()
