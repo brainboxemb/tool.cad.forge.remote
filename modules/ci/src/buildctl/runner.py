@@ -92,7 +92,7 @@ class Build:
             "-m",
             "ruff",
             "format",
-            "--check",
+            "--diff",
             "modules",
         )
 
