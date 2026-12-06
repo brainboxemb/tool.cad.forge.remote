@@ -69,7 +69,19 @@ class IntegratedPreviewTests(unittest.TestCase):
                 )
             )
             editor = output / "wasm-editor-results.json"
-            editor.write_text(json.dumps({"result": "passed", "cases": EDITOR_CASES}))
+            editor.write_text(
+                json.dumps(
+                    {
+                        "result": "passed",
+                        "cases": EDITOR_CASES,
+                        "project_ui": {
+                            "settings_loaded": True,
+                            "explorer_loaded": True,
+                            "validation_requested": True,
+                        },
+                    }
+                )
+            )
             screenshot = output / "wasm-editor.png"
             screenshot.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
             proof_file = output / "wasm-cad-verification.json"

@@ -681,8 +681,17 @@ def test(cli: Path, editor: Path | None = None) -> None:
         timeout=420,
     )
     editor_evidence = json.loads(editor_report.read_text())
-    if editor_evidence["result"] != "passed" or editor_evidence["cases"] != EDITOR_CASES:
-        raise ValueError("Incomplete actual editor Run qualification")
+    if (
+        editor_evidence["result"] != "passed"
+        or editor_evidence["cases"] != EDITOR_CASES
+        or editor_evidence.get("project_ui")
+        != {
+            "settings_loaded": True,
+            "explorer_loaded": True,
+            "validation_requested": integrated,
+        }
+    ):
+        raise ValueError("Incomplete actual editor Run or project UI qualification")
     if digest(LOCK) != before or digest(editor) != editor_digest:
         raise ValueError("Qualification changed experimental lock or exact editor")
     (OUTPUT / "wasm-cad-verification.json").write_text(
@@ -755,6 +764,12 @@ def verify_integrated_preview(
         or not all(r["original_preserved"] is True for r in publication["cases"])
         or editor.get("result") != "passed"
         or editor.get("cases") != EDITOR_CASES
+        or editor.get("project_ui")
+        != {
+            "settings_loaded": True,
+            "explorer_loaded": True,
+            "validation_requested": True,
+        }
         or not (output / "wasm-editor.png").read_bytes().startswith(
             b"\x89PNG\r\n\x1a\n"
         )

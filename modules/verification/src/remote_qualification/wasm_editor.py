@@ -12,8 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
-from .paths import FIXTURES
 from .desktop_controls import click_control, focus_editor
+from .paths import FIXTURES
 
 T = TypeVar("T")
 
@@ -67,6 +67,10 @@ def qualify(
     assert original_geometry["body_count"] == 1
     assert abs(original_geometry["bodies"][0]["volume_mm3"] - 504) < 0.001
 
+    features = json.loads(
+        subprocess.check_output([str(binary), "--features-json"], timeout=15)
+    )
+    integrated = features["incoming_mcp"] is True
     token = secrets.token_hex(32)
     workspace = root / "editor-source"
     workspace.mkdir()
@@ -313,6 +317,45 @@ def qualify(
             # workspace; project Run remains a local UI action.
             rpc("editor.open", {"path": entry.name})
             assert rpc("editor.get_source")["source"] == entry_bytes.decode()
+            click("ui.project_settings")
+            wait(
+                lambda: rpc("ui.state")["project"],
+                lambda v: v["visible"]
+                and v["loaded"]
+                and not v["busy"]
+                and not v["dirty"]
+                and not v["error"]
+                and v["path_count"] == 1,
+            )
+            wait(
+                lambda: rpc("ui.state")["explorer"],
+                lambda v: v["visible"] and v["loaded"] and not v["busy"],
+            )
+            click("ui.project_close")
+            wait(lambda: rpc("ui.state")["project"], lambda v: not v["visible"])
+            project_ui = {
+                "settings_loaded": True,
+                "explorer_loaded": True,
+                "validation_requested": False,
+            }
+            if integrated:
+                click("ui.problems_tab")
+
+                def can_validate():
+                    return any(
+                        c["command"] == "ui.validate_project" and c["enabled"]
+                        for c in rpc("ui.state")["controls"]
+                    )
+
+                tabs = execute("document.list")
+                before_validation = execute("inspect.measure")
+                wait(can_validate, bool, 30)
+                click("ui.validate_project")
+                wait(can_validate, lambda enabled: not enabled, 15)
+                wait(can_validate, bool, 90)
+                assert execute("document.list") == tabs
+                assert execute("inspect.measure") == before_validation
+                project_ui["validation_requested"] = True
             project_results = []
             for width in (10, 15):
                 if width == 15:
@@ -401,6 +444,7 @@ def qualify(
                         ],
                         "catalog": catalog_results,
                         "projects": project_results,
+                        "project_ui": project_ui,
                         "source_revision": revision,
                         "original_geometry": original_geometry,
                         "published_geometry": geometry,
