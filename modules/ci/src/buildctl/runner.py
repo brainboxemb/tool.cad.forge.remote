@@ -501,7 +501,9 @@ class Build:
     def wasm_cad_windows_editor_test(self) -> None:
         """Require actual Windows desktop publication by the integrated executable."""
         if platform.system() != "Windows" or not getattr(self, "wasm_identity", None):
-            raise ValueError("Windows editor gate requires the integrated Windows build")
+            raise ValueError(
+                "Windows editor gate requires the integrated Windows build"
+            )
         self.wasm_cad_test()
 
     def wasm_cad_private_test(self) -> None:

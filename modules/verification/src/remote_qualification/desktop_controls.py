@@ -55,7 +55,9 @@ def focus_editor(pid: int) -> str | tuple[int, int]:
         ],
         text=True,
     ).splitlines()[0]
-    subprocess.run(["xdotool", "windowraise", window, "windowfocus", window], check=True)
+    subprocess.run(
+        ["xdotool", "windowraise", window, "windowfocus", window], check=True
+    )
     return window
 
 
@@ -162,4 +164,3 @@ class _WindowsInput(Desktop):
             self.api.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
         finally:
             self.api.SetThreadDpiAwarenessContext(previous)
-

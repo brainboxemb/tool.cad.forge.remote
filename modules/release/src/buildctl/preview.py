@@ -88,7 +88,12 @@ def verify_assistant(
 
 
 def package(
-    root: Path, binary: Path, config: dict, *, assistant: bool = False, wasm: bool = False
+    root: Path,
+    binary: Path,
+    config: dict,
+    *,
+    assistant: bool = False,
+    wasm: bool = False,
 ) -> dict:
     """Package the exact accepted executable, evidence and required documentation."""
     if wasm and not assistant:

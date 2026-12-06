@@ -632,9 +632,7 @@ def test(cli: Path, editor: Path | None = None) -> None:
         )
         return
     # Keep private qualification separate from actual desktop publication.
-    desktops = [
-        p for p in (ROOT / ".host").rglob(f"solidcraft{suffix}") if p.is_file()
-    ]
+    desktops = [p for p in (ROOT / ".host").rglob(f"solidcraft{suffix}") if p.is_file()]
     gui_prefix = (
         [] if os.name == "nt" else ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24"]
     )
@@ -659,8 +657,7 @@ def test(cli: Path, editor: Path | None = None) -> None:
     if (
         publication["result"] != "passed"
         or [r["case"] for r in publication["cases"]] != publication_cases
-        or [r["published"] for r in publication["cases"]]
-        != PUBLICATION_OUTCOMES
+        or [r["published"] for r in publication["cases"]] != PUBLICATION_OUTCOMES
         or not all(r["original_preserved"] is True for r in publication["cases"])
     ):
         raise ValueError("Incomplete actual desktop publication evidence")
@@ -770,9 +767,9 @@ def verify_integrated_preview(
             "explorer_loaded": True,
             "validation_requested": True,
         }
-        or not (output / "wasm-editor.png").read_bytes().startswith(
-            b"\x89PNG\r\n\x1a\n"
-        )
+        or not (output / "wasm-editor.png")
+        .read_bytes()
+        .startswith(b"\x89PNG\r\n\x1a\n")
     ):
         raise ValueError("Incomplete actual integrated editor or publication cases")
     embedded = json.loads(
@@ -798,7 +795,9 @@ def main() -> None:
             editor = Path(sys.argv[3]) if len(sys.argv) == 4 else None
             test(Path(sys.argv[2]), editor)
         else:
-            raise ValueError("Expected lock, refresh-lock or test <qualified CLI> [editor]")
+            raise ValueError(
+                "Expected lock, refresh-lock or test <qualified CLI> [editor]"
+            )
     finally:
         if [digest(p) for p in PROTECTED] != before:
             raise ValueError("Experimental action changed a protected lock")

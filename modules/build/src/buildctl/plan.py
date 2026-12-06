@@ -64,7 +64,9 @@ def load_config(path: Path | str) -> dict:
                     < selected.index("package-assistant-preview")
                 )
             ):
-                raise ValueError(f"Integrated preview requires exact editor gate: {name}")
+                raise ValueError(
+                    f"Integrated preview requires exact editor gate: {name}"
+                )
         elif "wasm-cad-windows-editor-test" in selected:
             raise ValueError(f"Windows editor gate requires integrated build: {name}")
         if "prepare-validation" in selected:
