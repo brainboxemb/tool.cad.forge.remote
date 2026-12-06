@@ -44,3 +44,13 @@ Python PSF license and CBPF source-status record under LICENSES/runtime. The
 package manifest binds their hashes to the actual Runtime and CBPF revisions.
 These files are not a complete dependency distribution audit or a grant of
 rights for CBPF. See the included source-status record and release policy.
+
+## Malachite and default egui fonts
+
+The S103 locked metadata includes Malachite 0.12.0 (LGPL-3.0-only) in the
+native/Assistant and validation guest graphs, and egui default fonts 0.37.0
+with their separate font licenses. Preserve the upstream GPL/LGPL texts and
+font attribution/license texts in LICENSES/malachite-0.12.0 and
+LICENSES/egui-0.37.0; see LICENSES/upstream-notices.md for exact Git provenance.
+These are additional attribution files, not a complete license or source/relink
+compliance determination. Review the actual distributed dependency graph.
