@@ -79,6 +79,63 @@ pub fn self_test()->Result<Value,String>{
     if stale.wait()!=Err(crate::mcp_bridge::BridgeError::Rejected){return Err("Stale validation accepted".into());}
     cases.push("stale-denied");
     cases.push("no-cad-run");
+    if !service.supports_project(){return Err("Packaged validator lacks project support".into());}
+    let temp=tempfile::tempdir().map_err(|e|e.to_string())?;
+    let root=temp.path().canonicalize().map_err(|e|e.to_string())?;
+    let entry=root.join("model.py");
+    let helper=root.join("Helper.py");
+    let source="from Helper import make\nmodel = make()\n";
+    let good="from cbpf import Box\ndef make(): return Box(1,2,3)\n";
+    std::fs::write(&entry,source).map_err(|e|e.to_string())?;
+    std::fs::write(&helper,good).map_err(|e|e.to_string())?;
+    std::fs::write(root.join("proj.yml"),"schema: 1\nentry: model.py\nimport_paths: [.]\n").map_err(|e|e.to_string())?;
+    workspace.open(entry).map_err(|e|e.to_string())?;
+    fn validate_local(service:&mut ValidationService,workspace:&Workspace,root:&std::path::Path)->Result<Outcome,String>{
+        let input=crate::project::ProjectInputs::capture(workspace,Some(root))?.ok_or("Missing project fixture")?;
+        service.request_project(workspace,input,Instant::now())?;
+        let deadline=Instant::now()+Duration::from_secs(120);
+        loop{
+            service.poll(workspace,Instant::now());
+            match service.project_state(workspace){
+                Some(crate::validation::State::Finished(outcome))=>return Ok(outcome.clone()),
+                Some(crate::validation::State::Pending(_)|crate::validation::State::Checking(_))=>(),
+                _=>return Err("Project validation unavailable or stale".into()),
+            }
+            if Instant::now()>=deadline{return Err("Project validation deadline".into());}
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let entry_id=workspace.active_summary().id;
+    if validate_local(&mut service,&workspace,&root)?!=Outcome::ModelValid{
+        return Err("Valid local project rejected".into());
+    }
+    cases.push("project-valid");
+    workspace.open(helper.clone())?;
+    workspace.set_source(&good.replace("Box(1,","Box(0,"),workspace.revision(),true)?;
+    workspace.select(entry_id.0)?;
+    if !matches!(validate_local(&mut service,&workspace,&root)?,Outcome::ModelInvalid(_)){
+        return Err("Unsaved helper change was not validated".into());
+    }
+    cases.push("project-unsaved-helper");
+    workspace.set_source("from MissingHelper import make\nmodel = make()\n",workspace.revision(),true)?;
+    if !matches!(validate_local(&mut service,&workspace,&root)?,Outcome::Unavailable(_)){
+        return Err("Missing import did not stop project preparation".into());
+    }
+    cases.push("project-missing-import");
+    workspace.set_source(source,workspace.revision(),true)?;
+    workspace.open(helper.clone())?;
+    workspace.set_source(good,workspace.revision(),true)?;
+    workspace.select(entry_id.0)?;
+    if validate_local(&mut service,&workspace,&root)?!=Outcome::ModelValid{
+        return Err("Project validation did not recover".into());
+    }
+    let model=workspace.active_summary();
+    if service.observation(model.id,model.revision)["stage"]=="model" ||
+        std::fs::read_to_string(&helper).map_err(|e|e.to_string())?!=good ||
+        execution.model_runs(model.id).next().is_some(){
+        return Err("Project validation leaked into ordinary model observations or changed disk/CAD".into());
+    }
+    cases.push("project-recovery-isolated");
     Ok(json!({"result":"passed","identity":packaged_identity(),"cases":cases}))
 }
 
