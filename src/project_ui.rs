@@ -171,7 +171,7 @@ impl Editor {
         let mut revert = false;
         let mut browse = None;
         let mut hide = false;
-        let busy = self.project_busy();
+        let busy = self.project_busy() || self.execution.busy();
         let dirty = self.project_dirty();
         egui::Window::new("Project Settings").open(&mut visible)
             .default_width(510.0).resizable(true).show(ctx, |ui| {
