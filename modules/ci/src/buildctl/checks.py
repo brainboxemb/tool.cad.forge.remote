@@ -75,7 +75,7 @@ def main() -> None:
 
 def check_style(root: Path) -> None:
     """Check maintained infrastructure only; never format frozen inputs."""
-    for command in (["check", "modules"], ["format", "--check", "modules"]):
+    for command in (["check", "modules"], ["format", "--diff", "modules"]):
         subprocess.run([sys.executable, "-m", "ruff", *command], cwd=root, check=True)
 
 
