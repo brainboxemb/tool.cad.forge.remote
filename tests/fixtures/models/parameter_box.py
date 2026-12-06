@@ -1,4 +1,4 @@
-from forge import Box, Parameter, half, midpoint, num
+from cbpf import Box, Parameter, half, midpoint, num
 
 width_mm = 60
 wall_mm = 3
