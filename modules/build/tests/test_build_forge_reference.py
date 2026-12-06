@@ -8,7 +8,7 @@ import unittest
 
 from buildctl.forge_reference import verify
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 REL = "src/forge_reference/modeling.json"
 
 

@@ -55,8 +55,14 @@ class Build:
             self._write_report()
 
     def validate(self):
-        self._command("build-plan-tests", sys.executable, "-m", "unittest", "discover",
-                      "-s", "tests", "-p", "test_build_*.py")
+        for owner in ("build", "ci", "release", "verification"):
+            env = dict(os.environ)
+            if owner == "verification":
+                env["PYTHONPATH"] = os.pathsep.join(
+                    [str(ROOT / "tests"), env.get("PYTHONPATH", "")]
+                ).rstrip(os.pathsep)
+            self._command(f"{owner}-python-tests", sys.executable, "-m", "unittest", "discover",
+                          "-s", f"modules/{owner}/tests", "-p", "test_*.py", env=env)
 
     def dependency_licenses(self):
         self._command("dependency-licenses", sys.executable, "-m", "buildctl.dependency_licenses")
@@ -356,7 +362,8 @@ class Build:
         command = [str(arg) for arg in args]
         env = dict(os.environ if env is None else env)
         env["PYTHONIOENCODING"] = "utf-8"
-        env["PYTHONPATH"] = str(ROOT / "modules/ci/src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        source_paths = [str(ROOT / "modules" / owner / "src") for owner in ("ci", "build", "release", "verification")]
+        env["PYTHONPATH"] = os.pathsep.join(source_paths + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
         print("+", command, flush=True)
         log_path = self.logs / f"{label}.log"
         with log_path.open("w", encoding="utf-8") as log:

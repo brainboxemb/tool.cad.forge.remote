@@ -5,7 +5,7 @@ import subprocess
 import unittest
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 CHANGES = ROOT / "docs" / "changes"
 INDEX = ROOT / "docs" / "change-index.md"
 CHANGE_NAME = re.compile(r"(\d{4})-[a-z0-9][a-z0-9-]*\.md\Z")

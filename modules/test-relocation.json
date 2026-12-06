@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "baseline": "6fd9ab6d8487089379e1d0f3bbe97bd9da9cb9b9",
+  "tests": {
+    "tests/test_build_forge_reference.py": "modules/build/tests/test_build_forge_reference.py",
+    "tests/test_build_identity.py": "modules/build/tests/test_build_identity.py",
+    "tests/test_build_change_scope.py": "modules/ci/tests/test_build_change_scope.py",
+    "tests/test_build_ci_summary.py": "modules/ci/tests/test_build_ci_summary.py",
+    "tests/test_build_console.py": "modules/ci/tests/test_build_console.py",
+    "tests/test_build_dispatch.py": "modules/ci/tests/test_build_dispatch.py",
+    "tests/test_build_documentation.py": "modules/ci/tests/test_build_documentation.py",
+    "tests/test_build_feature_graph.py": "modules/ci/tests/test_build_feature_graph.py",
+    "tests/test_build_plan.py": "modules/ci/tests/test_build_plan.py",
+    "tests/test_build_structure.py": "modules/ci/tests/test_build_structure.py",
+    "tests/test_build_toolchain.py": "modules/ci/tests/test_build_toolchain.py",
+    "tests/test_build_dependency_licenses.py": "modules/release/tests/test_build_dependency_licenses.py",
+    "tests/test_build_package_checksums.py": "modules/release/tests/test_build_package_checksums.py",
+    "tests/test_build_preview.py": "modules/release/tests/test_build_preview.py",
+    "tests/test_build_release_inventory.py": "modules/release/tests/test_build_release_inventory.py",
+    "tests/test_build_enum_contract.py": "modules/verification/tests/test_build_enum_contract.py",
+    "tests/test_build_flange_contract.py": "modules/verification/tests/test_build_flange_contract.py",
+    "tests/test_build_named_reference.py": "modules/verification/tests/test_build_named_reference.py",
+    "tests/test_build_native_schedule.py": "modules/verification/tests/test_build_native_schedule.py",
+    "tests/test_build_staging_host.py": "modules/verification/tests/test_build_staging_host.py",
+    "tests/test_build_validation_comparison.py": "modules/verification/tests/test_build_validation_comparison.py",
+    "tests/test_build_validation_package.py": "modules/verification/tests/test_build_validation_package.py",
+    "tests/test_build_validation_resources.py": "modules/verification/tests/test_build_validation_resources.py",
+    "tests/test_build_wasm_host_graph.py": "modules/verification/tests/test_build_wasm_host_graph.py"
+  }
+}

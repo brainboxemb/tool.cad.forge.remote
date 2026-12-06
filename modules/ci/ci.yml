@@ -1,0 +1,11 @@
+schema: 1
+id: ci
+kind: python
+impact: full
+watch:
+  - modules/ci/
+  - ci.yml
+  - build.yml
+  - requirements-build.txt
+  - .github/actions/build/action.yml
+  - .github/workflows/ci.yml

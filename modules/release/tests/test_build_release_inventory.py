@@ -8,7 +8,7 @@ import unittest
 from buildctl.release_inventory import describe, inventory
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 REVISION = "a" * 40
 
 

@@ -1,0 +1,7 @@
+schema: 1
+id: verification
+kind: python
+impact: full
+watch:
+  - modules/verification/
+  - tests/
