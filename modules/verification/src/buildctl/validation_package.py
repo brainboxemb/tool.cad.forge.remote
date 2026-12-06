@@ -23,6 +23,10 @@ CASES = {
     "valid-model",
     "stale-denied",
     "no-cad-run",
+    "project-valid",
+    "project-unsaved-helper",
+    "project-missing-import",
+    "project-recovery-isolated",
 }
 LOCKS = ("Cargo.lock",)
 
