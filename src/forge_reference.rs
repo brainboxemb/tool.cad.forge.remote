@@ -54,7 +54,12 @@ fn respond(data:&Value,provenance:&Value,installed:Option<&Value>,is_index:bool,
             result["geometry_types"]=json!(geometry.iter().map(|g|&g["name"]).collect::<Vec<_>>());
         }else{
             let rows=operations.iter().filter(|op|op["categories"][0]["id"]==query)
-                .map(|op|json!({"id":op["id"],"name":op["name"],"syntax":op["syntax"],"summary":op["summary"]})).collect::<Vec<_>>();
+                .map(|op|{
+                    // New CBPF drawing records have description but no separate summary.
+                    let summary=op["summary"].as_str().or_else(||op["description"].as_str())
+                        .ok_or("Missing API reference summary or description")?;
+                    Ok(json!({"id":op["id"],"name":op["name"],"syntax":op["syntax"],"summary":summary}))
+                }).collect::<Result<Vec<_>,String>>()?;
             if rows.is_empty(){return Err("Unknown API category; call api_index with category=index".into());}
             result["operations"]=json!(rows);
         }

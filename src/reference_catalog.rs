@@ -101,6 +101,11 @@ mod tests {
         let anchors=catalog.search("Anchor",Some("geometry"));
         assert_eq!(anchors[0].id,"cbpf.Anchor");
         assert_eq!(catalog.detail(&anchors[0].id).unwrap()["geometry_type"]["name"],"Anchor");
+        let drawing=catalog.search("DrawingDimension",None);
+        let dimension=drawing.iter().find(|e|e.id=="components.drawing-dimension").unwrap();
+        let detail=catalog.detail(&dimension.id).unwrap();
+        assert_eq!(dimension.summary,detail["operation"]["description"].as_str().unwrap());
+        assert!(detail["operation"].get("summary").is_none());
         assert!(catalog.detail("../private").is_err());
         assert!(catalog.search(&"x".repeat(129),None).is_empty());
         assert!(catalog.search("Box",Some("geometry")).iter().all(|e|e.category=="geometry"));
