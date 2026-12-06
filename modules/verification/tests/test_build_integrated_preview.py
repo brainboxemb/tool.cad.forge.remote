@@ -1,0 +1,145 @@
+"""Independent integrated-package guards; no CAD or display required."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from buildctl.wasm_cad import (
+    EDITOR_CASES,
+    PROJECT_CASES,
+    PUBLICATION_CASES,
+    PUBLICATION_OUTCOMES,
+    digest,
+    verify_integrated_preview,
+)
+from remote_qualification.desktop_controls import stable_center
+
+
+class IntegratedPreviewTests(unittest.TestCase):
+    def test_exact_integrated_binary_guest_reports_and_platform(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "build"
+            output.mkdir()
+            runtime = root / ".deps/forge-runtime"
+            (runtime / "build").mkdir(parents=True)
+            lock = runtime / "Cargo.lock"
+            lock.write_bytes(b"fixture lock")
+            guest = runtime / "build/forge_execution.wasm"
+            guest.write_bytes(b"fixture guest")
+            binary = root / "remote.exe"
+            binary.write_bytes(b"fixture executable")
+            build = {
+                "remote_commit": "a" * 40,
+                "runtime": {"revision": "b" * 40},
+                "forge": {"revision": "c" * 40, "step": "step0110"},
+            }
+            embedded = {
+                "schema": 1,
+                "guest": guest.name,
+                "identity": {
+                    "runtime_revision": build["runtime"]["revision"],
+                    "forge_revision": build["forge"]["revision"],
+                    "sha256": digest(guest),
+                    "abi": 3,
+                },
+                "lock_sha256": digest(lock),
+            }
+            (runtime / "build/execution-guest.json").write_text(json.dumps(embedded))
+            (output / "build-identity.json").write_text(json.dumps(build))
+            expected = dict(embedded, forge_step=build["forge"]["step"])
+            publication = output / "wasm-publication-results.json"
+            publication.write_text(
+                json.dumps(
+                    {
+                        "result": "passed",
+                        "cases": [
+                            {
+                                "case": case,
+                                "published": published,
+                                "original_preserved": True,
+                            }
+                            for case, published in zip(
+                                PUBLICATION_CASES, PUBLICATION_OUTCOMES, strict=True
+                            )
+                        ],
+                    }
+                )
+            )
+            editor = output / "wasm-editor-results.json"
+            editor.write_text(json.dumps({"result": "passed", "cases": EDITOR_CASES}))
+            screenshot = output / "wasm-editor.png"
+            screenshot.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+            proof_file = output / "wasm-cad-verification.json"
+            proof = {
+                "result": "passed",
+                "integrated": True,
+                "platform": "Windows",
+                "build_identity": build,
+                "editor_sha256": digest(binary),
+                "editor_identity": expected,
+                "project_cases": PROJECT_CASES,
+                "publication_cases": PUBLICATION_CASES,
+                "publication_report_sha256": digest(publication),
+                "editor_report_sha256": digest(editor),
+                "editor_screenshot_sha256": digest(screenshot),
+            }
+            with patch(
+                "buildctl.wasm_cad.subprocess.check_output",
+                return_value=json.dumps(expected).encode(),
+            ):
+                proof_file.write_text(json.dumps(proof))
+                self.assertEqual(
+                    verify_integrated_preview(root, binary, build, "Windows"), proof
+                )
+                for bad in (
+                    dict(proof, integrated=False),
+                    dict(proof, result="failed"),
+                    dict(proof, platform="Linux"),
+                    dict(proof, editor_sha256="wrong"),
+                    dict(proof, editor_identity={}),
+                    dict(proof, project_cases=[]),
+                    dict(proof, publication_cases=[]),
+                    dict(proof, desktop_publication="not tested"),
+                    dict(proof, editor_report_sha256="wrong"),
+                ):
+                    proof_file.write_text(json.dumps(bad))
+                    with self.assertRaises(ValueError):
+                        verify_integrated_preview(root, binary, build, "Windows")
+                proof_file.write_text(json.dumps(proof))
+                screenshot.write_bytes(b"changed")
+                with self.assertRaises(ValueError):
+                    verify_integrated_preview(root, binary, build, "Windows")
+                screenshot.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+                guest.write_bytes(b"changed guest")
+                with self.assertRaises(ValueError):
+                    verify_integrated_preview(root, binary, build, "Windows")
+
+
+class LocalControlTests(unittest.TestCase):
+    def test_stable_center_requires_one_enabled_target_on_distinct_frames(self):
+        rect = {"x": 10, "y": 20, "width": 40, "height": 10}
+        control = {"command": "build.start", "enabled": True, "rect": rect}
+        frames = [
+            {"frame": 1, "controls": [dict(control, enabled=False)]},
+            {"frame": 2, "controls": [control, control]},
+            {"frame": 3, "controls": [control]},
+            {"frame": 3, "controls": [control]},
+            {"frame": 4, "controls": [control]},
+        ]
+        seen = []
+
+        def state(_):
+            value = frames[len(seen)]
+            seen.append(value["frame"])
+            return value
+
+        with patch("remote_qualification.desktop_controls.time.sleep"):
+            self.assertEqual(stable_center(state, "build.start"), (30, 25))
+        self.assertEqual(seen, [1, 2, 3, 3, 4])
+
+
+if __name__ == "__main__":
+    unittest.main()
