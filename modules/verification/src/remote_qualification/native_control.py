@@ -165,7 +165,7 @@ def main() -> None:
         rpc("connection.configure", error=-32002)
         rpc("build.start", error=-32000)
         source = (
-            "from forge import Box\n# café\n\ndef build():\n    return Box(20, 10, 5)\n"
+            "from cbpf import Box\n# café\n\ndef build():\n    return Box(20, 10, 5)\n"
         )
         assert (
             rpc(
@@ -912,7 +912,7 @@ def main() -> None:
             assert original["body_count"] == 1
             assert abs(original["bodies"][0]["volume_mm3"] - 504) < 0.001
             assert rpc("connection.status")["mode"] == "native"
-            model = "from forge import Box\nmodel = Box(20,10,5)\n"
+            model = "from cbpf import Box\nmodel = Box(20,10,5)\n"
             rpc(
                 "editor.set_source",
                 {
@@ -1329,7 +1329,7 @@ def main() -> None:
             rpc(
                 "editor.set_source",
                 {
-                    "source": "from forge import Box\nmodel = Box(0,10,5)\n",
+                    "source": "from cbpf import Box\nmodel = Box(0,10,5)\n",
                     "expected_revision": revision,
                     "replace_dirty": True,
                 },
@@ -1426,7 +1426,7 @@ def main() -> None:
                 }
             )
             # Actual Forge/CAD use of the source-visible region checkbox.
-            region_model = "from forge import Box\nmodel = Box(20,10,5)\n# region Extra cut\nmodel = model - Box(4,4,7)\n# endregion\n"
+            region_model = "from cbpf import Box\nmodel = Box(20,10,5)\n# region Extra cut\nmodel = model - Box(4,4,7)\n# endregion\n"
             disabled_model = region_model.replace(
                 "# region Extra cut", "# region [disabled] Extra cut"
             ).replace("model = model - Box(4,4,7)", "#| model = model - Box(4,4,7)")
