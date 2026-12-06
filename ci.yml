@@ -22,6 +22,7 @@ shared_runtime:
   revision: 1125ffdcd1390c3636ba57cdc3717e4fd597f6e7
 actions:
   validate: {needs: []}
+  python-style: {needs: []}
   release-inventory: {needs: [validate]}
   dependency-licenses: {needs: [dependencies]}
   mcp-dependency-refresh: {needs: [prepare-runtime]}
@@ -57,6 +58,7 @@ actions:
   package-assistant-preview: {needs: [desktop-native]}
 profiles:
   plan: {actions: [validate], platforms: [linux]}
+  python-style: {actions: [python-style], platforms: [linux]}
   release-inventory: {actions: [release-inventory], platforms: [linux]}
   dependency-licenses: {actions: [dependency-licenses], platforms: [linux, windows], secondary_profile: dependency-licenses-platform}
   dependency-licenses-platform: {actions: [dependency-licenses], platforms: [linux]}

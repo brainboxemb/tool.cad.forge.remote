@@ -215,7 +215,7 @@ impl Host for StagingHost {
 
 fn allowed_command(name: &str) -> bool {
     // Only the isolated staging session is accessible to Python. It does not own the desktop.
-    (name == "view.pick" || ["solid.", "sketch.", "parameters.", "component.", "occurrence.", "model.", "inspect.", "timeline."]
+    (matches!(name, "view.pick" | "plastic.boss") || ["solid.", "sketch.", "parameters.", "component.", "occurrence.", "model.", "inspect.", "timeline."]
         .iter().any(|prefix| name.starts_with(prefix)))
         && !matches!(name, "parameters.export" | "parameters.import" | "timeline.export_script"
             | "component.insert_design" | "component.relink" | "component.update_links" | "component.replace_with_link")
@@ -246,11 +246,11 @@ mod tests {
 
     #[test]
     fn staging_adapter_policy() {
-        for name in ["solid.box", "sketch.create", "parameters.change", "inspect.measure", "view.pick"] {
+        for name in ["solid.box", "sketch.create", "parameters.change", "inspect.measure", "view.pick", "plastic.boss"] {
             assert!(allowed_command(name), "{name}");
         }
         for name in ["document.revision", "app.info", "save", "open", "plugin.install",
-                     "parameters.export", "component.insert_design", "timeline.export_script", "view.set", "view.screenshot", "view.other"] {
+                     "parameters.export", "component.insert_design", "timeline.export_script", "view.set", "view.screenshot", "view.other", "plastic.other", "plastic.export"] {
             assert!(!allowed_command(name), "{name}");
         }
     }

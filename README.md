@@ -20,6 +20,7 @@ For the last qualified preview and limitations see [handoff](docs/handoff.md). D
 | [Developer manual](docs/developer_manual.md) | Local build, tests, debugging and release preparation |
 | [Software design](docs/design.md) | Current and target architecture, boundaries and permissions |
 | [Rust standard](docs/rust_standard.md) | Shared standard and Remote-specific transition |
+| [Python infrastructure](modules/README.md) | Build, CI, release and verification ownership, independent tests and style gate |
 | [Development plan](docs/plan.md) | Forward milestones |
 | [Handoff](docs/handoff.md) | Current exact pins, next actions and blockers |
 | [Development log](docs/log.md) | Historical qualification evidence |

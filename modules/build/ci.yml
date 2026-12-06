@@ -1,0 +1,11 @@
+schema: 1
+id: build
+kind: python
+impact: full
+watch:
+  - modules/build/
+  - ci.yml
+  - build.yml
+  - Cargo.toml
+  - Cargo.lock
+  - src/forge_reference/

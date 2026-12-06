@@ -49,11 +49,25 @@ cargo build --locked -p forge-cad-remote --bin forge-cad-remote
 
 The controller remains responsible for verified source/guest preparation, actual CAD tests, platform-specific packaging and acceptance evidence. It does not replace Cargo dependency resolution. See [Rust standard](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/rust_standard.md).
 
+## Python infrastructure
+
+The maintained Python tooling has four independent owners: build (configuration and pinned sources), CI (orchestration and reporting), release (inventories and packaging), and verification (real CAD, WASM and GUI/Assistant test drivers). See the [module map](https://github.com/brainboxemb/tool.cad.forge.remote/tree/dev/modules). Each owner has `src`, `tests`, `pyproject.toml`, `ci.yml` and a README. Frozen model and peer fixtures remain under `tests/fixtures`; the separately locked Rust harness remains under `tests/wasm-cad`.
+
+Use the existing checkout launcher to run all Python suites and the pinned Ruff lint/format checks without Rust or CAD:
+
+```sh
+python modules/ci/run.py --profile plan
+python modules/ci/run.py --profile python-style
+```
+
+For independent development, install the chosen owner's documented editable dependency closure in a clean Python 3.12 environment. The full tooling installation is `python -m pip install -e modules/build -e modules/verification -e modules/release -e modules/ci`; then `python -m buildctl.checks --module verification` selects that owner's tests. Normal CI uses the checkout launcher and the existing validate action, without starting separate runners per owner.
+
 ## Tests by responsibility
 
 | Profile | Verifies | Requires |
 | --- | --- | --- |
-| plan | Python config/controller | Python |
+| plan | Python module tests, ownership, lint and format | Python |
+| python-style | Python lint and format only | Python |
 | fast | Controller, Rust core and deterministic MCP stub | Rust; pinned checkout only |
 | ui / mcp-ui | Actual Linux editor; latter includes incoming MCP/Assistant GUI | Linux display/test packages |
 | mcp-win | Windows-capable MCP/Assistant feature units and process tests | Matching platform |

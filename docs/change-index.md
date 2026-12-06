@@ -230,3 +230,7 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Windows private native staging
 
 - [0247-windows-private-staging.md](changes/0247-windows-private-staging.md) — issue #247.
+
+## Python infrastructure module ownership
+
+- [0256-python-modules.md](changes/0256-python-modules.md) — issue #256.
