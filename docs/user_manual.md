@@ -79,3 +79,9 @@ Rapporteer een minimale reproductie, platform, exacte manifestidentiteit en verw
 ### Navigeren vanuit Problems
 
 Klik bij een diagnose met een geldige bronregel op **Go to line**. De editor selecteert de volledige regel in de actieve bronrevisie en scrolt ernaartoe. Verouderde diagnoses of diagnoses zonder een geldige regel bieden geen navigatie. De kolom wordt getoond zoals gerapporteerd; de selectie gebruikt geen aanname over kolomeenheden. Dit verandert geen broncode en voert geen CAD-model uit.
+
+## Local Explorer (candidate)
+
+Use File > Open Folder to select a local folder, then expand directories and double-click a Python file to open it in a normal editor tab. View > Toggle Explorer hides or restores the resizable panel. Refresh rescans the directory; the active document is highlighted when visible. The inventory excludes symlinks, common generated directories and is bounded; a warning indicates a partial inventory. Existing tabs remain open when changing folders. This local view does not grant remote or Assistant file access.
+
+A future project descriptor lives at `cbpf/proj.yml` next to `model.py`. This first Explorer slice displays YAML filenames only: it does not parse or apply their contents, nor enable multi-file Run/validation. Existing standalone source execution remains unchanged.
