@@ -9,6 +9,7 @@ from .change_scope import select_profile
 from .ci_support import (
     ci_profile,
     dispatch_profile,
+    promotion_run,
     provision_runner,
     runner_plan,
     write_outputs,
@@ -39,7 +40,11 @@ def main() -> int:
     config = load_config(ROOT / "build.yml")
     normal = ci_profile(config, args.profile, args.extended)
     # The event base is supplied only by the automatic CI planning job.
-    if args.dry_run and args.github_output:
+    if (
+        args.dry_run
+        and args.github_output
+        and os.environ.get("GITHUB_BASE_REF") != "main"
+    ):
         normal = select_profile(
             config,
             normal,
@@ -69,6 +74,13 @@ def main() -> int:
         "cache_lane": lane,
     }
     plan = runner_plan(ROOT, config, base)
+    if (
+        args.dry_run
+        and args.github_output
+        and args.extended
+        and plan["profile"] == config["extended_profile"]
+    ):
+        plan["promotion_run"] = promotion_run(ROOT, plan)
     print(json.dumps(plan, indent=2), flush=True)
     if args.github_output:
         write_outputs(args.github_output, plan)
