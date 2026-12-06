@@ -309,6 +309,80 @@ def qualify(
                     }
                 )
             assert catalog_path.read_bytes() == exact
+            # Actual project Run: original entry bytes, local import closure, and
+            # an unsaved helper overlay. No native fallback or remote Run grant.
+            project_dir = workspace / "project"
+            helpers = project_dir / "helpers"
+            helpers.mkdir(parents=True)
+            entry = project_dir / "model.py"
+            helper = helpers / "Helper.py"
+            entry_bytes = b"from Helper import make\nmodel = make()\n"
+            helper_bytes = (
+                b"from cbpf import Box\n"
+                b"def make():\n    return Box(10,20,3,name='ProjectBody')\n"
+            )
+            entry.write_bytes(entry_bytes)
+            helper.write_bytes(helper_bytes)
+            (project_dir / "proj.yml").write_text(
+                "schema: 1\nentry: model.py\nimport_paths: [helpers]\n",
+                encoding="utf-8",
+            )
+            # Test control may open within its explicitly granted fixture
+            # workspace; project Run remains a local UI action.
+            rpc("editor.open", {"path": str(entry)})
+            assert rpc("editor.get_source")["source"] == entry_bytes.decode()
+            project_results = []
+            for width in (10, 15):
+                if width == 15:
+                    rpc("editor.open", {"path": str(helper)})
+                    source(helper_bytes.decode().replace("Box(10,", "Box(15,"))
+                    rpc("editor.open", {"path": str(entry)})
+                    assert rpc("editor.get_source")["source"] == entry_bytes.decode()
+                execute("document.activate", {"document_id": original["document_id"]})
+                assert cad("document.revision")["revision"] == original["revision"]
+                assert execute("inspect.measure") == original_geometry
+                connect()
+                rpc("build.start", error=-32000)
+                observed = run("success")
+                retained_project = observed["run_history"]["selected"]
+                assert "Prepared project: 2 files" in observed["communication"]
+                assert retained_project["runtime"]["status"] == "completed"
+                assert retained_project["runtime"]["delivered"] == 2
+                geometry_project = execute("inspect.measure")
+                assert geometry_project["body_count"] == 1
+                body = geometry_project["bodies"][0]
+                assert body["closed"]
+                assert abs(body["volume_mm3"] - width * 20 * 3) < 0.001
+                assert abs(
+                    retained_project["measurement"]["measurement"]["bodies"][0][
+                        "volume_mm3"
+                    ]
+                    - width * 20 * 3
+                ) < 0.001
+                project_results.append(
+                    {"width_mm": width, "geometry": geometry_project,
+                     "retained": retained_project}
+                )
+            assert entry.read_bytes() == entry_bytes
+            assert helper.read_bytes() == helper_bytes
+            # Missing import must fail before any private CAD transaction.
+            execute("document.activate", {"document_id": original["document_id"]})
+            connect()
+            source("from MissingHelper import make\nmodel = make()\n")
+            tabs = execute("document.list")
+            previous = rpc("build.status")["job_id"]
+            click("build.start")
+            failure = wait(
+                lambda: rpc("build.status"),
+                lambda v: v["job_id"] != previous and v["state"] != "running",
+                30,
+            )
+            assert failure["state"] == "unknown_or_failed", failure
+            assert execute("document.list") == tabs
+            assert execute("inspect.measure") == original_geometry
+            assert "command.request" not in rpc("ui.state")["communication"]
+            assert entry.read_bytes() == entry_bytes
+            assert helper.read_bytes() == helper_bytes
             focus()
             ticket = rpc("ui.screenshot")
             capture = wait(
@@ -333,8 +407,12 @@ def qualify(
                             "local-recovery",
                             "local-catalog-box",
                             "local-catalog-height-variant",
+                            "local-project",
+                            "local-project-unsaved-helper",
+                            "local-project-missing-import",
                         ],
                         "catalog": catalog_results,
+                        "projects": project_results,
                         "source_revision": revision,
                         "original_geometry": original_geometry,
                         "published_geometry": geometry,
