@@ -1,7 +1,7 @@
 //! Independent source tabs with a workspace-wide active revision.
 use crate::{document::Document,forge_model::{ForgeModel,ModelId,ModelSummary,Origin,validate_name}};
 use serde_json::{Value,json};
-use std::{path::{Path,PathBuf},collections::HashSet};
+use std::{path::{Path,PathBuf},collections::{BTreeMap,BTreeSet,HashSet}};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Workspace {
@@ -53,6 +53,19 @@ impl Workspace {
         Ok(snapshot(id.0,doc))
     }
 
+    /// Local project input only. Capture visible buffers and provenance; the shared
+    /// Runtime resolves the actual dependencies. Never expose this via control/MCP.
+    pub(crate) fn project_buffers(&self,root:&Path)->(BTreeMap<PathBuf,String>,BTreeSet<PathBuf>){
+        let mut buffers=BTreeMap::new();
+        let mut restricted=self.ai_saved_paths.iter().filter(|path|path.starts_with(root)).cloned().collect::<BTreeSet<_>>();
+        for (_,doc) in &self.tabs{
+            if let Some(path)=doc.path().filter(|path|path.starts_with(root)){
+                buffers.insert(path.to_owned(),doc.source().to_owned());
+                if doc.ai_origin(){restricted.insert(path.to_owned());}
+            }
+        }
+        (buffers,restricted)
+    }
     pub fn source(&self) -> &str { self.current().source() }
     pub fn path(&self) -> Option<&Path> { self.current().path() }
     pub fn revision(&self) -> u64 { self.revision }
