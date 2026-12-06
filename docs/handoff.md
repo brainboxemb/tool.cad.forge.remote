@@ -2,9 +2,11 @@
 
 Updated 2026-12-06. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
 
-## Current S110 and project candidate (#266/#268)
+## Current S110 project integration (#266/#268)
 
-- Runtime main `e075145b17118f8a271433fd0c4a07383ba1d885` (PR #168, exact tree b39efa40, full DEV run 47674735308, MAIN reuse 47675686230 in 24 s); CBPF S110 d17d63ae42947a008421ad4675164cb48761a9f5. Exact 157-operation reference and current namespace migrated. Remote S110 platform qualification passed Linux and Windows (47690356111) after #270. Explorer and simplified Project Settings #269 integrated into DEV at `069633f36fe6e81490d0a4b6e503b151c01809b0`; durable DEV gate 47695082615. Configured project imports remain blocked for Run and model validation. Runtime #172 exact head 2d8679e6 passed shared preprocessor discovery and full IR parity for three unchanged catalog models on both OS (47694261121). Change 0271 captures local project inputs and existing admission provenance; no consumer pin change until the shared ABI 3 foundation is integrated and qualified. No S110 release claim. Preserve native/Assistant admission, no drawing/export/import UI claim or public release.
+- CBPF S110 `d17d63ae42947a008421ad4675164cb48761a9f5`, 157-operation reference. Explorer and Project Settings #269 integrated. Runtime ABI 3 and preprocessor on qualified MAIN; Remote #271 actual Linux multi-file Run qualified and integrated. Cross-platform durable baseline at `40ab65acd2d7ab72a8e742c31bacc84e0b726d31` passed [47701245698](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47701245698).
+- #272, Runtime MAIN `532e33b1745912a2e92c00ad57253cd08295c6af` (#175): paired application project validation passed [47704266868](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47704266868) at `2821c41e` on Linux and Windows, with ten actual binary cases (four project cases), unchanged permissions and separate Assistant observations. Restore fast; exact linked comparison acceptance remains separate.
+- Prioritize one integrated portable Windows app, not an interim native preview. #273 actual Windows WASM private gate: Linux green; Windows failed because retained upstream staged guest controller used a suffixless host path (Runtime #176/#177). No Windows WASM acceptance yet. After qualified Runtime repin and #273, reconcile the integrated editor/package lane (#247, Change 0274) and qualify the exact executable with all native, Assistant, validation and actual WASM UI gates. No default Run switch, general CAD command grant or public release.
 
 ## Latest qualified S103 preview
 

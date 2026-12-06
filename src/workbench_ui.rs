@@ -234,7 +234,7 @@ impl eframe::App for Editor {
                 // revision-specific Problems reachable from the global status.
                 let validation=validation_ui::snapshot(self.validation.as_ref(), &self.document);
                 let project_configured = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
-                let validation_label = if project_configured { "Project validation unavailable" } else { validation_ui::label(&validation) };
+                let validation_label = if project_configured { validation_ui::project_label(self.validation.as_ref(),&self.document) } else { validation_ui::label(&validation) };
                 let r=ui.button(validation_label)
                     .on_hover_text("Open Problems for the active model revision; validation never runs CAD.");
                 self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),
@@ -344,8 +344,10 @@ impl eframe::App for Editor {
                     OutputTab::Problems => {
                         let project_blocked = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
                         if project_blocked {
-                            ui.colored_label(ui.visuals().warn_fg_color, "Project model validation is not yet available.");
-                            ui.label("The current Runtime accepts a single source file. Project imports are not validated.");
+                            let blocked=!self.enabled(Command::SetSource)||self.project_busy()||self.project_dirty();
+                            if let Some(target)=validation_ui::show_project(ui,&self.document,self.explorer.root(),self.validation.as_mut(),blocked,&mut self.ui_controls){
+                                self.diagnostic_jump=Some(target);
+                            }
                         } else {
                         let blocked=!self.enabled(Command::SetSource);
                         if let Some(target)=validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls){

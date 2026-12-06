@@ -79,11 +79,13 @@ impl Editor {
 
     pub(super) fn invalidate_project_context(&mut self) {
         self.project_panel.context_key = None;
+        if let Some(service)=self.validation.as_mut(){service.invalidate_project();}
     }
 
     pub(super) fn refresh_project_context(&mut self) {
         let key = (self.document.path().map(Path::to_owned), self.explorer.root().map(Path::to_owned));
         if self.project_panel.context_key.as_ref() != Some(&key) {
+            if let Some(service)=self.validation.as_mut(){service.invalidate_project();}
             self.project_panel.context = Some(self.project_descriptor());
             self.project_panel.context_key = Some(key);
         }
@@ -161,7 +163,7 @@ impl Editor {
                             self.explorer.scan(root, ctx);
                         }
                     }
-                    self.project_panel.context_key = None;
+                    self.invalidate_project_context();
                     if let Some(entry) = entry.filter(|_| !self.close_prompt && !self.close_approved) {
                         match entry.and_then(|path| path.to_str().map(str::to_owned).ok_or("Non-UTF-8 project entry".into())) {
                             Ok(path) => {
@@ -193,7 +195,7 @@ impl Editor {
                     ui.label(project.path.display().to_string());
                     if !project.settings.import_paths.is_empty() {
                         let message=if self.execution.mode().uses_staged_run(){
-                            "Project Run uses the isolated Runtime; project model validation is not yet available."
+                            "Project Run uses the isolated Runtime."
                         }else{"Project Run requires the isolated WASM execution route."};
                         ui.colored_label(ui.visuals().warn_fg_color,message);
                     }
@@ -266,6 +268,9 @@ impl Editor {
                     }
                 }
             }
+        }
+        if self.project_dirty(){
+            if let Some(service)=self.validation.as_mut(){service.invalidate_project();}
         }
         if revert {
             if let Some(project) = self.project_panel.project.clone() { self.project_panel.reset(&project); }

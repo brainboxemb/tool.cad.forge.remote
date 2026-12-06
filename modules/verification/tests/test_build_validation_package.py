@@ -91,7 +91,7 @@ class WorkerPackageTests(unittest.TestCase):
     def test_guest_schema_lock_and_bytes_are_exact(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            guest = root / "forge_source_input.wasm"
+            guest = root / "forge_project_input.wasm"
             guest.write_bytes(b"fixture")
             identity = {
                 "runtime": {"revision": "a" * 40},
@@ -115,6 +115,7 @@ class WorkerPackageTests(unittest.TestCase):
             for bad in (
                 dict(manifest, schema=1),
                 dict(manifest, guest="../fixture.wasm"),
+                dict(manifest, guest="forge_source_input.wasm"),
                 dict(manifest, lock_sha256=["e" * 64]),
                 dict(manifest, identity=dict(expected, runtime_revision="0" * 40)),
             ):

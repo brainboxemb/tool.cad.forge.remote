@@ -1,7 +1,7 @@
 //! Direct library adapter. No subprocess, IPC, or native Python fallback.
 use super::{packaged_identity,check_identity,decode,unavailable};
-use crate::validation::{Mode,Outcome,ValidationService};
-use forge_wasm_host::{SourceValidator,ValidationMode,validate_source};
+use crate::validation::{Mode,Outcome,ValidationInput,ValidationService};
+use forge_wasm_host::{SourceValidator,ValidationMode,validate_source,validate_project};
 use serde_json::Value;
 
 // The build controller verifies the exact immutable runtime/Forge identity
@@ -16,7 +16,7 @@ pub(super) fn spawn()->Result<ValidationService,String>{
     let mut client=Client::default();
     // Expensive engine compilation is lazy on the scheduler thread, never
     // on the document/UI owner thread. Guest instances remain fresh per call.
-    ValidationService::spawn(move|mode,source|client.validate(mode,source))
+    ValidationService::spawn_with_project(move|mode,input|client.validate_input(mode,input))
 }
 
 #[derive(Default)]
@@ -26,18 +26,36 @@ struct Client{
 }
 
 impl Client{
+    fn validate_input(&mut self,mode:Mode,input:&ValidationInput)->Outcome{
+        match input{
+            ValidationInput::Source(source)=>self.validate(mode,source),
+            ValidationInput::Project(input)=>{
+                let prepared=match input.prepare(){
+                    Ok(project)=>project,
+                    Err(message)=>return Outcome::Unavailable(message),
+                };
+                self.evaluate(mode,|validator,mode|validate_project(validator,mode,&prepared.source))
+            }
+        }
+    }
+
     fn validate(&mut self,mode:Mode,source:&str)->Outcome{
         if source.is_empty()||source.len()>64*1024{return unavailable("Invalid validation source size");}
+        self.evaluate(mode,|validator,mode|validate_source(validator,mode,source))
+    }
+
+    fn evaluate(&mut self,mode:Mode,run:impl FnOnce(&mut SourceValidator,ValidationMode)->Value)->Outcome{
         if self.failed{return unavailable("Linked validation unavailable");}
         if self.validator.is_none(){
             match SourceValidator::from_trusted_wasm(GUEST){
-                Ok(validator)=>self.validator=Some(validator),
+                Ok(validator) if validator.supports_project_source()=>self.validator=Some(validator),
+                Ok(_)=>{self.failed=true;return unavailable("Linked validation guest lacks project source support");}
                 Err(_)=>{self.failed=true;return unavailable("Linked validation unavailable");}
             }
         }
         let validator=self.validator.as_mut().expect("initialized validator");
         let runtime_mode=match mode{Mode::Syntax=>ValidationMode::Syntax,Mode::Model=>ValidationMode::Model};
-        match decode(&validate_source(validator,runtime_mode,source),mode){
+        match decode(&run(validator,runtime_mode),mode){
             Ok(outcome)=>outcome,
             Err(_)=>{
                 self.validator.take();
