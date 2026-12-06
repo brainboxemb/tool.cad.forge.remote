@@ -84,11 +84,11 @@ pub fn self_test()->Result<Value,String>{
     let root=temp.path().canonicalize().map_err(|e|e.to_string())?;
     let entry=root.join("model.py");
     let helper=root.join("Helper.py");
-    let source="from Helper import make\nmodel = make()\n";
-    let good="from cbpf import Box\ndef make(): return Box(1,2,3)\n";
+    let source=include_str!("../tests/fixtures/projects/simple_box/cbpf/model.py");
+    let good=include_str!("../tests/fixtures/projects/simple_box/cbpf/Helper.py");
     std::fs::write(&entry,source).map_err(|e|e.to_string())?;
     std::fs::write(&helper,good).map_err(|e|e.to_string())?;
-    std::fs::write(root.join("proj.yml"),"schema: 1\nentry: model.py\nimport_paths: [.]\n").map_err(|e|e.to_string())?;
+    std::fs::write(root.join("proj.yml"),include_str!("../tests/fixtures/projects/simple_box/cbpf/proj.yml")).map_err(|e|e.to_string())?;
     workspace.open(entry).map_err(|e|e.to_string())?;
     fn validate_local(service:&mut ValidationService,workspace:&Workspace,root:&std::path::Path)->Result<Outcome,String>{
         let input=crate::project::ProjectInputs::capture(workspace,Some(root))?.ok_or("Missing project fixture")?;
