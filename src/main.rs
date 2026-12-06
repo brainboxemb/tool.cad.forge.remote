@@ -7,6 +7,8 @@ mod parameter_ui;
 mod validation_ui;
 mod communication_ui;
 mod file_ui;
+mod explorer_ui;
+mod project_ui;
 mod execution_ui;
 mod source_ui;
 mod workbench_ui;
@@ -39,6 +41,8 @@ struct Editor {
     output: String,
     pending: Option<ExecutionJob>,
     file_pending: Option<file_ui::PendingFile>,
+    explorer: explorer_ui::Explorer,
+    project_panel: project_ui::ProjectPanel,
     trace: String,
     trace_rows: communication::Snapshot,
     parameter_state: ParameterState,
@@ -82,6 +86,8 @@ impl Default for Editor {
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
             file_pending: None,
+            explorer: Default::default(),
+            project_panel: Default::default(),
             trace: String::new(),
             trace_rows: Default::default(),
             parameter_state: ParameterState::default(),
@@ -126,7 +132,7 @@ impl Editor {
     fn command_availability(&self) -> forge_cad_remote::commands::Availability {
         forge_cad_remote::commands::Availability {
             execution_busy: self.execution.busy(),
-            file_busy: self.file_pending.is_some(),
+            file_busy: self.file_pending.is_some() || self.project_busy(),
             close_prompt: self.close_prompt,
             close_approved: self.close_approved,
             pending_run_confirm: self.pending_run_confirm,
@@ -155,7 +161,7 @@ impl Editor {
     }
 
     fn operation_busy(&self) -> bool {
-        self.execution.busy() || self.file_pending.is_some()
+        self.execution.busy() || self.file_pending.is_some() || self.project_busy()
     }
 
     fn require_command(&self, command: Command, params: &Value, remote: bool) -> Result<(), String> {
@@ -191,6 +197,7 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
+                self.project_runtime_ready()?;
                 #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
                 if self.execution.mode().uses_staged_run(){
                     let (run_id,request)=self.execution.begin_staged_model_run(&self.document.active_model())?;
@@ -225,6 +232,8 @@ impl Editor {
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
                 "run_history":run_history_ui::snapshot(&self.document, &self.execution, self.selected_run),
                 "reference_browser":self.reference.snapshot(),
+                "project":self.project_ui_state(),
+                "explorer":self.explorer.snapshot(),
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems", OutputTab::Runs=>"runs" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),

@@ -11,6 +11,8 @@ pub mod editor_regions;
 pub mod document_io;
 pub mod execution;
 pub mod execution_job;
+pub mod explorer;
+pub mod project;
 // The current native route owns publication; compile and test the common seam
 // independently of the interpreter. Future WASM authorization is separate.
 #[cfg(any(test,feature="native-runtime",all(any(target_os="linux",windows),feature="wasm-staging")))]

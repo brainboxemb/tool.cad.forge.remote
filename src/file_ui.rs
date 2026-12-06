@@ -74,17 +74,19 @@ impl Editor {
 
     pub(super) fn show_close_prompt(&mut self, ctx: &egui::Context) {
         if !self.close_prompt { return; }
-        let busy = self.operation_busy();
+        let busy = self.operation_busy() || self.project_busy();
         #[cfg(feature="incoming-mcp")]
         let busy = busy || self.incoming.assistant_busy();
         let dirty = self.document.any_dirty();
+        let project_dirty = self.project_dirty();
         let parameter_dirty = self.draft_dirty();
         let response = egui::Modal::new(egui::Id::new("close-application")).show(ctx, |ui| {
             ui.heading("Close Forge CAD Remote?");
             if busy {
                 ui.label("An operation is still running. The CAD, file or Assistant worker must finish before closing.");
-            } else if dirty {
-                ui.label("One or more Python tabs contain unsaved changes.");
+            } else if dirty || project_dirty {
+                if dirty { ui.label("One or more Python tabs contain unsaved changes."); }
+                if project_dirty { ui.label("Project settings have unsaved changes. Cancel and save them in Project Settings, or discard them."); }
             } else {
                 ui.label("The operation has finished. Close the application?");
             }
@@ -99,13 +101,13 @@ impl Editor {
                     "rect":{"x":cancel.rect.min.x,"y":cancel.rect.min.y,"width":cancel.rect.width(),"height":cancel.rect.height()}}));
                 if cancel.clicked() { action = 1; }
                 if !busy {
-                    if dirty {
+                    if dirty && !project_dirty {
                         let save = ui.button("Save all and close");
                         self.ui_controls.push(json!({"command":"ui.close_save","enabled":true,
                             "rect":{"x":save.rect.min.x,"y":save.rect.min.y,"width":save.rect.width(),"height":save.rect.height()}}));
                         if save.clicked() { action = 2; }
                     }
-                    let discard = ui.button(if dirty || parameter_dirty {"Discard and close"} else {"Close"});
+                    let discard = ui.button(if dirty || project_dirty || parameter_dirty {"Discard and close"} else {"Close"});
                     self.ui_controls.push(json!({"command":"ui.close_discard","enabled":true,
                         "rect":{"x":discard.rect.min.x,"y":discard.rect.min.y,"width":discard.rect.width(),"height":discard.rect.height()}}));
                     if discard.clicked() { action = 3; }

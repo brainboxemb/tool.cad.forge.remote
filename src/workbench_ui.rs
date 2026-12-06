@@ -18,7 +18,7 @@ impl eframe::App for Editor {
             let assistant_busy=self.incoming.assistant_busy();
             #[cfg(not(feature="incoming-mcp"))]
             let assistant_busy=false;
-            if !assistant_busy && self.file_pending.is_none() && (self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy())) {
+            if !assistant_busy && self.file_pending.is_none() && !self.project_busy() && (self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.project_dirty() && !self.draft_dirty() && !self.execution.busy())) {
                 return;
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -87,6 +87,18 @@ impl eframe::App for Editor {
                 ui.menu_button("File", |ui| {
                     self.command_button(ui, Command::New, &ctx);
                     self.command_button(ui, Command::Open, &ctx);
+                    if ui.add_enabled(self.enabled(Command::Open), egui::Button::new("Open Folder…")).clicked() {
+                        ui.close();
+                        self.open_explorer_folder(&ctx);
+                    }
+                    if ui.add_enabled(self.enabled(Command::Open), egui::Button::new("Open Project…")).clicked() {
+                        ui.close();
+                        self.open_project_dialog(&ctx);
+                    }
+                    if ui.add_enabled(self.enabled(Command::Open) && self.document.path().is_some(), egui::Button::new("Create Project…")).clicked() {
+                        ui.close();
+                        self.create_active_project(&ctx);
+                    }
                     self.command_button(ui, Command::Save, &ctx);
                     self.command_button(ui, Command::SaveAs, &ctx);
                     ui.separator();
@@ -108,6 +120,8 @@ impl eframe::App for Editor {
                     }
                 });
                 ui.menu_button("View", |ui| {
+                    if ui.button("Toggle Explorer").clicked() { self.toggle_explorer(); ui.close(); }
+                    if ui.button("Project Settings…").clicked() { self.open_active_project_settings(&ctx); ui.close(); }
                     if ui.button(if self.dock_expanded {"Collapse diagnostics"} else {"Expand diagnostics"}).clicked() {
                         self.dock_expanded = !self.dock_expanded;
                         ui.close();
@@ -219,11 +233,19 @@ impl eframe::App for Editor {
                 // The floating Assistant can cover the editor header. Keep
                 // revision-specific Problems reachable from the global status.
                 let validation=validation_ui::snapshot(self.validation.as_ref(), &self.document);
-                let r=ui.button(validation_ui::label(&validation))
+                let project_configured = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
+                let validation_label = if project_configured { "Project validation unavailable" } else { validation_ui::label(&validation) };
+                let r=ui.button(validation_label)
                     .on_hover_text("Open Problems for the active model revision; validation never runs CAD.");
                 self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),
                     "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                 if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
+                if let Some(Ok(Some(path))) = self.project_context() {
+                    let settings = ui.add_enabled(self.enabled(Command::Open),egui::Button::new("Project settings")).on_hover_text(path.display().to_string());
+                    self.ui_controls.push(json!({"command":"ui.project_settings","enabled":settings.enabled(),
+                        "rect":{"x":settings.rect.min.x,"y":settings.rect.min.y,"width":settings.rect.width(),"height":settings.rect.height()}}));
+                    if settings.clicked() { self.open_active_project_settings(&ctx); }
+                }
                 if self.draft_dirty(){
                     let count=self.parameter_state.draft().map_or(0,|d|d.pending().len());
                     ui.separator();
@@ -253,6 +275,8 @@ impl eframe::App for Editor {
                 self.incoming.applied(result.is_ok());
             }
         }
+        self.show_explorer(root, &ctx);
+        self.show_project(&ctx);
         let showing = self.dock_expanded;
         let mut toggle = false;
         let maximum = (root.available_height() - 150.0).max(155.0);
@@ -318,9 +342,15 @@ impl eframe::App for Editor {
                     OutputTab::Runs => super::run_history_ui::show(ui, &self.document, &self.execution,
                         &mut self.selected_run, &mut self.ui_controls),
                     OutputTab::Problems => {
+                        let project_blocked = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
+                        if project_blocked {
+                            ui.colored_label(ui.visuals().warn_fg_color, "Project model validation is not yet available.");
+                            ui.label("The current Runtime accepts a single source file. Project imports are not validated.");
+                        } else {
                         let blocked=!self.enabled(Command::SetSource);
                         if let Some(target)=validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls){
                             self.diagnostic_jump=Some(target);
+                        }
                         }
                         if self.validation.as_ref().is_some_and(|s|s.busy()){
                             ctx.request_repaint_after(std::time::Duration::from_millis(50));

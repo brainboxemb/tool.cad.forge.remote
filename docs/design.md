@@ -97,3 +97,7 @@ Follow the [shared Rust standard and Remote-specific transition](rust_standard.m
 - Main stable, dev active; independent accepted milestones merge into dev. No release without qualified exact artifacts and explicit approval.
 - Pin Forge, Runtime, Rust and SolidCraft; immutable source and lock identity must agree. Update modeling reference together with the runtime.
 - No new execution grants, consumer pin change, or removal of worker is implied by this design.
+
+## Local project descriptor (candidate, #268)
+
+`explorer.rs` / `explorer_ui.rs` own a bounded asynchronous directory inventory and local presentation only. `project.rs` / `project_ui.rs` own the optional versioned descriptor, association, explicit edit/save and project UI. These do not mutate the remote workspace grant or duplicate CBPF import resolution. Python entry files are opened through the existing guarded file transaction. A project with import paths must not run through the source-only Runtime; the shared Runtime multi-file request design is tracked in Runtime #125. See [Change 0268](changes/0268-project-explorer.md).

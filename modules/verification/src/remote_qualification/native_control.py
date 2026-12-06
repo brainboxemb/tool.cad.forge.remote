@@ -70,6 +70,9 @@ def main() -> None:
             XDG_CACHE_HOME=str(Path(workspace.name) / "cache"),
         )
     if not native_host:
+        # Project settings fixture is independent of the stub CAD execution.
+        descriptor = source_workspace / "proj.yml"
+        descriptor.write_text("schema: 1\nentry: model.py\n", encoding="utf-8")
         # The real MCP client talks to the same deterministic stdio peer as the core tests.
         # This is explicitly a stub scenario, not native geometry acceptance.
         peer = FIXTURES / "mcp_peer.py"
@@ -381,6 +384,56 @@ def main() -> None:
             lambda: rpc("ui.state"), lambda v: not v["reference_browser"]["open"], 10
         )
         assert rpc("editor.get_source") == reference_source
+        if not native_host:
+            # Exercise the actual graphical path list against a real descriptor.
+            click_stable_control(rpc, focus_editor(), "ui.project_settings")
+            wait_for(
+                lambda: rpc("ui.state"),
+                lambda v: v["project"]["loaded"]
+                and not v["project"]["busy"]
+                and v["explorer"]["loaded"],
+                15,
+            )
+            click_stable_control(rpc, focus_editor(), "ui.project_add")
+            wait_for(
+                lambda: rpc("ui.state"),
+                lambda v: v["project"]["dirty"] and v["project"]["path_count"] == 1,
+                10,
+            )
+            click_stable_control(rpc, focus_editor(), "ui.project_path.0")
+            subprocess.run(["xdotool", "key", "ctrl+a"], check=True)
+            subprocess.run(["xdotool", "type", "helpers/**"], check=True)
+            click_stable_control(rpc, focus_editor(), "ui.project_save")
+            wait_for(
+                lambda: rpc("ui.state"),
+                lambda v: not v["project"]["busy"] and not v["project"]["dirty"],
+                15,
+            )
+            assert "helpers/**" in descriptor.read_text(encoding="utf-8")
+            screenshot("native-project-settings.png")
+            click_stable_control(rpc, focus_editor(), "ui.project_close")
+            wait_for(lambda: rpc("ui.state"), lambda v: not v["project"]["visible"], 10)
+            click_stable_control(rpc, focus_editor(), "ui.project_settings")
+            wait_for(
+                lambda: rpc("ui.state"),
+                lambda v: v["project"]["visible"]
+                and not v["project"]["busy"]
+                and v["project"]["path_count"] == 1,
+                15,
+            )
+            click_stable_control(rpc, focus_editor(), "ui.project_remove.0")
+            click_stable_control(rpc, focus_editor(), "ui.project_save")
+            wait_for(
+                lambda: rpc("ui.state"),
+                lambda v: not v["project"]["busy"] and not v["project"]["dirty"],
+                15,
+            )
+            assert "helpers/**" not in descriptor.read_text(encoding="utf-8")
+            click_stable_control(rpc, focus_editor(), "ui.project_close")
+            click_stable_control(rpc, focus_editor(), "ui.explorer_hide")
+            descriptor.unlink()
+            assert rpc("editor.get_source") == reference_source
+            assert rpc("build.status")["state"] == "idle"
         # A separate X11 clipboard owner supplies text; paste using real keyboard input.
         saved = rpc("editor.get_source")
         first = rpc("editor.tabs")["active"]

@@ -149,3 +149,7 @@ If the exact dev run was narrative-only, absent or expired, complete the full pr
 ## CBPF namespace
 
 S110 uses the upstream `cbpf` import namespace, e.g. `from cbpf import Box`. Historical examples using `forge` refer to their original snapshots; current authored inputs use `cbpf`. Runtime pin and both locked Git host references must identify the same qualified revision. See [Change 0266](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/changes/0266-cbpf-step0110.md) for exact evidence.
+
+## Project Explorer verification (candidate)
+
+The headless fast profile covers the Explorer inventory and project descriptor parse, association and save behavior. The existing `ui` profile is required for GUI compilation and regression acceptance; the independent WASM CAD lock must also be validated because the project parser is a shared core dependency. Multi-file Runtime validation/execution is not accepted by these tests. See [Change 0268](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/changes/0268-project-explorer.md).

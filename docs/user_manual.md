@@ -84,3 +84,20 @@ Klik bij een diagnose met een geldige bronregel op **Go to line**. De editor sel
 ## CBPF Step0110
 
 De actuele S110-kandidaat gebruikt de Python-package `cbpf`: schrijf bijvoorbeeld `from cbpf import Box`. Bestaande scripts met `from forge import ...` moeten de import aanpassen. De API-referentie volgt de exacte upstream snapshot. Nieuwe drawing- en importpadfuncties zijn niet automatisch als Remote-functionaliteit gekwalificeerd. Raadpleeg de manifestidentiteit van het daadwerkelijke pakket.
+
+## Local Explorer (candidate)
+
+Use File > Open Folder to select a local folder, then expand directories and double-click a Python file to open it in a normal editor tab. View > Toggle Explorer hides or restores the resizable panel. Refresh rescans the directory; the active document is highlighted when visible. The inventory excludes symlinks, common generated directories and is bounded; a warning indicates a partial inventory. Existing tabs remain open when changing folders. This local view does not grant remote or Assistant file access.
+
+A project descriptor lives at `cbpf/proj.yml` next to `model.py`:
+
+```yaml
+schema: 1
+entry: model.py
+import_paths:
+  - ../../../components/**/cbpf
+```
+
+File > Open Project loads the specified entry into a normal Python tab and opens its directory in Explorer (an existing enclosing Explorer root is retained). Double-click proj.yml in Explorer or choose View > Project Settings for the active script. File > Create Project creates an adjacent proj.yml for a saved script without replacing an existing descriptor. Project Settings contains the entry script and ordered import paths. Add path allows typed relative paths and wildcard patterns; Browse or Add folder converts a selected directory to a portable relative path. Remove deletes a row and arrows change precedence. Save validates changed settings and refuses an externally changed file. There is no separate YAML editor: proj.yml is the storage format. Saving changed settings rewrites the descriptor in standard YAML format and does not retain comments; unchanged settings are not rewritten. Use an external text editor for manual YAML edits. Paths are relative to the descriptor. The nearest descriptor inside the selected local Explorer folder is associated with a script; without an Explorer root only an adjacent descriptor is considered.
+
+Project model validation and Run with nonempty import paths are explicitly unsupported until the shared Runtime accepts multi-file inputs. A project with no configured import paths can still use the existing source-only Run. No project grants remote or Assistant file access. The Explorer shows local files only; importing modules remains a separate Runtime operation.
