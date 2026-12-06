@@ -197,14 +197,20 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
-                self.project_runtime_ready()?;
                 #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
                 if self.execution.mode().uses_staged_run(){
-                    let (run_id,request)=self.execution.begin_staged_model_run(&self.document.active_model())?;
+                    if remote{return Err("Isolated project Run requires local action".into());}
+                    let project=self.capture_project_run()?;
+                    let model=self.document.active_model();
+                    let (run_id,request)=match project{
+                        Some(project)=>self.execution.begin_staged_project_run(&model,project)?,
+                        None=>self.execution.begin_staged_model_run(&model)?,
+                    };
                     self.prepare_run(run_id);
                     self.start_staged(request,ctx)?;
                     return Ok(self.execution.build_status());
                 }
+                self.project_runtime_ready()?;
                 let (run_id,work) = self.execution.begin_model_run(&self.document.active_model())?;
                 self.prepare_run(run_id);
                 self.start(work, ctx)?;
