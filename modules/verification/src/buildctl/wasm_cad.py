@@ -22,6 +22,36 @@ OUTPUT = ROOT / "build"
 LOCK = QUALIFICATION / "Cargo.lock"
 PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
 
+PROJECT_CASES = [
+    "project-source",
+    "project-helper-overlay",
+    "project-missing-import",
+]
+PUBLICATION_CASES = [
+    "source-stale",
+    "permission-revoked",
+    "wrong-owner",
+    "owner-lost",
+    "desktop-stale",
+    "publish",
+    "job-publish",
+    "job-denied",
+    "job-owner-lost",
+]
+PUBLICATION_OUTCOMES = [False, False, False, False, False, True, True, False, False]
+EDITOR_CASES = [
+    "local-box",
+    "remote-denied",
+    "unsupported-no-publication",
+    "local-recovery",
+    "local-catalog-box",
+    "local-catalog-height-variant",
+    "local-project",
+    "local-project-unsaved-helper",
+    "local-project-missing-import",
+]
+
+
 
 def digest(path: Path) -> str:
     """Return the SHA-256 digest of the supplied file."""
@@ -274,13 +304,14 @@ def verify_named_results(actual: dict) -> list[str]:
     return expected
 
 
-def execution_identity() -> tuple[Path, dict, dict]:
+def execution_identity(root: Path = ROOT) -> tuple[Path, dict, dict]:
     """Read and verify the exact prepared execution guest before embedding it."""
-    dynamic = RUNTIME / "build/forge_execution.wasm"
+    runtime = root / ".deps/forge-runtime"
+    dynamic = runtime / "build/forge_execution.wasm"
     # The upstream dynamic qualification built the exact public execution guest.
     # Require the manifest's full pinned identity and actual module/lock digest.
-    build_identity = json.loads((OUTPUT / "build-identity.json").read_text())
-    identity = json.loads((RUNTIME / "build/execution-guest.json").read_text())
+    build_identity = json.loads((root / "build/build-identity.json").read_text())
+    identity = json.loads((runtime / "build/execution-guest.json").read_text())
     if (
         identity["schema"] != 1
         or identity["guest"] != dynamic.name
@@ -291,7 +322,7 @@ def execution_identity() -> tuple[Path, dict, dict]:
             "sha256": digest(dynamic),
             "abi": 3,
         }
-        or identity["lock_sha256"] != digest(RUNTIME / "Cargo.lock")
+        or identity["lock_sha256"] != digest(runtime / "Cargo.lock")
     ):
         raise ValueError("Public execution guest identity mismatch")
     identity["forge_step"] = build_identity["forge"]["step"]
@@ -533,11 +564,7 @@ def test(cli: Path, editor: Path | None = None) -> None:
     ):
         raise ValueError("Incomplete authored catalog Runtime evidence")
     project_rows = actual["project_cases"]
-    project_cases = [
-        "project-source",
-        "project-helper-overlay",
-        "project-missing-import",
-    ]
+    project_cases = PROJECT_CASES
     if (
         [r["name"] for r in project_rows] != project_cases
         or [r["volume_mm3"] for r in project_rows[:2]] != [600, 900]
@@ -629,27 +656,18 @@ def test(cli: Path, editor: Path | None = None) -> None:
         timeout=260,
     )
     publication = json.loads(publication_report.read_text())
-    publication_cases = [
-        "source-stale",
-        "permission-revoked",
-        "wrong-owner",
-        "owner-lost",
-        "desktop-stale",
-        "publish",
-        "job-publish",
-        "job-denied",
-        "job-owner-lost",
-    ]
+    publication_cases = PUBLICATION_CASES
     if (
         publication["result"] != "passed"
         or [r["case"] for r in publication["cases"]] != publication_cases
         or [r["published"] for r in publication["cases"]]
-        != [False, False, False, False, False, True, True, False, False]
+        != PUBLICATION_OUTCOMES
         or not all(r["original_preserved"] is True for r in publication["cases"])
     ):
         raise ValueError("Incomplete actual desktop publication evidence")
     editor_report = OUTPUT / "wasm-editor-results.json"
     editor_report.unlink(missing_ok=True)
+    (OUTPUT / "wasm-editor.png").unlink(missing_ok=True)
     command(
         *gui_prefix,
         sys.executable,
@@ -664,17 +682,7 @@ def test(cli: Path, editor: Path | None = None) -> None:
         timeout=420,
     )
     editor_evidence = json.loads(editor_report.read_text())
-    if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [
-        "local-box",
-        "remote-denied",
-        "unsupported-no-publication",
-        "local-recovery",
-        "local-catalog-box",
-        "local-catalog-height-variant",
-        "local-project",
-        "local-project-unsaved-helper",
-        "local-project-missing-import",
-    ]:
+    if editor_evidence["result"] != "passed" or editor_evidence["cases"] != EDITOR_CASES:
         raise ValueError("Incomplete actual editor Run qualification")
     if digest(LOCK) != before or digest(editor) != editor_digest:
         raise ValueError("Qualification changed experimental lock or exact editor")
@@ -709,6 +717,56 @@ def test(cli: Path, editor: Path | None = None) -> None:
         ),
         encoding="utf-8",
     )
+
+
+def verify_integrated_preview(
+    root: Path, binary: Path, build_identity: dict, system: str
+) -> dict:
+    """Reject packaging without real, exact-binary integrated WASM acceptance."""
+    output = root / "build"
+    proof = json.loads((output / "wasm-cad-verification.json").read_text())
+    _, expected, prepared_build = execution_identity(root)
+    if (
+        system not in {"Linux", "Windows"}
+        or prepared_build != build_identity
+        or proof.get("platform") != system
+        or proof.get("build_identity") != build_identity
+        or proof.get("result") != "passed"
+        or proof.get("integrated") is not True
+        or proof.get("editor_sha256") != digest(binary)
+        or proof.get("editor_identity") != expected
+        or proof.get("project_cases") != PROJECT_CASES
+        or proof.get("publication_cases") != PUBLICATION_CASES
+        or proof.get("desktop_publication") == "not tested"
+    ):
+        raise ValueError("Missing or mismatched integrated WASM qualification")
+    for filename, key in (
+        ("wasm-publication-results.json", "publication_report_sha256"),
+        ("wasm-editor-results.json", "editor_report_sha256"),
+        ("wasm-editor.png", "editor_screenshot_sha256"),
+    ):
+        if digest(output / filename) != proof.get(key):
+            raise ValueError(f"WASM evidence changed: {filename}")
+    publication = json.loads((output / "wasm-publication-results.json").read_text())
+    editor = json.loads((output / "wasm-editor-results.json").read_text())
+    if (
+        publication.get("result") != "passed"
+        or [r["case"] for r in publication["cases"]] != PUBLICATION_CASES
+        or [r["published"] for r in publication["cases"]] != PUBLICATION_OUTCOMES
+        or not all(r["original_preserved"] is True for r in publication["cases"])
+        or editor.get("result") != "passed"
+        or editor.get("cases") != EDITOR_CASES
+        or not (output / "wasm-editor.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    ):
+        raise ValueError("Incomplete actual integrated editor or publication cases")
+    embedded = json.loads(
+        subprocess.check_output(
+            [str(binary.resolve()), "--wasm-identity-json"], timeout=15
+        )
+    )
+    if embedded != expected:
+        raise ValueError("Packaged editor execution guest identity mismatch")
+    return proof
 
 
 def main() -> None:
