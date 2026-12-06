@@ -15,3 +15,7 @@ Windows: automatische native geometrie en ACP-procestests zijn geen handmatige G
 ## Validatie
 
 Laat de twee executables naast elkaar staan. De standalone `forge-validation-worker` bevat dezelfde Forge DEV-snapshot als de applicatie en draait zonder CAD-verbinding. Syntax wordt na bronwijzigingen automatisch gecontroleerd. Klik op de validatiestatus bij de bronnaam of in de statusbalk om Problems te openen; Validate model controleert de Forge-modelsemantiek in de geïsoleerde runtime. De Assistant kan dezelfde controle via `model_validate(model_id, revision)` aanvragen, de diagnose lezen en de bron corrigeren. Geen CAD-uitvoering, opslag of nieuwe SolidCraft-tab is onderdeel van validatie. Unavailable betekent dat er geen betrouwbaar resultaat is. De manifesten bevatten identiteit en checksums van beide executables en de acceptatietest. Dit blijft een ontwikkelpreview; volledige distributielicentieaudit is vereist voor een release.
+
+## Projecten
+
+Open `examples/projects/simple_box/cbpf/proj.yml` via File > Open Project. Open Problems en klik **Validate project**. Wijzig daarna Helper.py zonder op te slaan, selecteer model.py opnieuw en valideer. Gebruik een bovenliggende Explorer-map voor gedeelde imports uit andere modelmappen. De gewone portable preview ondersteunt projectvalidatie, niet WASM Project Run; Windows-uitvoering van meerdere bestanden is nog niet gekwalificeerd.

@@ -188,6 +188,7 @@ def package(
     (examples / "invalid_box.py").write_text(
         "from cbpf import Box\nmodel = Box(0, 10, 5)\n", encoding="utf-8"
     )
+    shutil.copytree(root / "tests/fixtures/projects", examples / "projects")
     version = package_version(root)
     manifest = {
         "status": "experimental-native-preview",

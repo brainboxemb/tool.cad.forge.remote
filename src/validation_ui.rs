@@ -33,12 +33,54 @@ pub fn label(status:&Value)->&'static str{
     }
 }
 
+/// Local project diagnostics must never be used by the remote observation API.
+fn project_snapshot(service:Option<&ValidationService>,workspace:&Workspace)->Value{
+    let model=workspace.active_summary();
+    validation::observation(model.id,model.revision,service.and_then(|s|s.project_state(workspace)))
+}
+
+pub fn project_label(service:Option<&ValidationService>,workspace:&Workspace)->&'static str{
+    if !service.is_some_and(ValidationService::supports_project){return "Project validation unavailable";}
+    let status=project_snapshot(service,workspace);
+    match (status["status"].as_str(),status["stage"].as_str()){
+        (Some("pending"|"checking"),_)=>"Validating project…",
+        (Some("valid"),Some("model"))=>"Project valid",
+        (Some("invalid"),_)=>"Project problems",
+        _=>"Validate project",
+    }
+}
+
+pub fn show_project(ui:&mut egui::Ui,workspace:&Workspace,root:Option<&std::path::Path>,
+    service:Option<&mut ValidationService>,blocked:bool,controls:&mut Vec<Value>)
+    ->Option<forge_cad_remote::diagnostic_navigation::Target>{
+    let mut service=service;
+    let status=project_snapshot(service.as_deref(),workspace);
+    let supported=service.as_deref().is_some_and(ValidationService::supports_project);
+    let running=matches!(status["status"].as_str(),Some("pending"|"checking"));
+    ui.horizontal_wrapped(|ui|{
+        ui.strong(project_label(service.as_deref(),workspace));
+        let r=ui.add_enabled(supported&&!blocked&&!running,egui::Button::new("Validate project"))
+            .on_hover_text("Check the entry and its imports in the isolated Runtime without executing CAD.");
+        controls.push(json!({"command":"ui.validate_project","enabled":r.enabled(),
+            "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
+        if r.clicked(){
+            let result=forge_cad_remote::project::ProjectInputs::capture(workspace,root)
+                .and_then(|input|input.ok_or_else(||"No project associated with the active script".to_owned()))
+                .and_then(|input|service.as_deref_mut().ok_or("Project validation unavailable".to_owned())?
+                    .request_project(workspace,input,std::time::Instant::now()));
+            if let Err(message)=result{ui.colored_label(ui.visuals().warn_fg_color,message);}
+        }
+    });
+    ui.small("Local project snapshot including unsaved helper edits. Revalidate after external file changes. CAD execution is separate.");
+    if !supported{ui.label("A project-capable isolated validator is not included in this build.");}
+    show_diagnostics(ui,workspace,&status,blocked,controls)
+}
+
 pub fn show(ui:&mut egui::Ui,workspace:&Workspace,service:Option<&mut ValidationService>,
     blocked:bool,controls:&mut Vec<Value>)->Option<forge_cad_remote::diagnostic_navigation::Target>{
     let model=workspace.active_model();
     let mut service=service;
     let status=snapshot(service.as_deref(),workspace);
-    let mut jump=None;
     ui.horizontal_wrapped(|ui|{
         ui.strong(label(&status));
         ui.label(format!("{} · revision {}",model.summary.name,model.summary.revision));
@@ -60,6 +102,12 @@ pub fn show(ui:&mut egui::Ui,workspace:&Workspace,service:Option<&mut Validation
     if service.is_none(){
         ui.label("The isolated validation worker is not included in this build, or its version is incompatible.");
     }
+    show_diagnostics(ui,workspace,&status,blocked,controls)
+}
+
+fn show_diagnostics(ui:&mut egui::Ui,workspace:&Workspace,status:&Value,blocked:bool,
+    controls:&mut Vec<Value>)->Option<forge_cad_remote::diagnostic_navigation::Target>{
+    let mut jump=None;
     if let Some(message)=status["message"].as_str(){
         ui.add(egui::Label::new(message).selectable(true).wrap());
     }
@@ -70,7 +118,7 @@ pub fn show(ui:&mut egui::Ui,workspace:&Workspace,service:Option<&mut Validation
                 ui.colored_label(ui.visuals().error_fg_color,row["code"].as_str().unwrap_or("Validation error"));
                 if let Some(line)=row["line"].as_u64(){
                     ui.label(match row["column"].as_u64(){Some(column)=>format!("Line {line}, column {column}"),None=>format!("Line {line}")});
-                    if let Some(target)=forge_cad_remote::diagnostic_navigation::Target::from_row(workspace,&status,index){
+                    if let Some(target)=forge_cad_remote::diagnostic_navigation::Target::from_row(workspace,status,index){
                         let r=ui.add_enabled(!blocked,egui::Button::new("Go to line"));
                         if ui.is_rect_visible(r.rect){
                             controls.push(json!({"command":format!("ui.diagnostic_jump.{index}"),"enabled":r.enabled(),

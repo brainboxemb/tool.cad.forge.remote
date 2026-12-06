@@ -159,6 +159,11 @@ class PreviewTests(unittest.TestCase):
             )
             (root / "tests/fixtures/models").mkdir(parents=True)
             (root / "tests/fixtures/models/parameter_box.py").write_text("# Example")
+            project = root / "tests/fixtures/projects/simple_box/cbpf"
+            project.mkdir(parents=True)
+            (project / "proj.yml").write_text("schema: 1\nentry: model.py\n")
+            (project / "model.py").write_text("import Helper\n")
+            (project / "Helper.py").write_text("value = 1\n")
             (root / "build").mkdir()
             _, runtime_revision, original = _notice_fixture(root)
             identity = {
@@ -196,6 +201,11 @@ class PreviewTests(unittest.TestCase):
             )
             self.assertTrue((output / "examples/box.py").is_file())
             self.assertTrue((output / "examples/invalid_box.py").is_file())
+            for name in ("proj.yml", "model.py", "Helper.py"):
+                self.assertEqual(
+                    (output / "examples/projects/simple_box/cbpf" / name).read_bytes(),
+                    (project / name).read_bytes(),
+                )
             self.assertTrue((output / "manifest.json").is_file())
             package_checksums.verify(output)
             self.assertEqual(
