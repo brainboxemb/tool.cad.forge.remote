@@ -175,6 +175,8 @@ def rust_cache_lane(actions: Iterable[str]) -> str:
     if "dependency-licenses" in actions:
         return "dependency-metadata"
     if "desktop-build" in actions:
+        if "prepare-wasm-preview" in actions:
+            return "full-wasm-v1"
         return "full" if assistant_desktop(actions) else "full-native-v1"
     if "prepare-linked-validation" in actions:
         return "ui-mcp-linked-v1"
