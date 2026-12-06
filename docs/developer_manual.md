@@ -147,4 +147,4 @@ If the exact dev run was narrative-only, absent or expired, complete the full pr
 
 ## Project Explorer verification (candidate)
 
-The headless fast profile covers the Explorer inventory and project descriptor parse, association and save behavior. The existing `ui` profile is required for GUI compilation and regression acceptance; the independent WASM CAD lock must also be validated because the project parser is a shared core dependency. Multi-file Runtime validation/execution is not accepted by these tests. See [Change 0268](changes/0268-project-explorer.md).
+The headless fast profile covers the Explorer inventory and project descriptor parse, association and save behavior. The existing `ui` profile is required for GUI compilation and regression acceptance; the independent WASM CAD lock must also be validated because the project parser is a shared core dependency. Multi-file Runtime validation/execution is not accepted by these tests. See [Change 0268](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/changes/0268-project-explorer.md).
