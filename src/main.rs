@@ -7,6 +7,7 @@ mod parameter_ui;
 mod validation_ui;
 mod communication_ui;
 mod file_ui;
+mod explorer_ui;
 mod execution_ui;
 mod source_ui;
 mod workbench_ui;
@@ -39,6 +40,7 @@ struct Editor {
     output: String,
     pending: Option<ExecutionJob>,
     file_pending: Option<file_ui::PendingFile>,
+    explorer: explorer_ui::Explorer,
     trace: String,
     trace_rows: communication::Snapshot,
     parameter_state: ParameterState,
@@ -82,6 +84,7 @@ impl Default for Editor {
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
             file_pending: None,
+            explorer: Default::default(),
             trace: String::new(),
             trace_rows: Default::default(),
             parameter_state: ParameterState::default(),
