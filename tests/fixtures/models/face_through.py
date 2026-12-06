@@ -1,4 +1,4 @@
-from forge import Box, Circle2D, Faces, Sketch
+from cbpf import Box, Circle2D, Faces, Sketch
 
 plate = Box(60, 40, 10)
 with Sketch(plane=plate.face(Faces.TOP)) as sketch:

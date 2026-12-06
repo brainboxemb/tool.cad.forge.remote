@@ -1,4 +1,4 @@
-from forge import Axis, Box
+from cbpf import Axis, Box
 
 count_count = 4
 angle_deg = 360

@@ -625,7 +625,7 @@ def main() -> None:
         click("ui.assistant_close")
         wait(status, lambda v: not v["assistant"]["open"])
         case("assistant-local-discovery-no-grant")
-        source = "# shared café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
+        source = "# shared café\nfrom cbpf import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
         rpc(
             "editor.set_source",
             {"source": "# private tab", "expected_revision": 0, "replace_dirty": False},
@@ -934,7 +934,7 @@ def main() -> None:
         assert rpc("editor.get_source") == original
         case("proposal-local-reject")
         peer = enable(True, True)
-        candidate = "# AI source café\nfrom forge import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
+        candidate = "# AI source café\nfrom cbpf import Box\n# region Model\nmodel = Box(20,10,5)\n# endregion\n"
         accepted = call(peer, "editor_propose", proposal_args(candidate))
         wait(status, lambda v: v["proposal_pending"])
         assert rpc("editor.get_source") == original

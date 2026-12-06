@@ -111,14 +111,14 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
     let binding=DesktopBinding{document_id:"source-original".into(),revision:9};
     // These sources arrive at runtime in the same compiled guest. The second
     // model has a different name and dimensions, not a precompiled fixture.
-    let first="from forge import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
-    let second="from forge import Box\nmodel = Box(17,21,3,name='OtherBody')\n";
-    let symbolic="from forge import Box\nw = 17\nd = 21\nh = 3\nmodel = Box(w,d,h,name='OtherBody')\n";
-    let denial="from forge import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let first="from cbpf import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let second="from cbpf import Box\nmodel = Box(17,21,3,name='OtherBody')\n";
+    let symbolic="from cbpf import Box\nw = 17\nd = 21\nh = 3\nmodel = Box(w,d,h,name='OtherBody')\n";
+    let denial="from cbpf import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
     for (name,source,body,volume,expected,stale) in [
         ("source-a",first,"FixtureBody",24000.0,None,false),
         ("source-b",second,"OtherBody",1071.0,None,false),
-        ("source-syntax-error","from forge import Box\nmodel = Box(\n","",0.0,Some(Failure::Guest),false),
+        ("source-syntax-error","from cbpf import Box\nmodel = Box(\n","",0.0,Some(Failure::Guest),false),
         ("source-caught-denial",denial,"",0.0,Some(Failure::Policy),false),
         ("source-stale",second,"OtherBody",1071.0,Some(Failure::Stale),true),
         ("source-fresh-recovery",second,"OtherBody",1071.0,None,false),
