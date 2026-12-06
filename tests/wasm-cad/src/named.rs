@@ -39,11 +39,11 @@ impl StagePeer<NamedCommand> for Peer {
 
 pub(super) fn qualify(host:&mut SourcePythonHost,cli:&Path,report:&mut Value)->Result<(),String> {
     let (contract,schemas)=reviewed()?;
-    let box_source="from forge import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
-    let sphere_source="from forge import Sphere\nmodel = Sphere(r=5,name='RoundBody').move(x=12,y=-3,z=7)\n";
-    let mixed="from forge import Box, Sphere\nplate = Box(60,40,10,name='FixtureBody')\nball = Sphere(r=5,name='RoundBody').move(x=80,y=-3,z=7)\n";
-    let denied="from forge import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
-    let duplicate=r#"from forge import Sphere
+    let box_source="from cbpf import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let sphere_source="from cbpf import Sphere\nmodel = Sphere(r=5,name='RoundBody').move(x=12,y=-3,z=7)\n";
+    let mixed="from cbpf import Box, Sphere\nplate = Box(60,40,10,name='FixtureBody')\nball = Sphere(r=5,name='RoundBody').move(x=80,y=-3,z=7)\n";
+    let denied="from cbpf import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let duplicate=r#"from cbpf import Sphere
 from _forge_host import call
 try:
     call('solid.sphere','{"radius":3,"radius":4,"center":[0,0,0],"body_name":"RoundBody","operation":"new"}')
@@ -169,7 +169,7 @@ pub(super) fn qualify_publication(host:SourcePythonHost,cli:&Path,port:u16,repor
     };
     let create=||->Result<Workspace,String>{
         let mut w=Workspace::default();
-        w.set_source("from forge import Box\nmodel = Box(60,40,10,name='FixtureBody')\n",w.revision(),true)?;
+        w.set_source("from cbpf import Box\nmodel = Box(60,40,10,name='FixtureBody')\n",w.revision(),true)?;
         Ok(w)
     };
     let revision=||fixture_cad(port,"document.revision",json!({}));
@@ -419,11 +419,11 @@ pub(super) fn qualify_generic(module:&Path,cli:&Path,report:&mut Value)->Result<
     if load_runtime(&bytes,&wrong).is_ok(){return Err("Wrong execution ABI accepted".into());}
     let mut runtime=load_runtime(&bytes,&manifest["identity"])?;
     let (contract,schemas)=forge_cad_remote::wasm_contract::reviewed()?;
-    let box_source="from forge import Box\nprint('generic-runtime-output')\nmodel = Box(60,40,10,name='FixtureBody')\n";
-    let sphere_source="from forge import Sphere\nmodel = Sphere(r=5,name='RoundBody').move(x=12,y=-3,z=7)\n";
-    let mixed="from forge import Box, Sphere\nplate = Box(60,40,10,name='FixtureBody')\nball = Sphere(r=5,name='RoundBody').move(x=80,y=-3,z=7)\n";
-    let denied="from forge import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
-    let duplicate=r#"from forge import Sphere
+    let box_source="from cbpf import Box\nprint('generic-runtime-output')\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let sphere_source="from cbpf import Sphere\nmodel = Sphere(r=5,name='RoundBody').move(x=12,y=-3,z=7)\n";
+    let mixed="from cbpf import Box, Sphere\nplate = Box(60,40,10,name='FixtureBody')\nball = Sphere(r=5,name='RoundBody').move(x=80,y=-3,z=7)\n";
+    let denied="from cbpf import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let duplicate=r#"from cbpf import Sphere
 from _forge_host import call
 try:
     call('solid.sphere','{"radius":3,"radius":4,"center":[0,0,0],"body_name":"RoundBody","operation":"new"}')
