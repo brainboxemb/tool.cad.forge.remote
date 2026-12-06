@@ -31,10 +31,7 @@ def stable_center(
                 and current[0] > previous[0]
                 and current[1] == previous[1]
             ):
-                return (
-                    rect["x"] + rect["width"] / 2,
-                    rect["y"] + rect["height"] / 2,
-                )
+                return (rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2)
             previous = current
         else:
             previous = None
@@ -42,7 +39,7 @@ def stable_center(
     raise TimeoutError(f"Enabled control did not settle: {name}")
 
 
-def focus_editor(pid: int):
+def focus_editor(pid: int) -> str | tuple[int, int]:
     """Focus the actual editor process, never an unrelated matching title."""
     if os.name == "nt":
         return _WindowsInput().focus(pid)
@@ -58,14 +55,15 @@ def focus_editor(pid: int):
         ],
         text=True,
     ).splitlines()[0]
-    subprocess.run(
-        ["xdotool", "windowraise", window, "windowfocus", window], check=True
-    )
+    subprocess.run(["xdotool", "windowraise", window, "windowfocus", window], check=True)
     return window
 
 
 def click_control(
-    rpc: Callable[..., dict], window, name: str, timeout: float = 10
+    rpc: Callable[..., dict],
+    window: str | tuple[int, int],
+    name: str,
+    timeout: float = 10,
 ) -> None:
     """Perform exactly one physical click, never an execution RPC."""
     x, y = stable_center(rpc, name, timeout)
@@ -88,7 +86,7 @@ def click_control(
 
 
 class _WindowsInput(Desktop):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.bind("IsIconic", [wintypes.HWND], wintypes.BOOL)
         self.bind("ShowWindow", [wintypes.HWND, ctypes.c_int], wintypes.BOOL)
@@ -147,8 +145,7 @@ class _WindowsInput(Desktop):
             if not self.api.GetClientRect(window, ctypes.byref(rect)):
                 raise OSError("Cannot read editor client rectangle")
             if not (
-                rect.left <= point.x < rect.right
-                and rect.top <= point.y < rect.bottom
+                rect.left <= point.x < rect.right and rect.top <= point.y < rect.bottom
             ):
                 raise RuntimeError("Editor target is outside the visible client")
             if not self.api.ClientToScreen(window, ctypes.byref(point)):
