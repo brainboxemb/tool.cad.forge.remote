@@ -117,22 +117,6 @@ def promotion_run(root: Path, plan: dict) -> int | None:
         return None
 
 
-def _git(root: Path, *args: str) -> str:
-    """Read immutable Git identity without modifying the checkout."""
-    return subprocess.check_output(
-        ["git", *args], cwd=root, text=True, timeout=10
-    ).strip()
-
-
-def _actions_api(repo: str, endpoint: str) -> dict:
-    """Read the repository's existing Actions metadata using GitHub CLI."""
-    return json.loads(
-        subprocess.check_output(
-            ["gh", "api", f"repos/{repo}/{endpoint}"], text=True, timeout=20
-        )
-    )
-
-
 def dispatch_profile(config: dict, requested: str, target: str) -> str:
     """Resolve an explicitly selected runner without a separate planning job."""
     profile = requested or config["selected_profile"]
@@ -373,3 +357,19 @@ def _shared_input_cache(
         json.dumps(identity, sort_keys=True).encode("utf-8")
     ).hexdigest()
     return key, paths
+
+
+def _git(root: Path, *args: str) -> str:
+    """Read immutable Git identity without modifying the checkout."""
+    return subprocess.check_output(
+        ["git", *args], cwd=root, text=True, timeout=10
+    ).strip()
+
+
+def _actions_api(repo: str, endpoint: str) -> dict:
+    """Read the repository's existing Actions metadata using GitHub CLI."""
+    return json.loads(
+        subprocess.check_output(
+            ["gh", "api", f"repos/{repo}/{endpoint}"], text=True, timeout=20
+        )
+    )
