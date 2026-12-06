@@ -339,9 +339,9 @@ mod tests {
         let mut session = open("success").unwrap();
         let expected = session.status().unwrap();
         assert_eq!(expected.document_id, "stub-document");
-        assert!(session.build("from forge import Box", &expected).is_ok());
+        assert!(session.build("from cbpf import Box", &expected).is_ok());
         let stale = Token { document_id:expected.document_id, revision:"stale".into(), host_build: None };
-        assert!(session.build("from forge import Box", &stale).unwrap_err().contains("changed"));
+        assert!(session.build("from cbpf import Box", &stale).unwrap_err().contains("changed"));
         assert!(open("missing-tool").is_err());
         assert!(open("bad-protocol").is_err());
         assert!(open("wrong-id").is_err());
@@ -350,7 +350,7 @@ mod tests {
         assert!(!error.contains(&"a".repeat(64)), "{error}");
         let mut rejected = open("reject-build").unwrap();
         let expected = rejected.status().unwrap();
-        assert!(rejected.build("from forge import Box", &expected).is_err());
+        assert!(rejected.build("from cbpf import Box", &expected).is_err());
     }
 
     #[test]

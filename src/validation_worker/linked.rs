@@ -67,7 +67,7 @@ mod tests{
             (Mode::Syntax,write.as_str(),"syntax_valid"),
             (Mode::Model,good,"model_valid"),
             (Mode::Model,"from cbpf import MissingSymbol\n","model_invalid"),
-            (Mode::Model,"import forge\nmodel = forge.box(80,40,5)\n","model_invalid"),
+            (Mode::Model,"import cbpf\nmodel = cbpf.box(80,40,5)\n","model_invalid"),
             (Mode::Model,"from cbpf import Box\nmodel = Box(0,2,3)\n","model_invalid"),
             (Mode::Model,loop_source.as_str(),"model_unavailable"),
             (Mode::Model,good,"model_valid"),
