@@ -8,6 +8,7 @@ mod validation_ui;
 mod communication_ui;
 mod file_ui;
 mod explorer_ui;
+mod project_ui;
 mod execution_ui;
 mod source_ui;
 mod workbench_ui;
@@ -41,6 +42,7 @@ struct Editor {
     pending: Option<ExecutionJob>,
     file_pending: Option<file_ui::PendingFile>,
     explorer: explorer_ui::Explorer,
+    project_panel: project_ui::ProjectPanel,
     trace: String,
     trace_rows: communication::Snapshot,
     parameter_state: ParameterState,
@@ -85,6 +87,7 @@ impl Default for Editor {
             pending: None,
             file_pending: None,
             explorer: Default::default(),
+            project_panel: Default::default(),
             trace: String::new(),
             trace_rows: Default::default(),
             parameter_state: ParameterState::default(),
@@ -194,6 +197,7 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
+                self.project_runtime_ready()?;
                 #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
                 if self.execution.mode().uses_staged_run(){
                     let (run_id,request)=self.execution.begin_staged_model_run(&self.document.active_model())?;
