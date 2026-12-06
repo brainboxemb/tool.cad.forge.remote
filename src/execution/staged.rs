@@ -171,6 +171,31 @@ mod tests{
         e
     }
     #[test]
+    fn project_context_requires_current_workspace_and_selected_root(){
+        let folder=tempfile::tempdir().unwrap();
+        let root=folder.path().canonicalize().unwrap();
+        let base=root.join("project");
+        std::fs::create_dir(&base).unwrap();
+        let entry=base.join("model.py");
+        let helper=base.join("Helper.py");
+        std::fs::write(&entry,"import Helper\n").unwrap();
+        std::fs::write(&helper,"pass\n").unwrap();
+        std::fs::write(base.join("proj.yml"),"schema: 1\nentry: model.py\nimport_paths: [.]\n").unwrap();
+        let mut w=Workspace::default();
+        w.open(entry.clone()).unwrap();
+        let entry_id=w.active_id();
+        w.open(helper).unwrap();
+        w.select(entry_id).unwrap();
+        let project=ProjectInputs::capture(&w,Some(&root)).unwrap().unwrap();
+        assert!(check_project_context(Some(&project),Some((w.revision(),Some(&root)))).is_ok());
+        assert!(check_project_context(Some(&project),None).is_err());
+        assert!(check_project_context(Some(&project),Some((w.revision(),Some(&base)))).is_err());
+        let helper_model=w.models().into_iter().find(|m|m.id.0!=entry_id).unwrap();
+        w.update_model(helper_model.id,helper_model.revision,"changed",Origin::Local).unwrap();
+        assert!(check_project_context(Some(&project),Some((w.revision(),Some(&root)))).is_err());
+        assert!(check_project_context(None,None).is_ok());
+    }
+    #[test]
     fn dropping_owner_revokes_even_an_authorized_request(){
         let mut w=Workspace::default();
         w.set_source("model = Box(1,2,3)",w.revision(),true).unwrap();
