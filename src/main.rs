@@ -36,7 +36,7 @@ struct Editor {
     document: Workspace,
     validation: Option<forge_cad_remote::validation::ValidationService>,
     execution: Execution,
-    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
     wasm_backend:forge_cad_remote::wasm_preview::PreviewBackend,
     output: String,
     pending: Option<ExecutionJob>,
@@ -81,7 +81,7 @@ impl Default for Editor {
             document: Workspace::default(),
             validation: validation_ui::installed(),
             execution: Execution::default(),
-            #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
             wasm_backend:Default::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
@@ -153,7 +153,7 @@ impl Editor {
     }
 
     fn remote_enabled(&self, command: Command) -> bool {
-        #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+        #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
         if command==Command::Mode||self.execution.mode().uses_staged_run()&&matches!(command,Command::Connect|Command::Build){
             return false;
         }
@@ -197,7 +197,7 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
-                #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+                #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
                 if self.execution.mode().uses_staged_run(){
                     if remote{return Err("Isolated project Run requires local action".into());}
                     let project=self.capture_project_run()?;
@@ -457,7 +457,7 @@ fn main() -> eframe::Result {
             "assistant_connect":cfg!(all(feature="incoming-mcp",any(target_os="linux",windows)))}));
         return Ok(());
     }
-    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
     if std::env::args().nth(1).as_deref()==Some("--wasm-identity-json"){
         println!("{}",forge_cad_remote::wasm_preview::packaged_identity().expect("qualified identity"));
         return Ok(());

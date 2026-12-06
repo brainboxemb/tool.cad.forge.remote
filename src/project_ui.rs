@@ -63,7 +63,7 @@ impl Editor {
         Ok(())
     }
 
-    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
     pub(super) fn capture_project_run(&self)->Result<Option<project::ProjectInputs>,String>{
         if let Some(path)=self.project_descriptor()?{
             if self.project_panel.project.as_ref().is_some_and(|p|p.path==path)&&self.project_dirty(){

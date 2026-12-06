@@ -55,7 +55,7 @@ impl ProjectInputs {
 
     /// Called only on the existing local CAD worker; use the shared dependency
     /// resolver and keep the exact immutable manifest for this Run.
-    #[cfg(all(target_os="linux",feature="wasm-execution"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-execution"))]
     pub(crate) fn prepare_for_run(&self)->Result<forge_wasm_host::project_preprocessor::PreparedProject,String>{
         use forge_wasm_host::project_preprocessor::{prepare,ProjectInput};
         let base=self.descriptor.path.parent().ok_or("Project has no directory")?;
