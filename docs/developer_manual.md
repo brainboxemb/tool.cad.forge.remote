@@ -144,3 +144,7 @@ Normal work branches use the selected profile in build.yml (normally fast); a du
 Inputs: GitHub's PR event JSON, checked-out merge commit, root ci.yml plan, read-only GH_TOKEN and GitHub's existing Actions metadata. Output: optional promotion_run (exact successful DEV CI run ID) and normal aggregate ci status. No custom receipt files, new scripts, artifact downloads or external service. Explicit workflow dispatch and release-specific exact-main binary builds remain independent; do not relabel dev binaries as main. The previous Runtime diagnostic archive-audit prototype is not part of this path.
 
 If the exact dev run was narrative-only, absent or expired, complete the full promotion qualification instead. No assertion or platform requirement is removed. Ordinary contributors cannot use a fork PR to obtain reuse. The actual CI procedure is in .github/workflows/ci.yml, and the small check belongs in the existing modules/ci/src/buildctl/ci_support.py.
+
+## Project Explorer verification (candidate)
+
+The headless fast profile covers the Explorer inventory and project descriptor parse, association and save behavior. The existing `ui` profile is required for GUI compilation and regression acceptance; the independent WASM CAD lock must also be validated because the project parser is a shared core dependency. Multi-file Runtime validation/execution is not accepted by these tests. See [Change 0268](changes/0268-project-explorer.md).
