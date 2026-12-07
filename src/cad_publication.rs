@@ -39,11 +39,6 @@ fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&
         }
         if std::time::Instant::now()>=verified.deadline{return Err("Staged Run expired before publication".into());}
     }
-    if let Some(verified)=&verification{
-        if !verified_bytes_match(output,verified.bytes){
-            return Err("Verified stage bytes changed before publication".into());
-        }
-    }
     // The active design can belong to a different directory from this new stage.
     // SolidCraft 0.57 scopes document.revision to the active design. Use the
     // existing trusted desktop observation route for the binding, not the
@@ -61,6 +56,9 @@ fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&
         check_token(&mut observer,expected)?;
     }
     if let Some(verified)=&verification{
+        if !verified_bytes_match(output,verified.bytes){
+            return Err("Verified stage bytes changed before publication".into());
+        }
         if std::time::Instant::now()>=verified.deadline||!(verified.active)(){
             return Err("Staged publication authorization expired or was revoked".into());
         }
