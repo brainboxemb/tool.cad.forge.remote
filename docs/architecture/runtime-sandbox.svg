@@ -70,7 +70,7 @@ text{font-family:Arial,Helvetica,sans-serif;fill:#17283f}.title{font-size:30px;f
 <text x="1202" y="279" class="tiny" text-anchor="middle">MCP</text>
 <path d="M336 418 V362 H1313 V281" class="legacy-arrow"  marker-end="url(#red-arrow)"/>
 <text x="820" y="438" class="red-text" text-anchor="middle">Trusted native Run (legacy, no WASM sandbox)</text>
-<path d="M1313 364 V406 H336 V418" class="arrow"  marker-end="url(#arrow)"/>
+<path d="M1350 364 V489 H380 V418" class="arrow"  marker-end="url(#arrow)"/>
 <rect x="630" y="474" width="475" height="26" rx="4" class="legend-bg"/>
 <text x="867" y="492" class="small" text-anchor="middle">Verified CAD result / controlled publication to selected desktop</text>
 <rect x="24" y="520" width="1392" height="425" rx="15" class="panel"/>
@@ -134,7 +134,7 @@ text{font-family:Arial,Helvetica,sans-serif;fill:#17283f}.title{font-size:30px;f
 <path d="M1174 731 H1230" class="arrow" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
 <text x="1202" y="716" class="tiny" text-anchor="middle">MCP</text>
 <text x="820" y="873" class="small" text-anchor="middle">One shared runtime; no native Python fallback</text>
-<path d="M1313 801 V406 H336 V855" class="arrow"  marker-end="url(#arrow)"/>
+<path d="M1350 801 V926 H380 V855" class="arrow"  marker-end="url(#arrow)"/>
 <rect x="630" y="911" width="475" height="26" rx="4" class="legend-bg"/>
 <text x="867" y="929" class="small" text-anchor="middle">Verified CAD result / controlled publication to selected desktop</text>
 <rect x="36" y="963" width="34" height="18" rx="3" class="sandbox"/><text x="80" y="977" class="small" text-anchor="start">WASM sandbox</text>
