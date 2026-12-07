@@ -54,7 +54,7 @@ impl ProjectInputs {
     }
 
     /// On the local worker only. Both Run and validation share exactly this preparation.
-    #[cfg(any(all(target_os="linux",feature="wasm-execution"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
+    #[cfg(all(any(target_os="linux",windows),any(feature="wasm-execution",feature="incoming-mcp")))]
     pub(crate) fn prepare(&self)->Result<forge_wasm_host::project_preprocessor::PreparedProject,String>{
         use forge_wasm_host::project_preprocessor::{prepare,ProjectInput};
         let base=self.descriptor.path.parent().ok_or("Project has no directory")?;
@@ -63,7 +63,7 @@ impl ProjectInputs {
             import_paths:&self.descriptor.settings.import_paths,buffers:&self.buffers})
     }
 
-    #[cfg(all(target_os="linux",feature="wasm-execution"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-execution"))]
     pub(crate) fn prepare_for_run(&self)->Result<forge_wasm_host::project_preprocessor::PreparedProject,String>{
         let prepared=self.prepare()?;
         self.check_run_permissions(prepared.files.values())?;

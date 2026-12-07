@@ -11,7 +11,14 @@ import threading
 import time
 from pathlib import Path
 
-from . import forge_reference, identity, preview, runtime_dependency, validation_package
+from . import (
+    forge_reference,
+    identity,
+    preview,
+    runtime_dependency,
+    validation_package,
+    wasm_cad,
+)
 from .checks import test_directories
 from .ci_support import assistant_desktop
 from .console import echo
@@ -450,35 +457,22 @@ class Build:
 
     def wasm_cad_test(self) -> None:
         """Run the WASM CAD qualification."""
-        if platform.system() != "Linux":
-            raise ValueError("Experimental WASM CAD gate requires Linux")
+        system = platform.system()
+        if system not in {"Linux", "Windows"}:
+            raise ValueError("Experimental WASM CAD gate requires Linux or Windows")
         root = ROOT / ".host" / self.config["toolchain"]["solidcraft"]
-        candidates = [p for p in root.rglob("solidcraft-cli") if p.is_file()]
+        executable = "solidcraft-cli.exe" if system == "Windows" else "solidcraft-cli"
+        candidates = [p for p in root.rglob(executable) if p.is_file()]
         if len(candidates) != 1:
             raise ValueError("Expected one checksum-qualified SolidCraft CLI")
-        # Separate timed/logged actions: the shared guest build may be expensive
-        # on a cold runner, and must not consume the consumer's build deadline.
-        env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
-        self._command(
-            "wasm-cad-shared-guest",
-            sys.executable,
-            self.runtime_path / "modules/ci/run.py",
-            "--profile",
-            "wasmtime-staged-python",
-            "--action",
-            "wasmtime-staged-python-build",
-            env=env,
-        )
-        self._command(
-            "wasm-cad-shared-source",
-            sys.executable,
-            self.runtime_path / "modules/ci/run.py",
-            "--profile",
-            "wasmtime-staged-source",
-            "--action",
-            "wasmtime-staged-source-build",
-            env=env,
-        )
+        editor = []
+        if getattr(self, "wasm_identity", None):
+            binary = self._executable("forge-cad-remote")
+            if wasm_cad.digest(binary) != self.report.get("artifact_sha256"):
+                raise ValueError("Integrated editor differs from desktop build")
+            editor = [str(binary.resolve())]
+        else:
+            self._prepare_wasm_guests()
         self._command(
             "wasm-cad",
             sys.executable,
@@ -486,7 +480,37 @@ class Build:
             "buildctl.wasm_cad",
             "test",
             str(candidates[0].resolve()),
+            *editor,
         )
+        if editor and wasm_cad.digest(binary) != self.report["artifact_sha256"]:
+            raise ValueError("WASM gate changed integrated executable")
+
+    def prepare_wasm_preview(self) -> None:
+        """Prepare the pinned guest once before building the integrated desktop."""
+        if not getattr(self, "validation_identity", None):
+            raise ValueError("Integrated preview requires paired validation first")
+        with validation_package.cached_runtime(ROOT, self.runtime_path, self.identity):
+            self._prepare_wasm_guests()
+        guest, identity, build = wasm_cad.execution_identity()
+        if build != self.identity:
+            raise ValueError("Execution guest differs from prepared build")
+        self.wasm_guest = guest.resolve()
+        self.wasm_identity = identity
+        self.report["wasm_identity"] = identity
+
+    def wasm_cad_windows_editor_test(self) -> None:
+        """Require actual Windows desktop publication by the integrated executable."""
+        if platform.system() != "Windows" or not getattr(self, "wasm_identity", None):
+            raise ValueError(
+                "Windows editor gate requires the integrated Windows build"
+            )
+        self.wasm_cad_test()
+
+    def wasm_cad_private_test(self) -> None:
+        """Qualify the Windows private gate without declaring a GUI gate."""
+        if platform.system() != "Windows":
+            raise ValueError("Windows private WASM CAD requires Windows")
+        self.wasm_cad_test()
 
     def native_test(self) -> None:
         """Qualify the native CAD worker."""
@@ -609,7 +633,11 @@ class Build:
     def package_assistant_preview(self) -> None:
         """Package the qualified Assistant preview."""
         self.report["preview"] = preview.package(
-            ROOT, self._executable("forge-cad-remote"), self.config, assistant=True
+            ROOT,
+            self._executable("forge-cad-remote"),
+            self.config,
+            assistant=True,
+            wasm="prepare-wasm-preview" in self.actions,
         )
 
     def package_preview(self) -> None:
@@ -619,6 +647,31 @@ class Build:
         )
         self.report["preview"] = manifest
 
+    def _prepare_wasm_guests(self) -> None:
+        # Separate timed/logged actions: the shared guest build may be expensive
+        # on a cold runner, and must not consume the consumer's build deadline.
+        env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
+        self._command(
+            "wasm-cad-shared-guest",
+            sys.executable,
+            self.runtime_path / "modules/ci/run.py",
+            "--profile",
+            "wasmtime-staged-python",
+            "--action",
+            "wasmtime-staged-python-build",
+            env=env,
+        )
+        self._command(
+            "wasm-cad-shared-source",
+            sys.executable,
+            self.runtime_path / "modules/ci/run.py",
+            "--profile",
+            "wasmtime-staged-source",
+            "--action",
+            "wasmtime-staged-source-build",
+            env=env,
+        )
+
     def _mcp_features(self):
         return (
             "incoming-mcp,linked-validation"
@@ -627,6 +680,8 @@ class Build:
         )
 
     def _assistant_features(self):
+        if "prepare-wasm-preview" in self.actions:
+            return ("--features", "incoming-mcp,wasm-run-preview")
         return ("--features", "incoming-mcp") if assistant_desktop(self.actions) else ()
 
     def _assistant_evidence(self, gate, cases):
@@ -685,6 +740,11 @@ class Build:
             env["FORGE_REMOTE_VALIDATION_IDENTITY"] = json.dumps(
                 self.validation_identity, separators=(",", ":")
             )
+        env.pop("FORGE_REMOTE_STAGED_GUEST", None)
+        env.pop("FORGE_REMOTE_STAGED_IDENTITY", None)
+        if getattr(self, "wasm_identity", None):
+            env["FORGE_REMOTE_STAGED_GUEST"] = str(self.wasm_guest)
+            env["FORGE_REMOTE_STAGED_IDENTITY"] = json.dumps(self.wasm_identity)
         env["FORGE_REMOTE_BUILD_REVISION"] = self.identity["remote_commit"][:12]
         env["FORGE_REMOTE_BUILD_IDENTITY"] = json.dumps(
             self.identity, separators=(",", ":"), ensure_ascii=True

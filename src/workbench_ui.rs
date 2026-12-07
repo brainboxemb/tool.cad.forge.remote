@@ -8,7 +8,7 @@ impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
         self.poll_file(ctx);
-        if self.pending.is_some() || self.file_pending.is_some(){
+        if self.pending.is_some() || self.file_pending.is_some() || self.project_busy(){
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -204,7 +204,7 @@ impl eframe::App for Editor {
                             let response=ui.selectable_value(&mut mode,candidate,label);
                             if ui.is_rect_visible(response.rect){
                                 self.ui_controls.push(json!({"command":format!("ui.execution_mode.{}",candidate.name()),
-                                    "enabled":response.enabled(),"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                                    "enabled":response.enabled(),"hovered":response.hovered(),"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                                     "width":response.rect.width(),"height":response.rect.height()}}));
                             }
                         }
@@ -235,17 +235,20 @@ impl eframe::App for Editor {
                 let validation=validation_ui::snapshot(self.validation.as_ref(), &self.document);
                 let project_configured = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
                 let validation_label = if project_configured { validation_ui::project_label(self.validation.as_ref(),&self.document) } else { validation_ui::label(&validation) };
+                // Keep the project action ahead of the variable-width validation label.
+                if let Some(Ok(Some(path))) = self.project_context() {
+                    let settings = ui.add_enabled(self.enabled(Command::Open) && !self.project_busy(),egui::Button::new("Project settings")).on_hover_text(path.display().to_string());
+                    if ui.is_rect_visible(settings.rect) {
+                        self.ui_controls.push(json!({"command":"ui.project_settings","enabled":settings.enabled(),"hovered":settings.hovered(),
+                            "rect":{"x":settings.rect.min.x,"y":settings.rect.min.y,"width":settings.rect.width(),"height":settings.rect.height()}}));
+                    }
+                    if settings.clicked() { self.open_active_project_settings(&ctx); }
+                }
                 let r=ui.button(validation_label)
                     .on_hover_text("Open Problems for the active model revision; validation never runs CAD.");
                 self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),
                     "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                 if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
-                if let Some(Ok(Some(path))) = self.project_context() {
-                    let settings = ui.add_enabled(self.enabled(Command::Open),egui::Button::new("Project settings")).on_hover_text(path.display().to_string());
-                    self.ui_controls.push(json!({"command":"ui.project_settings","enabled":settings.enabled(),
-                        "rect":{"x":settings.rect.min.x,"y":settings.rect.min.y,"width":settings.rect.width(),"height":settings.rect.height()}}));
-                    if settings.clicked() { self.open_active_project_settings(&ctx); }
-                }
                 if self.draft_dirty(){
                     let count=self.parameter_state.draft().map_or(0,|d|d.pending().len());
                     ui.separator();
@@ -309,7 +312,7 @@ impl eframe::App for Editor {
                     (OutputTab::Runs, "Runs", "ui.runs_tab"),
                 ] {
                     let response = ui.selectable_value(&mut self.output_tab, tab, label);
-                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
                         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                             "width":response.rect.width(),"height":response.rect.height()}}));
                 }

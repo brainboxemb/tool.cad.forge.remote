@@ -12,14 +12,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
+from .desktop_controls import click_control, focus_editor
 from .paths import FIXTURES
-from .x11_controls import click_control
 
 T = TypeVar("T")
 
 
 def wait(
-    action: Callable[[], T], predicate: Callable[[T], bool], seconds: float = 60
+    action: Callable[[], T],
+    predicate: Callable[[T], bool],
+    seconds: float = 60,
+    *,
+    label: str = "editor state",
 ) -> T:
     """Poll a bounded editor operation until the expected condition is met."""
     deadline = time.monotonic() + seconds
@@ -28,7 +32,86 @@ def wait(
         if predicate(value):
             return value
         time.sleep(0.1)
-    raise TimeoutError("Expected editor state not reached")
+    raise TimeoutError(f"Expected {label} not reached")
+
+
+def wait_for_connection(
+    rpc: Callable[..., dict], expected: dict[str, str], seconds: float = 90
+) -> dict:
+    """Wait for the exact desktop binding and a writable editor."""
+
+    def ready():
+        state = rpc("connection.status")
+        if state["state"] != "connected" or state["document"] != expected:
+            return None
+        assert state["mode"] == "wasm-preview", state
+        commands = {v["id"]: v for v in rpc("app.commands")}
+        return state if commands["editor.set_source"]["enabled"] else None
+
+    return wait(
+        ready, bool, seconds, label="exact CAD connection and editor availability"
+    )
+
+
+def project_observation(state: dict) -> dict:
+    """Bounded fixture diagnostics; exclude source, paths and CAD payloads."""
+    names = {
+        "execution.set_mode",
+        "ui.execution_mode.wasm-preview",
+        "connection.connect",
+        "build.start",
+        "ui.project_settings",
+        "ui.project_close",
+        "ui.problems_tab",
+        "ui.validate_project",
+    }
+    return {
+        "frame": state["frame"],
+        "pointer_down": state.get("pointer_down"),
+        "pointer_pos": state.get("pointer_pos"),
+        "pixels_per_point": state.get("pixels_per_point"),
+        "project": state["project"],
+        "explorer": state["explorer"],
+        "file_busy": state["file_busy"],
+        "output_tab": state["output_tab"],
+        "controls": [
+            {
+                "command": c["command"],
+                "enabled": c["enabled"],
+                "hovered": c.get("hovered"),
+                "rect": c["rect"],
+            }
+            for c in state["controls"]
+            if c["command"] in names
+        ],
+    }
+
+
+def retain_editor_failure(rpc: Callable[..., dict], output: Path, phase: str) -> None:
+    """Retain failure-only evidence without replacing the original exception."""
+    try:
+        observation = project_observation(rpc("ui.state"))
+        observation["phase"] = phase
+        observation["mode"] = rpc("connection.status")["mode"]
+        (output / "wasm-editor-failure.json").write_text(
+            json.dumps(observation, indent=2), encoding="utf-8"
+        )
+        print(f"Editor state at failure: {observation}", flush=True)
+        ticket = rpc("ui.screenshot")
+        capture = wait(
+            lambda: rpc("ui.screenshot_status", {"capture_id": ticket["capture_id"]}),
+            lambda v: v["state"] != "running",
+            25,
+            label="editor failure screenshot",
+        )
+        if capture["state"] == "success":
+            (output / "wasm-editor-failure.png").write_bytes(
+                base64.b64decode(capture["image"]["base64"], validate=True)
+            )
+    except Exception as error:
+        print(
+            f"Editor failure evidence unavailable: {type(error).__name__}", flush=True
+        )
 
 
 def qualify(
@@ -67,6 +150,10 @@ def qualify(
     assert original_geometry["body_count"] == 1
     assert abs(original_geometry["bodies"][0]["volume_mm3"] - 504) < 0.001
 
+    features = json.loads(
+        subprocess.check_output([str(binary), "--features-json"], timeout=15)
+    )
+    integrated = features["incoming_mcp"] is True
     token = secrets.token_hex(32)
     workspace = root / "editor-source"
     workspace.mkdir()
@@ -95,6 +182,8 @@ def qualify(
             lines.put(None)
 
         threading.Thread(target=read_stdout, daemon=True).start()
+        rpc = None
+        phase = "editor startup"
         try:
             port = lines.get(timeout=60)
             assert port is not None, "Editor exited before control startup"
@@ -121,25 +210,12 @@ def qualify(
                 return response["result"]
 
             def focus():
-                window = subprocess.check_output(
-                    [
-                        "xdotool",
-                        "search",
-                        "--onlyvisible",
-                        "--pid",
-                        str(process.pid),
-                        "--name",
-                        "^Forge CAD Remote ",
-                    ],
-                    text=True,
-                ).splitlines()[0]
-                subprocess.run(
-                    ["xdotool", "windowraise", window, "windowfocus", window],
-                    check=True,
-                )
-                return window
+                return focus_editor(process.pid)
 
             def click(name):
+                nonlocal phase
+                phase = name
+                print(f"WASM editor local click: {name}", flush=True)
                 click_control(rpc, focus(), name, timeout=20)
 
             def source(value):
@@ -154,27 +230,54 @@ def qualify(
                 )["revision"]
 
             def connect():
+                desktop = cad("document.revision")
+                expected = {
+                    "document_id": desktop["document_id"],
+                    "revision": str(desktop["revision"]),
+                }
+                before = rpc("connection.status")
+                # A stale connected observation cannot prove a fresh local Connect.
+                assert (
+                    before["state"] != "connected" or before["document"] != expected
+                ), before
+                started = time.monotonic()
                 click("connection.connect")
-                wait(
-                    lambda: rpc("connection.status"),
-                    lambda v: v["state"] == "connected",
-                    90,
+                wait_for_connection(rpc, expected)
+                print(
+                    f"WASM editor exact connection ready: {time.monotonic() - started:.1f}s",
+                    flush=True,
                 )
 
             def run(expected):
+                started = time.monotonic()
+                print(f"WASM editor Run expecting {expected}", flush=True)
                 click("build.start")
                 busy = wait(
-                    lambda: rpc("build.status"), lambda v: v["state"] == "running", 15
+                    lambda: rpc("build.status"),
+                    lambda v: v["state"] == "running",
+                    15,
+                    label="local Run started",
                 )
                 frame = rpc("ui.state")["frame"]
                 # A subsequent actual frame is observable even during a worker operation.
-                wait(lambda: rpc("ui.state"), lambda v: v["frame"] > frame, 10)
+                wait(
+                    lambda: rpc("ui.state"),
+                    lambda v: v["frame"] > frame,
+                    10,
+                    label="responsive frame during Run",
+                )
                 result = wait(
-                    lambda: rpc("build.status"), lambda v: v["state"] != "running"
+                    lambda: rpc("build.status"),
+                    lambda v: v["state"] != "running",
+                    label="local Run finished",
                 )
                 assert (
                     result["job_id"] == busy["job_id"] and result["state"] == expected
                 ), result
+                print(
+                    f"WASM editor Run {expected}: {time.monotonic() - started:.1f}s",
+                    flush=True,
+                )
                 return rpc("ui.state")
 
             wait(lambda: rpc("ui.state"), lambda v: v["frame"] > 0)
@@ -183,7 +286,9 @@ def qualify(
             click("execution.set_mode")
             click("ui.execution_mode.wasm-preview")
             wait(
-                lambda: rpc("connection.status"), lambda v: v["mode"] == "wasm-preview"
+                lambda: rpc("connection.status"),
+                lambda v: v["mode"] == "wasm-preview",
+                label="local WASM mode selection",
             )
             connect()
             box = "from cbpf import Box\nprint('generic-editor-output')\nmodel = Box(60,40,10,name='FixtureBody')\n"
@@ -329,6 +434,52 @@ def qualify(
             # workspace; project Run remains a local UI action.
             rpc("editor.open", {"path": entry.name})
             assert rpc("editor.get_source")["source"] == entry_bytes.decode()
+            click("ui.project_settings")
+            wait(
+                lambda: rpc("ui.state")["project"],
+                lambda v: v["visible"]
+                and v["loaded"]
+                and not v["busy"]
+                and not v["dirty"]
+                and not v["error"]
+                and v["path_count"] == 1,
+                label="loaded project settings",
+            )
+            wait(
+                lambda: rpc("ui.state")["explorer"],
+                lambda v: v["visible"] and v["loaded"] and not v["busy"],
+                label="loaded project Explorer",
+            )
+            click("ui.project_close")
+            wait(
+                lambda: rpc("ui.state")["project"],
+                lambda v: not v["visible"],
+                label="closed project settings",
+            )
+            print("Local project settings and Explorer loaded", flush=True)
+            project_ui = {
+                "settings_loaded": True,
+                "explorer_loaded": True,
+                "validation_requested": False,
+            }
+            if integrated:
+                click("ui.problems_tab")
+
+                def can_validate():
+                    return any(
+                        c["command"] == "ui.validate_project" and c["enabled"]
+                        for c in rpc("ui.state")["controls"]
+                    )
+
+                tabs = execute("document.list")
+                before_validation = execute("inspect.measure")
+                wait(can_validate, bool, 30)
+                click("ui.validate_project")
+                wait(can_validate, lambda enabled: not enabled, 15)
+                wait(can_validate, bool, 90)
+                assert execute("document.list") == tabs
+                assert execute("inspect.measure") == before_validation
+                project_ui["validation_requested"] = True
             project_results = []
             for width in (10, 15):
                 if width == 15:
@@ -417,6 +568,7 @@ def qualify(
                         ],
                         "catalog": catalog_results,
                         "projects": project_results,
+                        "project_ui": project_ui,
                         "source_revision": revision,
                         "original_geometry": original_geometry,
                         "published_geometry": geometry,
@@ -426,6 +578,10 @@ def qualify(
                     indent=2,
                 )
             )
+        except Exception:
+            if rpc is not None:
+                retain_editor_failure(rpc, report.parent, phase)
+            raise
         finally:
             if process.poll() is None:
                 process.terminate()

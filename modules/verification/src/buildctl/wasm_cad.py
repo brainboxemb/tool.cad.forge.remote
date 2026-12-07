@@ -4,9 +4,11 @@ import base64
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -20,6 +22,37 @@ CONTRACTS = ROOT / "src/wasm_contract"
 OUTPUT = ROOT / "build"
 LOCK = QUALIFICATION / "Cargo.lock"
 PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
+# Whole-suite wall clock budget, not a guest or individual CAD operation limit.
+PRIVATE_CAD_TIMEOUT_SECONDS = 420
+
+PROJECT_CASES = [
+    "project-source",
+    "project-helper-overlay",
+    "project-missing-import",
+]
+PUBLICATION_CASES = [
+    "source-stale",
+    "permission-revoked",
+    "wrong-owner",
+    "owner-lost",
+    "desktop-stale",
+    "publish",
+    "job-publish",
+    "job-denied",
+    "job-owner-lost",
+]
+PUBLICATION_OUTCOMES = [False, False, False, False, False, True, True, False, False]
+EDITOR_CASES = [
+    "local-box",
+    "remote-denied",
+    "unsupported-no-publication",
+    "local-recovery",
+    "local-catalog-box",
+    "local-catalog-height-variant",
+    "local-project",
+    "local-project-unsaved-helper",
+    "local-project-missing-import",
+]
 
 
 def digest(path: Path) -> str:
@@ -273,7 +306,32 @@ def verify_named_results(actual: dict) -> list[str]:
     return expected
 
 
-def test(cli: Path) -> None:
+def execution_identity(root: Path = ROOT) -> tuple[Path, dict, dict]:
+    """Read and verify the exact prepared execution guest before embedding it."""
+    runtime = root / ".deps/forge-runtime"
+    dynamic = runtime / "build/forge_execution.wasm"
+    # The upstream dynamic qualification built the exact public execution guest.
+    # Require the manifest's full pinned identity and actual module/lock digest.
+    build_identity = json.loads((root / "build/build-identity.json").read_text())
+    identity = json.loads((runtime / "build/execution-guest.json").read_text())
+    if (
+        identity["schema"] != 1
+        or identity["guest"] != dynamic.name
+        or identity["identity"]
+        != {
+            "runtime_revision": build_identity["runtime"]["revision"],
+            "forge_revision": build_identity["forge"]["revision"],
+            "sha256": digest(dynamic),
+            "abi": 3,
+        }
+        or identity["lock_sha256"] != digest(runtime / "Cargo.lock")
+    ):
+        raise ValueError("Public execution guest identity mismatch")
+    identity["forge_step"] = build_identity["forge"]["step"]
+    return dynamic, identity, build_identity
+
+
+def test(cli: Path, editor: Path | None = None) -> None:
     """Qualify the real isolated WASM CAD and desktop paths."""
     if not cli.is_absolute() or not cli.is_file():
         raise ValueError("Expected qualified native CLI")
@@ -360,24 +418,7 @@ def test(cli: Path) -> None:
         ]
     ):
         raise ValueError("Shared dynamic guest qualification mismatch")
-    # The upstream dynamic qualification built the exact public execution guest.
-    # Require the manifest's full pinned identity and actual module/lock digest.
-    build_identity = json.loads((OUTPUT / "build-identity.json").read_text())
-    identity = json.loads((RUNTIME / "build/execution-guest.json").read_text())
-    if (
-        identity["schema"] != 1
-        or identity["guest"] != dynamic.name
-        or identity["identity"]
-        != {
-            "runtime_revision": build_identity["runtime"]["revision"],
-            "forge_revision": build_identity["forge"]["revision"],
-            "sha256": digest(dynamic),
-            "abi": 3,
-        }
-        or identity["lock_sha256"] != digest(RUNTIME / "Cargo.lock")
-    ):
-        raise ValueError("Public execution guest identity mismatch")
-    identity["forge_step"] = build_identity["forge"]["step"]
+    dynamic, identity, build_identity = execution_identity()
     target = ROOT / ".cache/wasm-cad-target"
     command(
         "cargo",
@@ -387,10 +428,24 @@ def test(cli: Path) -> None:
         QUALIFICATION / "Cargo.toml",
         env=dict(os.environ, CARGO_TARGET_DIR=str(target)),
     )
-    binary = target / "debug/forge-wasm-cad-qualification"
+    suffix = ".exe" if os.name == "nt" else ""
+    binary = target / "debug" / f"forge-wasm-cad-qualification{suffix}"
     report = OUTPUT / "wasm-cad-results.json"
     report.unlink(missing_ok=True)
-    command(binary, module, dynamic, cli, report, timeout=180)
+    started = time.monotonic()
+    print(
+        f"Private WASM CAD suite starting (budget {PRIVATE_CAD_TIMEOUT_SECONDS}s)",
+        flush=True,
+    )
+    try:
+        command(
+            binary, module, dynamic, cli, report, timeout=PRIVATE_CAD_TIMEOUT_SECONDS
+        )
+    finally:
+        print(
+            f"Private WASM CAD suite elapsed: {time.monotonic() - started:.1f}s",
+            flush=True,
+        )
     actual = json.loads(report.read_text())
     rows = actual["cases"]
     expected = [
@@ -523,17 +578,86 @@ def test(cli: Path) -> None:
         )
     ):
         raise ValueError("Incomplete authored catalog Runtime evidence")
+    project_rows = actual["project_cases"]
+    project_cases = PROJECT_CASES
+    if (
+        [r["name"] for r in project_rows] != project_cases
+        or [r["volume_mm3"] for r in project_rows[:2]] != [600, 900]
+        or any(r["published"] is not False for r in project_rows)
+        or any(r["metrics"]["status"] != "completed" for r in project_rows[:2])
+        or project_rows[-1]["cad_started"] is not False
+    ):
+        raise ValueError("Incomplete shared project private CAD evidence")
+    # Integrated previews reuse the exact already built executable, without recompilation.
+    integrated = editor is not None
+    if not integrated:
+        # Build the opt-in editor against the very same qualified guest, not a second guest build.
+        env = dict(
+            os.environ,
+            FORGE_REMOTE_STAGED_GUEST=str(dynamic.resolve()),
+            FORGE_REMOTE_STAGED_IDENTITY=json.dumps(identity),
+            FORGE_REMOTE_BUILD_IDENTITY=json.dumps(build_identity),
+            FORGE_REMOTE_BUILD_REVISION=build_identity["remote_commit"][:12],
+            CARGO_TARGET_DIR=str(ROOT / "target"),
+        )
+        command(
+            "cargo",
+            "build",
+            "--locked",
+            "--no-default-features",
+            "--features",
+            "wasm-run-preview",
+            "--bin",
+            "forge-cad-remote",
+            env=env,
+        )
+        editor = ROOT / "target/debug" / f"forge-cad-remote{suffix}"
+    elif not editor.is_absolute() or not editor.is_file():
+        raise ValueError("Missing exact integrated editor executable")
+    editor_digest = digest(editor)
+    actual_identity = json.loads(
+        subprocess.check_output([str(editor), "--wasm-identity-json"], timeout=10)
+    )
+    if actual_identity != identity or digest(dynamic) != identity["identity"]["sha256"]:
+        raise ValueError("Editor guest identity mismatch")
+    if os.name == "nt" and not integrated:
+        if digest(LOCK) != before:
+            raise ValueError("Qualification changed experimental lock")
+        (OUTPUT / "wasm-cad-verification.json").write_text(
+            json.dumps(
+                {
+                    "result": "passed",
+                    "scope": "Windows actual private CAD and editor build identity only",
+                    "desktop_publication": "not tested",
+                    "cases": expected,
+                    "named_cases": named_cases,
+                    "consumer_admission_cases": consumer_cases,
+                    "generic_cases": generic_cases,
+                    "catalog_cases": catalog_cases,
+                    "project_cases": project_cases,
+                    "host_graph": host_graph,
+                    "editor_identity": identity,
+                    "editor_sha256": digest(editor),
+                    "consumer_sha256": digest(binary),
+                    "experimental_lock_sha256": before,
+                    "cli_sha256": digest(cli),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return
     # Keep private qualification separate from actual desktop publication.
-    desktops = [p for p in (ROOT / ".host").rglob("solidcraft") if p.is_file()]
+    desktops = [p for p in (ROOT / ".host").rglob(f"solidcraft{suffix}") if p.is_file()]
+    gui_prefix = (
+        [] if os.name == "nt" else ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24"]
+    )
     if len(desktops) != 1:
         raise ValueError("Expected one checksum-qualified desktop")
     publication_report = OUTPUT / "wasm-publication-results.json"
     publication_report.unlink(missing_ok=True)
     command(
-        "xvfb-run",
-        "-a",
-        "-s",
-        "-screen 0 1280x900x24",
+        *gui_prefix,
         sys.executable,
         "-m",
         "remote_qualification.wasm_desktop",
@@ -545,58 +669,19 @@ def test(cli: Path) -> None:
         timeout=260,
     )
     publication = json.loads(publication_report.read_text())
-    publication_cases = [
-        "source-stale",
-        "permission-revoked",
-        "wrong-owner",
-        "owner-lost",
-        "desktop-stale",
-        "publish",
-        "job-publish",
-        "job-denied",
-        "job-owner-lost",
-    ]
+    publication_cases = PUBLICATION_CASES
     if (
         publication["result"] != "passed"
         or [r["case"] for r in publication["cases"]] != publication_cases
-        or [r["published"] for r in publication["cases"]]
-        != [False, False, False, False, False, True, True, False, False]
+        or [r["published"] for r in publication["cases"]] != PUBLICATION_OUTCOMES
         or not all(r["original_preserved"] is True for r in publication["cases"])
     ):
         raise ValueError("Incomplete actual desktop publication evidence")
-    # Build the opt-in editor against the very same qualified guest, not a second guest build.
-    env = dict(
-        os.environ,
-        FORGE_REMOTE_STAGED_GUEST=str(dynamic.resolve()),
-        FORGE_REMOTE_STAGED_IDENTITY=json.dumps(identity),
-        FORGE_REMOTE_BUILD_IDENTITY=json.dumps(build_identity),
-        FORGE_REMOTE_BUILD_REVISION=build_identity["remote_commit"][:12],
-        CARGO_TARGET_DIR=str(ROOT / "target"),
-    )
-    command(
-        "cargo",
-        "build",
-        "--locked",
-        "--no-default-features",
-        "--features",
-        "wasm-run-preview",
-        "--bin",
-        "forge-cad-remote",
-        env=env,
-    )
-    editor = ROOT / "target/debug/forge-cad-remote"
-    actual_identity = json.loads(
-        subprocess.check_output([str(editor), "--wasm-identity-json"], timeout=10)
-    )
-    if actual_identity != identity or digest(dynamic) != identity["identity"]["sha256"]:
-        raise ValueError("Editor guest identity mismatch")
     editor_report = OUTPUT / "wasm-editor-results.json"
     editor_report.unlink(missing_ok=True)
+    (OUTPUT / "wasm-editor.png").unlink(missing_ok=True)
     command(
-        "xvfb-run",
-        "-a",
-        "-s",
-        "-screen 0 1280x900x24",
+        *gui_prefix,
         sys.executable,
         "-m",
         "remote_qualification.wasm_desktop",
@@ -609,25 +694,27 @@ def test(cli: Path) -> None:
         timeout=420,
     )
     editor_evidence = json.loads(editor_report.read_text())
-    if editor_evidence["result"] != "passed" or editor_evidence["cases"] != [
-        "local-box",
-        "remote-denied",
-        "unsupported-no-publication",
-        "local-recovery",
-        "local-catalog-box",
-        "local-catalog-height-variant",
-        "local-project",
-        "local-project-unsaved-helper",
-        "local-project-missing-import",
-    ]:
-        raise ValueError("Incomplete actual editor Run qualification")
-    if digest(LOCK) != before:
-        raise ValueError("Qualification changed experimental lock")
+    if (
+        editor_evidence["result"] != "passed"
+        or editor_evidence["cases"] != EDITOR_CASES
+        or editor_evidence.get("project_ui")
+        != {
+            "settings_loaded": True,
+            "explorer_loaded": True,
+            "validation_requested": integrated,
+        }
+    ):
+        raise ValueError("Incomplete actual editor Run or project UI qualification")
+    if digest(LOCK) != before or digest(editor) != editor_digest:
+        raise ValueError("Qualification changed experimental lock or exact editor")
     (OUTPUT / "wasm-cad-verification.json").write_text(
         json.dumps(
             {
                 "result": "passed",
                 "cases": expected,
+                "platform": platform.system(),
+                "build_identity": build_identity,
+                "integrated": integrated,
                 "shared_guest": proof,
                 "shared_dynamic_guest": dynamic_proof,
                 "host_graph": host_graph,
@@ -636,10 +723,12 @@ def test(cli: Path) -> None:
                 "consumer_admission_cases": consumer_cases,
                 "generic_cases": generic_cases,
                 "catalog_cases": catalog_cases,
+                "project_cases": project_cases,
                 "publication_cases": publication_cases,
                 "publication_report_sha256": digest(publication_report),
                 "editor_report_sha256": digest(editor_report),
-                "editor_sha256": digest(editor),
+                "editor_sha256": editor_digest,
+                "editor_screenshot_sha256": digest(OUTPUT / "wasm-editor.png"),
                 "editor_identity": identity,
                 "consumer_sha256": digest(binary),
                 "experimental_lock_sha256": before,
@@ -651,6 +740,64 @@ def test(cli: Path) -> None:
     )
 
 
+def verify_integrated_preview(
+    root: Path, binary: Path, build_identity: dict, system: str
+) -> dict:
+    """Reject packaging without real, exact-binary integrated WASM acceptance."""
+    output = root / "build"
+    proof = json.loads((output / "wasm-cad-verification.json").read_text())
+    _, expected, prepared_build = execution_identity(root)
+    if (
+        system not in {"Linux", "Windows"}
+        or prepared_build != build_identity
+        or proof.get("platform") != system
+        or proof.get("build_identity") != build_identity
+        or proof.get("result") != "passed"
+        or proof.get("integrated") is not True
+        or proof.get("editor_sha256") != digest(binary)
+        or proof.get("editor_identity") != expected
+        or proof.get("project_cases") != PROJECT_CASES
+        or proof.get("publication_cases") != PUBLICATION_CASES
+        or proof.get("desktop_publication") == "not tested"
+    ):
+        raise ValueError("Missing or mismatched integrated WASM qualification")
+    for filename, key in (
+        ("wasm-publication-results.json", "publication_report_sha256"),
+        ("wasm-editor-results.json", "editor_report_sha256"),
+        ("wasm-editor.png", "editor_screenshot_sha256"),
+    ):
+        if digest(output / filename) != proof.get(key):
+            raise ValueError(f"WASM evidence changed: {filename}")
+    publication = json.loads((output / "wasm-publication-results.json").read_text())
+    editor = json.loads((output / "wasm-editor-results.json").read_text())
+    if (
+        publication.get("result") != "passed"
+        or [r["case"] for r in publication["cases"]] != PUBLICATION_CASES
+        or [r["published"] for r in publication["cases"]] != PUBLICATION_OUTCOMES
+        or not all(r["original_preserved"] is True for r in publication["cases"])
+        or editor.get("result") != "passed"
+        or editor.get("cases") != EDITOR_CASES
+        or editor.get("project_ui")
+        != {
+            "settings_loaded": True,
+            "explorer_loaded": True,
+            "validation_requested": True,
+        }
+        or not (output / "wasm-editor.png")
+        .read_bytes()
+        .startswith(b"\x89PNG\r\n\x1a\n")
+    ):
+        raise ValueError("Incomplete actual integrated editor or publication cases")
+    embedded = json.loads(
+        subprocess.check_output(
+            [str(binary.resolve()), "--wasm-identity-json"], timeout=15
+        )
+    )
+    if embedded != expected:
+        raise ValueError("Packaged editor execution guest identity mismatch")
+    return proof
+
+
 def main() -> None:
     """Dispatch the explicit lock maintenance or real WASM CAD qualification command."""
     OUTPUT.mkdir(exist_ok=True)
@@ -660,10 +807,13 @@ def main() -> None:
             lock()
         elif sys.argv[1:] == ["refresh-lock"]:
             lock(refresh=True)
-        elif len(sys.argv) == 3 and sys.argv[1] == "test":
-            test(Path(sys.argv[2]))
+        elif len(sys.argv) in (3, 4) and sys.argv[1] == "test":
+            editor = Path(sys.argv[3]) if len(sys.argv) == 4 else None
+            test(Path(sys.argv[2]), editor)
         else:
-            raise ValueError("Expected lock, refresh-lock or test <qualified CLI>")
+            raise ValueError(
+                "Expected lock, refresh-lock or test <qualified CLI> [editor]"
+            )
     finally:
         if [digest(p) for p in PROTECTED] != before:
             raise ValueError("Experimental action changed a protected lock")

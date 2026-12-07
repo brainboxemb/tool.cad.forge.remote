@@ -63,7 +63,7 @@ impl Editor {
         Ok(())
     }
 
-    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
     pub(super) fn capture_project_run(&self)->Result<Option<project::ProjectInputs>,String>{
         if let Some(path)=self.project_descriptor()?{
             if self.project_panel.project.as_ref().is_some_and(|p|p.path==path)&&self.project_dirty(){
@@ -288,7 +288,7 @@ impl Editor {
 
 fn record(controls: &mut Vec<serde_json::Value>, id: &str, response: &egui::Response) {
     if response.rect.is_positive() {
-        controls.push(json!({"command":id,"enabled":response.enabled(),
+        controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
             "rect":{"x":response.rect.min.x,"y":response.rect.min.y,"width":response.rect.width(),"height":response.rect.height()}}));
     }
 }

@@ -36,7 +36,7 @@ struct Editor {
     document: Workspace,
     validation: Option<forge_cad_remote::validation::ValidationService>,
     execution: Execution,
-    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
     wasm_backend:forge_cad_remote::wasm_preview::PreviewBackend,
     output: String,
     pending: Option<ExecutionJob>,
@@ -81,7 +81,7 @@ impl Default for Editor {
             document: Workspace::default(),
             validation: validation_ui::installed(),
             execution: Execution::default(),
-            #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
             wasm_backend:Default::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
@@ -153,7 +153,7 @@ impl Editor {
     }
 
     fn remote_enabled(&self, command: Command) -> bool {
-        #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+        #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
         if command==Command::Mode||self.execution.mode().uses_staged_run()&&matches!(command,Command::Connect|Command::Build){
             return false;
         }
@@ -197,7 +197,7 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
-                #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+                #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
                 if self.execution.mode().uses_staged_run(){
                     if remote{return Err("Isolated project Run requires local action".into());}
                     let project=self.capture_project_run()?;
@@ -231,7 +231,7 @@ impl Editor {
                 self.clear_parameters();
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,"file_busy":self.file_pending.is_some(),
+            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"pointer_down":ctx.input(|i|i.pointer.primary_down()),"pointer_pos":ctx.input(|i|i.pointer.hover_pos().map(|p|[p.x,p.y])),"pixels_per_point":ctx.pixels_per_point(),"dark":self.dark,"file_busy":self.file_pending.is_some(),
                 "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameter_state.rows(),"parameter_table":self.parameter_state.table(),
                 "parameter_pending":self.parameter_state.draft().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
                 "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
@@ -261,7 +261,7 @@ impl Editor {
     }
 
     fn record_control(&mut self, command: Command, response: &egui::Response) {
-        self.ui_controls.push(json!({"command":command.id(),"enabled":response.enabled(),
+        self.ui_controls.push(json!({"command":command.id(),"enabled":response.enabled(),"hovered":response.hovered(),
             "rect":{"x":response.rect.min.x,"y":response.rect.min.y,"width":response.rect.width(),"height":response.rect.height()}}));
     }
 
@@ -457,7 +457,7 @@ fn main() -> eframe::Result {
             "assistant_connect":cfg!(all(feature="incoming-mcp",any(target_os="linux",windows)))}));
         return Ok(());
     }
-    #[cfg(all(target_os="linux",feature="wasm-run-preview"))]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
     if std::env::args().nth(1).as_deref()==Some("--wasm-identity-json"){
         println!("{}",forge_cad_remote::wasm_preview::packaged_identity().expect("qualified identity"));
         return Ok(());

@@ -254,3 +254,6 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0271-project-runtime.md](changes/0271-project-runtime.md) — #268 local project input and shared sandbox integration.
 
 - [0272-project-validation.md](changes/0272-project-validation.md) — #268 local project validation using the existing worker scheduler.
+
+- [0273-windows-wasm-project.md](changes/0273-windows-wasm-project.md) — #247 shared Windows WASM project execution qualification.
+- [0274-integrated-windows-editor.md](changes/0274-integrated-windows-editor.md) — #247 integrated actual editor and preview acceptance.

@@ -7,7 +7,7 @@ from pathlib import Path
 from .configuration import read_config
 
 ACTIONS = frozenset(
-    "validate python-style release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance validation-comparison prepare-linked-validation linked-validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split()
+    "validate python-style release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance validation-comparison prepare-linked-validation linked-validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test wasm-cad-private-test wasm-cad-windows-editor-test prepare-wasm-preview native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split()
 )
 PLATFORMS = ("linux", "windows", "macos")
 
@@ -47,6 +47,28 @@ def load_config(path: Path | str) -> dict:
             raise ValueError(
                 f"Comparison is an isolated Linux-only qualification: {name}"
             )
+        if "prepare-wasm-preview" in selected:
+            gates = [
+                a
+                for a in ("wasm-cad-test", "wasm-cad-windows-editor-test")
+                if a in selected
+            ]
+            if (
+                len(gates) != 1
+                or "desktop-build" not in selected
+                or "package-assistant-preview" not in selected
+                or not (
+                    selected.index("prepare-wasm-preview")
+                    < selected.index("desktop-build")
+                    < selected.index(gates[0])
+                    < selected.index("package-assistant-preview")
+                )
+            ):
+                raise ValueError(
+                    f"Integrated preview requires exact editor gate: {name}"
+                )
+        elif "wasm-cad-windows-editor-test" in selected:
+            raise ValueError(f"Windows editor gate requires integrated build: {name}")
         if "prepare-validation" in selected:
             builds = [a for a in ("desktop-build", "mcp-ui-build") if a in selected]
             if (

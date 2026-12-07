@@ -175,6 +175,8 @@ def rust_cache_lane(actions: Iterable[str]) -> str:
     if "dependency-licenses" in actions:
         return "dependency-metadata"
     if "desktop-build" in actions:
+        if "prepare-wasm-preview" in actions:
+            return "full-wasm-v1"
         return "full" if assistant_desktop(actions) else "full-native-v1"
     if "prepare-linked-validation" in actions:
         return "ui-mcp-linked-v1"
@@ -209,6 +211,11 @@ def runner_plan(root: Path, config: dict, plan: dict) -> dict:
         if selected.intersection(artifact.get("actions", []))
         else []
     )
+    artifact_name = artifact.get("name", "build")
+    if "package-assistant-preview" in selected:
+        artifact_name = artifact.get("assistant_name", artifact_name)
+        if "prepare-wasm-preview" in selected:
+            artifact_name = artifact["integrated_name"]
     return {
         **plan,
         "rust_enabled": bool(selected.intersection(policy["rust_actions"])),
@@ -221,9 +228,7 @@ def runner_plan(root: Path, config: dict, plan: dict) -> dict:
         "rust_workspaces": list(dict.fromkeys(rust_workspaces)),
         "evidence_paths": policy["evidence_paths"],
         "artifact_paths": paths,
-        "artifact_name": artifact.get("assistant_name", artifact.get("name", "build"))
-        if "package-assistant-preview" in selected
-        else artifact.get("name", "build"),
+        "artifact_name": artifact_name,
     }
 
 

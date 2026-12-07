@@ -142,6 +142,28 @@ class PlanTests(unittest.TestCase):
         for profile in ("fast", "consumer", "preview", "qualify"):
             self.assertNotIn("package-assistant-preview", self.actions(profile))
 
+    def test_integrated_preview_uses_one_exact_desktop_and_actual_editor_gate(self):
+        for profile, gate in (
+            ("integrated-preview", "wasm-cad-test"),
+            ("integrated-preview-win", "wasm-cad-windows-editor-test"),
+        ):
+            actions = self.actions(profile)
+            required = (
+                "prepare-validation",
+                "prepare-wasm-preview",
+                "desktop-build",
+                "desktop-native",
+                "validation-acceptance",
+                gate,
+                "package-assistant-preview",
+            )
+            positions = [actions.index(action) for action in required]
+            self.assertEqual(positions, sorted(positions))
+            self.assertEqual(actions.count("desktop-build"), 1)
+            self.assertNotIn("wasm-cad-private-test", actions)
+        self.assertNotIn("prepare-wasm-preview", self.actions("assistant-preview"))
+        self.assertNotIn("prepare-wasm-preview", self.actions("fast"))
+
     def test_validation_profile_avoids_native_geometry(self):
         for profile in ("validation-cross", "validation-win"):
             actions = self.actions(profile)

@@ -333,6 +333,8 @@ class StructureTests(unittest.TestCase):
             "qualify": "full-native-v1",
             "assistant-preview": "full",
             "assistant-preview-win": "full",
+            "integrated-preview": "full-wasm-v1",
+            "integrated-preview-win": "full-wasm-v1",
         }
         for profile, lane in expected.items():
             actions = resolve(config["actions"], config["profiles"][profile]["actions"])

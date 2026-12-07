@@ -19,7 +19,7 @@ toolchain:
       sha256: 447eb6fd9fd2a4df44682a64aee8d5ec7191cc817c38e9c2d150d04ace2142c4
 shared_runtime:
   repository: brainboxemb/lib.rs.cad.forge.runtime
-  revision: 532e33b1745912a2e92c00ad57253cd08295c6af
+  revision: e55563522971eb7f9320b5a101389e1e0db4da7a
 actions:
   validate: {needs: []}
   python-style: {needs: []}
@@ -46,6 +46,9 @@ actions:
   staging-host-adapter: {needs: [stub, host]}
   wasm-cad-lock: {needs: [prepare-runtime]}
   wasm-cad-test: {needs: [staging-host-adapter, prepare-forge]}
+  wasm-cad-private-test: {needs: [staging-host-adapter, prepare-forge]}
+  prepare-wasm-preview: {needs: [prepare-validation, prepare-forge]}
+  wasm-cad-windows-editor-test: {needs: [staging-host-adapter, prepare-forge, desktop-build]}
   native-test: {needs: [worker-build, host]}
   ui-build: {needs: [stub]}
   ui-test: {needs: [ui-build]}
@@ -80,6 +83,8 @@ profiles:
   staging-host-cross: {actions: [staging-host-adapter], platforms: [linux, windows], secondary_profile: staging-host-adapter}
   wasm-cad-lock: {actions: [wasm-cad-lock], platforms: [linux]}
   wasm-cad: {actions: [wasm-cad-test], platforms: [linux], gui: true}
+  wasm-cad-cross: {actions: [wasm-cad-test], platforms: [linux, windows], secondary_profile: wasm-cad-private, gui: true}
+  wasm-cad-private: {actions: [wasm-cad-private-test], platforms: [linux]}
   full: {actions: [desktop-e2e, package-preview], platforms: [linux], gui: true}
   platform: {actions: [package-preview], platforms: [linux]}
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
@@ -87,14 +92,16 @@ profiles:
   preview: {actions: [desktop-e2e, package-preview], platforms: [linux, windows], secondary_profile: platform, gui: true}
   assistant-preview: {actions: [prepare-validation, assistant-preview-linux, validation-acceptance, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
   assistant-preview-win: {actions: [prepare-validation, assistant-preview-windows, validation-acceptance, package-assistant-preview], platforms: [linux]}
+  integrated-preview: {actions: [prepare-wasm-preview, assistant-preview-linux, validation-acceptance, wasm-cad-test, package-assistant-preview], platforms: [linux, windows], secondary_profile: integrated-preview-win, gui: true}
+  integrated-preview-win: {actions: [prepare-wasm-preview, assistant-preview-windows, validation-acceptance, wasm-cad-windows-editor-test, package-assistant-preview], platforms: [linux]}
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:
   native_workers: {linux: 3, windows: 2, macos: 2}
-  rust_actions: [validation-comparison, dependency-licenses, wasm-cad-lock, wasm-cad-test, prepare-validation, prepare-linked-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
+  rust_actions: [validation-comparison, dependency-licenses, wasm-cad-lock, wasm-cad-test, wasm-cad-private-test, wasm-cad-windows-editor-test, prepare-wasm-preview, prepare-validation, prepare-linked-validation, mcp-dependency-refresh, mcp-ui-build,mcp-windows-test,dependencies, unit, stub, runtime, worker-build, ui-build, desktop-build]
   cache_inputs: [ci.yml]
   rust_workspaces:
-    - actions: [wasm-cad-test]
+    - actions: [wasm-cad-test, wasm-cad-private-test, wasm-cad-windows-editor-test]
       paths: ["tests/wasm-cad -> ../../.cache/wasm-cad-target"]
   shared_input_cache:
     name: validation-worker-v1
@@ -118,4 +125,5 @@ runner:
     name: forge-cad-remote-preview
     actions: [package-preview, package-assistant-preview]
     assistant_name: forge-cad-remote-assistant-preview
+    integrated_name: forge-cad-remote-integrated-preview
     paths: [build/preview/]
