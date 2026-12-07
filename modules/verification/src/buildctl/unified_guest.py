@@ -40,7 +40,11 @@ def identity(runtime: Path, build: dict) -> tuple[Path, dict, dict]:
 
 
 def verify_embedding(
-    binary: Path, guest: Path, execution: dict, validation: dict, legacy: tuple[Path, ...]
+    binary: Path,
+    guest: Path,
+    execution: dict,
+    validation: dict,
+    legacy: tuple[Path, ...],
 ) -> None:
     """Check exact product bytes once and reject embedded legacy fixture guests.
 
