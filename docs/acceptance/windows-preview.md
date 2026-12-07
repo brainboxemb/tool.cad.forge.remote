@@ -38,7 +38,7 @@ Each row: pass, fail or not run. Report failed steps with Run output, model sour
 
 ## Scope
 
-Windows CI establishes native geometry, including the exact binary used in this package, but not Windows window behavior. Live update of an existing SolidCraft tab, production installer, automatic updates, plugin mode and richer editing features are deferred. Record usability wishes separately from defects in the accepted preview behavior.
+Earlier native-only Windows CI establishes native geometry, not general Windows window behavior. For integrated previews, check the exact manifest and automated editor evidence; manual usability is still separate. Live update of an existing SolidCraft tab, production installer, automatic updates, plugin mode and richer editing features are deferred. Record usability wishes separately from defects in the accepted preview behavior.
 
 ## Follow-up usability checks
 
@@ -76,7 +76,7 @@ Test normal SolidCraft Preferences control enablement and token-file discovery, 
 
 ## Assistant and validation preview (current variant)
 
-Only apply these rows to manifest status experimental-assistant-preview. Record the actual binary and worker SHA-256, exact Forge/runtime/guest identity and agent adapter/version. This extends the manual template; no row has been marked passed here.
+Apply these rows to manifest status experimental-assistant-preview or experimental-integrated-preview. Record the actual binary and worker SHA-256, exact Forge/runtime/guest identity and agent adapter/version. This extends the manual template; no row has been marked passed here.
 
 | ID | Action | Expected observation | Result / notes |
 | --- | --- | --- | --- |
@@ -92,3 +92,24 @@ Only apply these rows to manifest status experimental-assistant-preview. Record 
 | A10 | Start a separate disposable copy without the matching validator | Reports unavailable; no native fallback or misleading success | |
 
 Do not infer real Windows/provider usability from Linux GUI, headless validation or Windows subprocess tests. Treat A10 as a negative check in a disposable copy only. Preserve original package bytes for the remaining rows.
+
+## Integrated Windows project preview (#247)
+
+Apply these rows only to manifest status `experimental-integrated-preview`, platform Windows. The automated gates and the maintainer's manual acceptance are separate. A qualified package includes real local WASM editor and project publication evidence, not a general grant for arbitrary CAD operations or an acceptance of the actual installed Assistant provider.
+
+Record the CI run/artifact, `manifest.json` binary and validation-worker hashes, `wasm_execution.identity` (Runtime and Forge revisions, ABI and guest SHA-256), SolidCraft version and tester. Check every entry in `SHA256SUMS` before using the package. Keep the original extracted files and perform the following source edits in a disposable copy of the bundled project.
+
+| ID | Action | Expected observation | Result / notes |
+| --- | --- | --- | --- |
+| I01 | Verify package contents and identity | Both executables, both manuals, manifest, native/Assistant/validation evidence, wasm-cad-verification.json, wasm-publication-results.json, wasm-editor-results.json, wasm-editor.png and SHA256SUMS; exact binary and guest identity match | Not run |
+| I02 | Open File > Open Project and select examples/projects/simple_box/cbpf/proj.yml in the copy | model.py opens, Explorer shows Helper.py and proj.yml; Project Settings shows entry model.py and import path .; no automatic CAD run | Not run |
+| I03 | Open Problems and choose Validate project | Valid project; no CAD tab or geometry change | Not run |
+| I04 | Select WASM (experimental) locally, Connect and Run the entry | Separate CAD design tab containing a 1 × 2 × 3 mm closed box (6 mm³); original CAD design preserved | Not run |
+| I05 | Open Helper.py, change Box(1,2,3) to Box(2,2,3) without saving; return to model.py and Validate project | Valid project uses the unsaved helper overlay; no CAD change on validation; Helper.py remains dirty | Not run |
+| I06 | Run model.py again using the unsaved helper | Separate design tab, 2 × 2 × 3 mm box (12 mm³); original files unchanged; Run history identifies the entry revision and retains measurements | Not run |
+| I07 | In the entry editor, replace Helper with MissingHelper without saving; Run | Missing-import diagnostic; no new CAD tab, no native fallback, existing geometry preserved | Not run |
+| I08 | Restore the entry and helper buffers, reconnect if required, then Run | Original 6 mm³ geometry can be generated again; no hidden disk writes | Not run |
+| I09 | Request Run from the Assistant without using the local Run action | No remote/Assistant Run grant, no CAD publication; source editing/validation remain distinct permissions | Not run |
+| I10 | Repeat with Explorer and Assistant visible, resize and change monitor | Usable layout, consistent document and dirty-state ownership; actual provider acceptance recorded separately | Not run |
+
+Only the reviewed experimental WASM operations are in scope. Use the existing native rows W01–W13 in Native mode and A01–A10 for Assistant/validator acceptance. Do not mix binaries, infer general CBPF modeling support from these fixtures, or mark manual rows passed from CI logs.
