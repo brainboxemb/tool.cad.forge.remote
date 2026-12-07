@@ -1,0 +1,399 @@
+//! Consumer-owned reviewed command admission. No Wasmtime, CAD I/O, or geometry
+//! formulas: preserve the qualified literal new-body scope during API migration.
+use super::{StageFailure,measured_names};
+use serde_json::{Map,Value};
+use std::collections::BTreeSet;
+mod parameters;
+use parameters::Parameters;
+
+const MAX_BODIES:usize=8;
+const MAX_DIM:f64=1000.0;
+const MAX_COORD:f64=10000.0;
+
+pub(super) struct BodyDelta{
+    created:BTreeSet<String>,changed:BTreeSet<String>,removed:BTreeSet<String>,
+    references:BTreeSet<String>,
+}
+pub(super) enum Admission{Bodies(BodyDelta),Declare(String,f64),Measure}
+
+pub(super) struct StagePolicy{
+    commands:Map<String,Value>,
+    measure:String,
+    owned:BTreeSet<String>,
+    measured:bool,
+    parameters:Parameters,
+}
+
+impl StagePolicy{
+    /// Only trusted, reviewed build data can construct this policy.
+    pub(super) fn new(contract:&Value)->Result<Self,StageFailure>{
+        let (commands,measure)=reviewed_commands(contract).ok_or(StageFailure::Policy)?;
+        Ok(Self{commands,measure,owned:BTreeSet::new(),measured:false,parameters:Parameters::default()})
+    }
+
+    pub(super) fn measure_name(&self)->&str{&self.measure}
+    pub(super) fn bodies(&self)->&BTreeSet<String>{&self.owned}
+    pub(super) fn finished(&self)->bool{self.measured&&!self.owned.is_empty()}
+
+    pub(super) fn has_parameters(&self)->bool{!self.parameters.empty()}
+    pub(super) fn parameter_snapshot(&self,table:&Value)->Option<Value>{self.parameters.snapshot(table)}
+
+    /// Return a local admission only for the exact reviewed effect and fields.
+    /// No guest-provided document, path, wildcard target or effect is allowed.
+    pub(super) fn admit(&self,name:&str,params:&Value)->Result<Admission,StageFailure>{
+        if self.measured{return Err(StageFailure::Sequence);}
+        let grant=self.commands.get(name).ok_or(StageFailure::Policy)?;
+        let params=params.as_object().ok_or(StageFailure::Policy)?;
+        if grant["effect"]=="measure"{
+            if !params.is_empty()||self.owned.is_empty(){return Err(StageFailure::Policy);}
+            return Ok(Admission::Measure);
+        }
+        if grant["effect"]=="create_parameter"{
+            if !self.owned.is_empty(){return Err(StageFailure::Sequence);}
+            let (name,value)=self.parameters.declaration(params).ok_or(StageFailure::Policy)?;
+            return Ok(Admission::Declare(name,value));
+        }
+        let delta=if grant["effect"]=="body_mutation"{
+            mutation(grant,params,&self.parameters,&self.owned).ok_or(StageFailure::Policy)?
+        }else{
+            if self.owned.len()>=MAX_BODIES{return Err(StageFailure::Quota);}
+            creation(grant,params,&self.parameters).ok_or(StageFailure::Policy)?
+        };
+        if self.owned.len()+delta.created.len()>MAX_BODIES{return Err(StageFailure::Quota);}
+        if delta.inventory(&self.owned).is_none(){return Err(StageFailure::Policy);}
+        Ok(Admission::Bodies(delta))
+    }
+
+    /// Check the normalized actual native reply, never a guest claim.
+    /// The caller latches every failure before another native request.
+    pub(super) fn accept(&mut self,admission:Admission,reply:&Value)->Result<(),StageFailure>{
+        if self.measured{return Err(StageFailure::Sequence);}
+        let row=reply.as_object().ok_or(StageFailure::Backend)?;
+        match admission{
+            Admission::Declare(name,value)=>{self.parameters.confirm(name,value,reply).ok_or(StageFailure::Backend)?;}
+            Admission::Bodies(delta)=>{
+                let expected=delta.inventory(&self.owned).ok_or(StageFailure::Policy)?;
+                if row.len()!=4||row.get("bodies").and_then(names).as_ref()!=Some(&expected)
+                    ||row.get("created_bodies").and_then(names).as_ref()!=Some(&delta.created)
+                    ||row.get("changed_bodies").and_then(names).as_ref()!=Some(&delta.changed)
+                    ||row.get("removed_bodies").and_then(names).as_ref()!=Some(&delta.removed){
+                    return Err(StageFailure::Backend);
+                }
+                self.owned=expected;
+                self.parameters.record_references(delta.references);
+            }
+            Admission::Measure=>{
+                if self.owned.is_empty()||row.len()!=2||row.get("body_count").and_then(Value::as_u64)!=Some(self.owned.len() as u64)
+                    ||measured_names(reply).as_ref()!=Some(&self.owned){
+                    return Err(StageFailure::Backend);
+                }
+                // NamedStage already validated closed finite measurements and
+                // duplicate-free rows; its independent reopen remains required.
+                self.measured=true;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
+    let root=contract.as_object()?;
+    if root.len()!=5||root.get("schema")?.as_u64()!=Some(1)
+        ||root.get("backend_version")?.as_str()?.is_empty()
+        ||!hex(root.get("registry_sha256")?.as_str()?,64)
+        ||!hex(root.get("reference_revision")?.as_str()?,40){return None;}
+    let commands=root.get("commands")?.as_object()?;
+    if commands.is_empty()||commands.len()>32{return None;}
+    let mut measure=None;
+    for (name,grant) in commands{
+        if name.is_empty()||name.len()>64||!name.bytes().all(|b|
+            b.is_ascii_lowercase()||b.is_ascii_digit()||matches!(b,b'.'|b'_'|b'-')){return None;}
+        let grant=grant.as_object()?;
+        if grant.len()!=4||!hex(grant.get("blob")?.as_str()?,40)
+            ||!(1..=128*1024).contains(&grant.get("bytes")?.as_u64()?){return None;}
+        let variants=grant.get("variants")?.as_array()?;
+        match grant.get("effect")?.as_str()?{
+            "measure"=>{
+                if measure.is_some()||variants.len()!=1||!variants[0].as_object()?.is_empty(){return None;}
+                measure=Some(name.clone());
+            }
+            "create_parameter"=>{
+                if name!="parameters.add"||variants.len()!=1||variants[0]!=serde_json::json!({"name":"identifier","expression":"length","unit":"mm"}){return None;}
+            }
+            "body_mutation"=>{
+                if variants.is_empty()||variants.len()>8{return None;}
+                for (i,variant) in variants.iter().enumerate(){
+                    if variants[..i].contains(variant)||!valid_mutation_variant(variant){return None;}
+                }
+            }
+            "create_body"=>{
+                if variants.is_empty()||variants.len()>4{return None;}
+                for (i,variant) in variants.iter().enumerate(){
+                    let fields=variant.as_object()?;
+                    if fields.is_empty()||fields.len()>8||variants[..i].contains(variant){return None;}
+                    for (field,kind) in fields{
+                        if !valid_name(field)||matches!(field.as_str(),"operation"|"body_name")
+                            ||!matches!(kind.as_str(),Some("length"|"point"|"length_ref"|"point_expr")){return None;}
+                    }
+                }
+            }
+            _=>return None,
+        }
+    }
+    Some((commands.clone(),measure?))
+}
+
+impl BodyDelta{
+    fn inventory(&self,owned:&BTreeSet<String>)->Option<BTreeSet<String>>{
+        if !self.created.is_disjoint(owned)||!self.changed.is_subset(owned)
+            ||!self.removed.is_subset(owned)||!self.changed.is_disjoint(&self.removed)
+            ||!self.created.is_disjoint(&self.changed)||!self.created.is_disjoint(&self.removed){
+            return None;
+        }
+        let mut next=owned.clone();
+        next.extend(self.created.iter().cloned());
+        for body in &self.removed{next.remove(body);}
+        (!next.is_empty()&&next.len()<=MAX_BODIES).then_some(next)
+    }
+}
+
+fn creation(grant:&Value,params:&Map<String,Value>,parameters:&Parameters)->Option<BodyDelta>{
+    if params.get("operation")?.as_str()? != "new"{return None;}
+    let body=params.get("body_name")?.as_str()?;
+    if !valid_name(body){return None;}
+    for variant in grant["variants"].as_array()?{
+        let fields=variant.as_object()?;
+        if params.len()!=fields.len()+2{continue;}
+        let mut references=BTreeSet::new();
+        if fields.iter().all(|(key,kind)|params.get(key).is_some_and(|v|field(kind,v,parameters,&mut references))){
+            return Some(BodyDelta{created:BTreeSet::from([body.to_owned()]),changed:BTreeSet::new(),
+                removed:BTreeSet::new(),references});
+        }
+    }
+    None
+}
+
+// Manifest variants describe native effects, never shape algorithms. The
+// operation-specific control fields are separate from typed argument fields.
+fn valid_mutation_variant(variant:&Value)->bool{
+    let Some(row)=variant.as_object()else{return false;};
+    if row.len()!=3{return false;}
+    if !matches!((variant["transition"].as_str(),variant["operation"].as_str()),
+        (Some("create"),Some("new"))|(Some("change"),Some("join"|"intersect"|"cut"))|(Some("consume"),Some("cut"|"join"|"intersect"))){
+        return false;
+    }
+    let Some(fields)=variant["fields"].as_object()else{return false;};
+    fields.len()<=8&&fields.iter().all(|(key,kind)|valid_name(key)&&
+        !matches!(key.as_str(),"operation"|"body_name"|"targets"|"target"|"tools"|"keep_tools")&&
+        matches!(kind.as_str(),Some("length"|"point"|"length_ref"|"point_expr"|"length_expr"|"axis")))
+}
+
+fn mutation(grant:&Value,params:&Map<String,Value>,parameters:&Parameters,owned:&BTreeSet<String>)->Option<BodyDelta>{
+    let operation=params.get("operation")?.as_str()?;
+    for variant in grant["variants"].as_array()?{
+        if variant["operation"]!=operation{continue;}
+        let fields=variant["fields"].as_object()?;
+        let controls=match variant["transition"].as_str()?{"create"|"change"=>2,"consume"=>4,_=>return None};
+        if params.len()!=fields.len()+controls{continue;}
+        let mut references=BTreeSet::new();
+        if !fields.iter().all(|(key,kind)|params.get(key).is_some_and(|v|field(kind,v,parameters,&mut references))){
+            continue;
+        }
+        let mut delta=BodyDelta{created:BTreeSet::new(),changed:BTreeSet::new(),removed:BTreeSet::new(),references};
+        match variant["transition"].as_str()?{
+            "create"=>{
+                let body=params.get("body_name")?.as_str()?;
+                if !valid_name(body)||owned.contains(body){continue;}
+                delta.created.insert(body.to_owned());
+            }
+            "change"=>{
+                let targets=names(params.get("targets")?)?;
+                // This slice admits one explicit target; no wildcard/all/implicit active selection.
+                if targets.len()!=1||!targets.is_subset(owned){continue;}
+                delta.changed=targets;
+            }
+            "consume"=>{
+                let target=params.get("target")?.as_str()?;
+                let tools=names(params.get("tools")?)?;
+                if params.get("keep_tools")?.as_bool()!=Some(false)||!owned.contains(target)
+                    ||tools.is_empty()||!tools.is_subset(owned)||tools.contains(target){continue;}
+                delta.changed.insert(target.to_owned());
+                delta.removed=tools;
+            }
+            _=>return None,
+        }
+        return Some(delta);
+    }
+    None
+}
+
+fn field(kind:&Value,v:&Value,parameters:&Parameters,references:&mut BTreeSet<String>)->bool{
+    match kind.as_str(){
+        Some("length")=>v.as_f64().is_some_and(|n|n.is_finite()&&n>0.0&&n<=MAX_DIM),
+        Some("point")=>v.as_array().is_some_and(|p|p.len()==3&&p.iter().all(|v|
+            v.as_f64().is_some_and(|n|n.is_finite()&&n.abs()<=MAX_COORD))),
+        Some("length_ref")=>parameters.length_ref(v,references).is_some(),
+        Some("point_expr")=>parameters.point_expr(v,references).is_some(),
+        Some("length_expr")=>parameters.length_expr(v,references).is_some(),
+        Some("axis")=>matches!(v.as_str(),Some("X"|"Y"|"Z")),
+        _=>false,
+    }
+}
+
+fn valid_name(name:&str)->bool{
+    !name.is_empty()&&name.len()<=64&&name.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')
+}
+fn hex(value:&str,len:usize)->bool{
+    value.len()==len&&value.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))
+}
+fn names(value:&Value)->Option<BTreeSet<String>>{
+    let rows=value.as_array()?;
+    if rows.len()>MAX_BODIES{return None;}
+    let mut set=BTreeSet::new();
+    for row in rows{
+        let name=row.as_str()?;
+        if !valid_name(name)||!set.insert(name.to_owned()){return None;}
+    }
+    Some(set)
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use serde_json::json;
+    fn manifest()->Value{serde_json::from_str(include_str!("../../../wasm_contract/manifest.json")).unwrap()}
+    fn policy()->StagePolicy{StagePolicy::new(&manifest()).unwrap()}
+    fn sphere(name:&str)->Value{json!({"radius":5,"center":[0,0,0],"body_name":name,"operation":"new"})}
+    fn creation_reply(name:&str,bodies:&[&str])->Value{
+        json!({"created_bodies":[name],"changed_bodies":[],"removed_bodies":[],"bodies":bodies})
+    }
+    #[test]
+    fn reviewed_variants_are_data_not_shape_dispatch(){
+        let mut data=manifest();
+        data["commands"]["solid.future"]=data["commands"]["solid.sphere"].clone();
+        let p=StagePolicy::new(&data).unwrap();
+        assert!(matches!(p.admit("solid.future",&sphere("Round")),Ok(Admission::Bodies(_))));
+        data["commands"]["solid.future"]["variants"][0]["radius"]=json!("expression");
+        assert!(matches!(StagePolicy::new(&data),Err(StageFailure::Policy)));
+    }
+    #[test]
+    fn unknown_and_unreviewed_arguments_never_receive_admission(){
+        let p=policy();
+        assert!(matches!(p.admit("document.open",&json!({})),Err(StageFailure::Policy)));
+        assert!(matches!(p.admit("inspect.measure",&json!({})),Err(StageFailure::Policy)));
+        for (field,value) in [("radius",json!("5 mm")),("radius",json!(-1)),("operation",json!("cut")),
+            ("body_name",json!("../x")),("center",json!([0,0,10001])),("targets",json!(["*"]))]{
+            let mut input=sphere("Round");input[field]=value;
+            assert!(matches!(p.admit("solid.sphere",&input),Err(StageFailure::Policy)));
+        }
+        assert!(p.bodies().is_empty());
+    }
+    #[test]
+    fn native_all_bodies_touched_remains_outside_reviewed_authority(){
+        // SolidCraft 0.57 adds an optional implicit all-body target selector.
+        // Neither the literal grant nor explicit CSG target grant may admit it.
+        let literal=policy();
+        for flag in [true,false]{
+            let mut input=sphere("Round");
+            input["all_bodies_touched"]=json!(flag);
+            assert!(matches!(literal.admit("solid.sphere",&input),Err(StageFailure::Policy)));
+        }
+        let manifest:Value=serde_json::from_str(include_str!("../../../../tests/fixtures/catalog/csg-cube/manifest.json")).unwrap();
+        let mut csg=StagePolicy::new(&manifest).unwrap();
+        let a=csg.admit("solid.sphere",&sphere("Round")).unwrap();
+        csg.accept(a,&creation_reply("Round",&["Round"])).unwrap();
+        let explicit=json!({"operation":"intersect","targets":["Round"],"length":4,
+            "width":4,"height":4,"center":[0,0,0]});
+        assert!(matches!(csg.admit("solid.box",&explicit),Ok(Admission::Bodies(_))));
+        for flag in [true,false]{
+            let mut input=explicit.clone();
+            input["all_bodies_touched"]=json!(flag);
+            assert!(matches!(csg.admit("solid.box",&input),Err(StageFailure::Policy)));
+            input.as_object_mut().unwrap().remove("targets");
+            assert!(matches!(csg.admit("solid.box",&input),Err(StageFailure::Policy)));
+        }
+        assert_eq!(csg.bodies(),&BTreeSet::from(["Round".into()]));
+    }
+    #[test]
+    fn native_inventories_cannot_introduce_foreign_or_duplicate_bodies(){
+        let mut p=policy();
+        for reply in [creation_reply("Round",&["Round","Foreign"]),creation_reply("Round",&["Round","Round"]),
+            creation_reply("Foreign",&["Round"]),json!({})]{
+            let admission=p.admit("solid.sphere",&sphere("Round")).unwrap();
+            assert_eq!(p.accept(admission,&reply),Err(StageFailure::Backend));
+            assert!(p.bodies().is_empty());
+        }
+        let admission=p.admit("solid.sphere",&sphere("Round")).unwrap();
+        p.accept(admission,&creation_reply("Round",&["Round"])).unwrap();
+        assert!(matches!(p.admit("solid.sphere",&sphere("Round")),Err(StageFailure::Policy)));
+        let admission=p.admit("inspect.measure",&json!({})).unwrap();
+        assert_eq!(p.accept(admission,&json!({"body_count":1,"bodies":[{"name":"Foreign"}]})),Err(StageFailure::Backend));
+        assert!(!p.finished());
+        // Measurement normalization is separately tested in NamedStage.
+        let admission=p.admit("inspect.measure",&json!({})).unwrap();
+        p.accept(admission,&json!({"body_count":1,"bodies":[{"name":"Round"}]})).unwrap();
+        assert!(p.finished());
+        assert!(matches!(p.admit("solid.sphere",&sphere("Other")),Err(StageFailure::Sequence)));
+    }
+    #[test]
+    fn unchanged_literal_manifest_still_denies_parameter_authority(){
+        let p=policy();
+        assert!(matches!(p.admit("parameters.add",&json!({"name":"height_mm","unit":"mm","expression":10})),Err(StageFailure::Policy)));
+        let symbolic=json!({"length":40,"width":30,"height":"height_mm","center":[0,0,"(-(-(height_mm * 0.5)))"],"body_name":"Box","operation":"new"});
+        assert!(matches!(p.admit("solid.box",&symbolic),Err(StageFailure::Policy)));
+    }
+    #[test]
+    fn generic_body_effects_require_exact_owned_inventory_deltas(){
+        let mut m=manifest();
+        // An arbitrary reviewed native command exercises the policy; no shape dispatch.
+        m["commands"]["solid.future"]=json!({"effect":"body_mutation","blob":"a".repeat(40),"bytes":10,
+            "variants":[{"transition":"create","operation":"new","fields":{"height":"length","axis":"axis"}},
+                {"transition":"change","operation":"intersect","fields":{"height":"length"}},
+                {"transition":"consume","operation":"cut","fields":{}}]});
+        let mut p=StagePolicy::new(&m).unwrap();
+        for body in ["A","B"]{
+            let command=json!({"operation":"new","body_name":body,"height":10,"axis":"X"});
+            let a=p.admit("solid.future",&command).unwrap();
+            let inventory=if body=="A"{vec!["A"]}else{vec!["A","B"]};
+            p.accept(a,&creation_reply(body,&inventory)).unwrap();
+        }
+        let changed=json!({"operation":"intersect","targets":["A"],"height":10});
+        let a=p.admit("solid.future",&changed).unwrap();
+        assert_eq!(p.accept(a,&json!({"created_bodies":[],"changed_bodies":["B"],"removed_bodies":[],"bodies":["A","B"]})),Err(StageFailure::Backend));
+        let a=p.admit("solid.future",&changed).unwrap();
+        p.accept(a,&json!({"created_bodies":[],"changed_bodies":["A"],"removed_bodies":[],"bodies":["A","B"]})).unwrap();
+        for bad in [
+            json!({"operation":"intersect","targets":["*"],"height":10}),
+            json!({"operation":"intersect","targets":["Foreign"],"height":10}),
+            json!({"operation":"intersect","targets":["A","A"],"height":10}),
+            json!({"operation":"cut","target":"A","tools":["A"],"keep_tools":false}),
+            json!({"operation":"cut","target":"A","tools":["B","B"],"keep_tools":false}),
+            json!({"operation":"cut","target":"A","tools":["B"],"keep_tools":true}),
+            json!({"operation":"cut","target":"A","tools":["B"],"keep_tools":false,"document":"foreign"}),
+        ]{
+            assert!(matches!(p.admit("solid.future",&bad),Err(StageFailure::Policy)),"{bad}");
+        }
+        let cut=json!({"operation":"cut","target":"A","tools":["B"],"keep_tools":false});
+        let a=p.admit("solid.future",&cut).unwrap();
+        assert_eq!(p.accept(a,&json!({"created_bodies":[],"changed_bodies":["A"],"removed_bodies":[],"bodies":["A","B"]})),Err(StageFailure::Backend));
+        let a=p.admit("solid.future",&cut).unwrap();
+        p.accept(a,&json!({"created_bodies":[],"changed_bodies":["A"],"removed_bodies":["B"],"bodies":["A"]})).unwrap();
+        assert_eq!(p.bodies(),&BTreeSet::from(["A".into()]));
+        assert!(matches!(p.admit("solid.future",&cut),Err(StageFailure::Policy)));
+    }
+
+    #[test]
+    fn body_quota_is_local_to_the_transaction(){
+        let mut p=policy();
+        for i in 0..MAX_BODIES{
+            let name=format!("Body{i}");
+            let admission=p.admit("solid.sphere",&sphere(&name)).unwrap();
+            let mut expected=p.bodies().iter().cloned().collect::<Vec<_>>();
+            expected.push(name.clone());
+            let names=expected.iter().map(String::as_str).collect::<Vec<_>>();
+            p.accept(admission,&creation_reply(&name,&names)).unwrap();
+        }
+        assert!(matches!(p.admit("solid.sphere",&sphere("Over")),Err(StageFailure::Quota)));
+        assert!(matches!(p.admit("inspect.measure",&json!({})),Ok(Admission::Measure)));
+    }
+}

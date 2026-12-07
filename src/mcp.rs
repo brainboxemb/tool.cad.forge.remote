@@ -54,7 +54,7 @@ pub(crate) struct Session {
     trace_link: communication::Link,
     stderr: Arc<Mutex<Vec<u8>>>,
     stderr_done: Receiver<()>,
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(any(target_os="linux",windows),feature="wasm-staging")))]
     has_version: bool,
 }
 
@@ -124,7 +124,7 @@ impl Session {
             }
         });
         let mut session = Self { child, input, output, next_id: 1, trace_link: communication::new_link(scope), stderr, stderr_done,
-            #[cfg(any(feature = "native-runtime", test))]
+            #[cfg(any(feature="native-runtime",test,all(any(target_os="linux",windows),feature="wasm-staging")))]
             has_version: false };
         let init = session.request("initialize", json!({
             "protocolVersion":"2025-06-18", "capabilities":{},
@@ -136,7 +136,7 @@ impl Session {
         session.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
         let tools = session.request("tools/list", json!({}))?;
         require_named_tools(&tools, required)?;
-        #[cfg(any(feature = "native-runtime", test))]
+        #[cfg(any(feature="native-runtime",test,all(any(target_os="linux",windows),feature="wasm-staging")))]
         { session.has_version = tools["tools"].as_array().is_some_and(|rows| rows.iter().any(|tool| tool["name"] == "version")); }
         Ok(session)
     }
@@ -193,25 +193,25 @@ impl Session {
         }
     }
 
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(any(target_os="linux",windows),feature="wasm-staging")))]
     pub(crate) fn tool(&mut self, name: &str, arguments: Value) -> Result<Value, String> {
         let reply = self.request("tools/call", json!({"name":name,"arguments":arguments}))?;
         payload(&reply)
     }
 
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(any(target_os="linux",windows),feature="wasm-staging")))]
     pub(crate) fn native_call(&mut self, command: &str, params: Value) -> Result<Value, String> {
         self.tool("execute", json!({"command":command,"params":params}))
     }
 
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(any(target_os="linux",windows),feature="wasm-staging")))]
     pub(crate) fn app_build(&mut self) -> Option<HostBuild> {
         if !self.has_version { return None; }
         let value = self.tool("version", json!({})).ok()?;
         HostBuild::from_value(&value)
     }
 
-    #[cfg(any(feature = "native-runtime", test))]
+    #[cfg(any(feature="native-runtime",test,all(any(target_os="linux",windows),feature="wasm-staging")))]
     pub(crate) fn native_token(&mut self) -> Result<Token, String> {
         let value = self.native_call("document.revision", json!({}))?;
         Token::from_native_revision(&value)
@@ -339,9 +339,9 @@ mod tests {
         let mut session = open("success").unwrap();
         let expected = session.status().unwrap();
         assert_eq!(expected.document_id, "stub-document");
-        assert!(session.build("from forge import Box", &expected).is_ok());
+        assert!(session.build("from cbpf import Box", &expected).is_ok());
         let stale = Token { document_id:expected.document_id, revision:"stale".into(), host_build: None };
-        assert!(session.build("from forge import Box", &stale).unwrap_err().contains("changed"));
+        assert!(session.build("from cbpf import Box", &stale).unwrap_err().contains("changed"));
         assert!(open("missing-tool").is_err());
         assert!(open("bad-protocol").is_err());
         assert!(open("wrong-id").is_err());
@@ -350,7 +350,7 @@ mod tests {
         assert!(!error.contains(&"a".repeat(64)), "{error}");
         let mut rejected = open("reject-build").unwrap();
         let expected = rejected.status().unwrap();
-        assert!(rejected.build("from forge import Box", &expected).is_err());
+        assert!(rejected.build("from cbpf import Box", &expected).is_err());
     }
 
     #[test]
@@ -373,6 +373,15 @@ mod tests {
         assert!(rejected.native_call("inspect.measure", json!({})).is_err());
         let mut malformed = open("native-invalid-revision").unwrap();
         assert!(malformed.native_token().is_err());
+        // A newly scoped stage cannot observe a previous saved active tab.
+        // The ordinary trusted desktop observer still checks its exact binding.
+        let mut scoped = open("native-foreign-active-scope").unwrap();
+        assert!(crate::cad_publication::check_token(&mut scoped,&token).is_err());
+        let mut observer = open("native-success").unwrap();
+        assert!(crate::cad_publication::check_token(&mut observer,&token).is_ok());
+        let stale=Token{revision:"8".into(),..token};
+        assert!(crate::cad_publication::check_token(&mut observer,&stale).is_err());
+        crate::cad_publication::qualify_publication(|scenario| open(scenario).unwrap());
     }
 
 }

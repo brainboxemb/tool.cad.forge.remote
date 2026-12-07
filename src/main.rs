@@ -7,6 +7,8 @@ mod parameter_ui;
 mod validation_ui;
 mod communication_ui;
 mod file_ui;
+mod explorer_ui;
+mod project_ui;
 mod execution_ui;
 mod source_ui;
 mod workbench_ui;
@@ -34,9 +36,13 @@ struct Editor {
     document: Workspace,
     validation: Option<forge_cad_remote::validation::ValidationService>,
     execution: Execution,
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+    wasm_backend:forge_cad_remote::wasm_preview::PreviewBackend,
     output: String,
     pending: Option<ExecutionJob>,
     file_pending: Option<file_ui::PendingFile>,
+    explorer: explorer_ui::Explorer,
+    project_panel: project_ui::ProjectPanel,
     trace: String,
     trace_rows: communication::Snapshot,
     parameter_state: ParameterState,
@@ -55,6 +61,7 @@ struct Editor {
     about_open: bool,
     source_widget_id: Option<egui::Id>,
     source_selection: Option<(u64,u64,egui::text::CCursorRange)>,
+    diagnostic_jump: Option<forge_cad_remote::diagnostic_navigation::Target>,
 
     control: Option<Receiver<control::Request>>,
     ui_controls: Vec<Value>,
@@ -74,9 +81,13 @@ impl Default for Editor {
             document: Workspace::default(),
             validation: validation_ui::installed(),
             execution: Execution::default(),
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+            wasm_backend:Default::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
             file_pending: None,
+            explorer: Default::default(),
+            project_panel: Default::default(),
             trace: String::new(),
             trace_rows: Default::default(),
             parameter_state: ParameterState::default(),
@@ -95,6 +106,7 @@ impl Default for Editor {
             about_open: false,
             source_widget_id: None,
             source_selection: None,
+            diagnostic_jump: None,
 
             control: None,
             ui_controls: Vec::new(),
@@ -120,7 +132,7 @@ impl Editor {
     fn command_availability(&self) -> forge_cad_remote::commands::Availability {
         forge_cad_remote::commands::Availability {
             execution_busy: self.execution.busy(),
-            file_busy: self.file_pending.is_some(),
+            file_busy: self.file_pending.is_some() || self.project_busy(),
             close_prompt: self.close_prompt,
             close_approved: self.close_approved,
             pending_run_confirm: self.pending_run_confirm,
@@ -141,11 +153,15 @@ impl Editor {
     }
 
     fn remote_enabled(&self, command: Command) -> bool {
+        #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+        if command==Command::Mode||self.execution.mode().uses_staged_run()&&matches!(command,Command::Connect|Command::Build){
+            return false;
+        }
         self.command_availability().remote_enabled(command)
     }
 
     fn operation_busy(&self) -> bool {
-        self.execution.busy() || self.file_pending.is_some()
+        self.execution.busy() || self.file_pending.is_some() || self.project_busy()
     }
 
     fn require_command(&self, command: Command, params: &Value, remote: bool) -> Result<(), String> {
@@ -181,21 +197,31 @@ impl Editor {
                 Ok(json!({"state":"connecting"}))
             }
             Command::Build => {
+                #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+                if self.execution.mode().uses_staged_run(){
+                    if remote{return Err("Isolated project Run requires local action".into());}
+                    let project=self.capture_project_run()?;
+                    let model=self.document.active_model();
+                    let (run_id,request)=match project{
+                        Some(project)=>self.execution.begin_staged_project_run(&model,project)?,
+                        None=>self.execution.begin_staged_model_run(&model)?,
+                    };
+                    self.prepare_run(run_id);
+                    self.start_staged(request,ctx)?;
+                    return Ok(self.execution.build_status());
+                }
+                self.project_runtime_ready()?;
                 let (run_id,work) = self.execution.begin_model_run(&self.document.active_model())?;
-                self.selected_run = Some(run_id);
-                self.output = "Running…".into();
-                self.trace.clear(); self.trace_rows=Default::default();
-                self.clear_parameters();
-                self.output_tab = OutputTab::Output;
+                self.prepare_run(run_id);
                 self.start(work, ctx)?;
                 Ok(self.execution.build_status())
             }
             Command::BuildStatus => Ok(self.execution.build_status()),
             Command::Mode => {
-                let mode = if params["mode"] == "native" { Mode::Native } else { Mode::Plugin };
+                let mode=Mode::from_name(params["mode"].as_str().ok_or("Missing mode")?).ok_or("Unavailable execution mode")?;
                 self.execution.set_mode(mode)?;
                 self.clear_parameters();
-                self.output = if mode == Mode::Native { "Native mode selected; reconnect to SolidCraft." } else { "Plugin mode selected; requires matching experimental plugin API." }.into();
+                self.output = if mode.uses_staged_run(){"Experimental WASM mode selected; connect to the qualified SolidCraft desktop. Only Box/Sphere subset; no native fallback."}else if mode == Mode::Native { "Native mode selected; reconnect to SolidCraft." } else { "Plugin mode selected; requires matching experimental plugin API." }.into();
                 Ok(json!({"mode":mode.name()}))
             }
             Command::Configure => {
@@ -205,13 +231,15 @@ impl Editor {
                 self.clear_parameters();
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"dark":self.dark,"file_busy":self.file_pending.is_some(),
+            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"pointer_down":ctx.input(|i|i.pointer.primary_down()),"pointer_pos":ctx.input(|i|i.pointer.hover_pos().map(|p|[p.x,p.y])),"pixels_per_point":ctx.pixels_per_point(),"dark":self.dark,"file_busy":self.file_pending.is_some(),
                 "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameter_state.rows(),"parameter_table":self.parameter_state.table(),
                 "parameter_pending":self.parameter_state.draft().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
                 "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
                 "run_history":run_history_ui::snapshot(&self.document, &self.execution, self.selected_run),
                 "reference_browser":self.reference.snapshot(),
+                "project":self.project_ui_state(),
+                "explorer":self.explorer.snapshot(),
                 "output_tab":match self.output_tab { OutputTab::Output=>"output", OutputTab::Communication=>"communication", OutputTab::Parameters=>"parameters", OutputTab::Problems=>"problems", OutputTab::Runs=>"runs" }})),
             Command::Screenshot => self.capture.start(ctx),
             Command::ScreenshotStatus => self.capture.status(params["capture_id"].as_u64().ok_or("Missing capture ID")?),
@@ -233,7 +261,7 @@ impl Editor {
     }
 
     fn record_control(&mut self, command: Command, response: &egui::Response) {
-        self.ui_controls.push(json!({"command":command.id(),"enabled":response.enabled(),
+        self.ui_controls.push(json!({"command":command.id(),"enabled":response.enabled(),"hovered":response.hovered(),
             "rect":{"x":response.rect.min.x,"y":response.rect.min.y,"width":response.rect.width(),"height":response.rect.height()}}));
     }
 
@@ -429,6 +457,11 @@ fn main() -> eframe::Result {
             "assistant_connect":cfg!(all(feature="incoming-mcp",any(target_os="linux",windows)))}));
         return Ok(());
     }
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+    if std::env::args().nth(1).as_deref()==Some("--wasm-identity-json"){
+        println!("{}",forge_cad_remote::wasm_preview::packaged_identity().expect("qualified identity"));
+        return Ok(());
+    }
     #[cfg(all(feature="incoming-mcp",any(target_os="linux",windows)))]
     if std::env::args().nth(1).as_deref() == Some("--validation-identity-json") {
         println!("{}",json!(forge_cad_remote::validation_worker::packaged_identity()));
@@ -481,7 +514,7 @@ mod tests {
     fn source_commands_share_revision_and_dirty_guards() {
         let mut editor = Editor::default();
         let ctx = egui::Context::default();
-        let set = |revision, replace_dirty| json!({"source":"from forge import Box\n","expected_revision":revision,"replace_dirty":replace_dirty});
+        let set = |revision, replace_dirty| json!({"source":"from cbpf import Box\n","expected_revision":revision,"replace_dirty":replace_dirty});
         assert!(editor.execute(Command::Build, json!({}), &ctx, false).is_err());
         assert!(editor.execute(Command::SetSource, set(0, false), &ctx, false).is_ok());
         assert!(editor.execute(Command::SetSource, set(0, true), &ctx, false).is_err());
@@ -489,6 +522,6 @@ mod tests {
         assert!(editor.enabled(Command::Open));
         let source = editor.execute(Command::Source, json!({}), &ctx, false).unwrap();
         assert_eq!(source["revision"], 1);
-        assert_eq!(source["source"], "from forge import Box\n");
+        assert_eq!(source["source"], "from cbpf import Box\n");
     }
 }

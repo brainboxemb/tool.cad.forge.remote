@@ -1,6 +1,6 @@
 //! Revision-bound, nonblocking owner-side validation scheduler.
 //! The worker adapter is injected; this module never executes Python or CAD.
-use crate::{forge_model::ModelId, workspace::Workspace};
+use crate::{forge_model::ModelId, project::ProjectInputs, workspace::Workspace};
 use std::{
     collections::HashMap,
     sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
@@ -71,11 +71,26 @@ struct Key {
     model: ModelId,
     revision: u64,
     mode: Mode,
+    project: Option<u64>,
+}
+
+/// Owned input for the existing validation worker. Project paths and editor
+/// buffers remain local; the adapter prepares the shared manifest off the UI.
+pub enum ValidationInput {
+    Source(String),
+    Project(ProjectInputs),
 }
 
 struct Job {
     key: Key,
-    source: String,
+    input: ValidationInput,
+}
+
+struct LocalProject {
+    key: Key,
+    workspace_revision: u64,
+    pending: Option<ProjectInputs>,
+    outcome: Option<Outcome>,
 }
 struct Completion {
     key: Key,
@@ -112,6 +127,9 @@ pub struct ValidationService {
     requests: SyncSender<Job>,
     replies: Receiver<Completion>,
     available: bool,
+    project_supported: bool,
+    project_ticket: u64,
+    local_project: Option<LocalProject>,
 }
 
 impl ValidationService {
@@ -120,13 +138,30 @@ impl ValidationService {
     pub fn spawn(
         mut validate: impl FnMut(Mode, &str) -> Outcome + Send + 'static,
     ) -> Result<Self, String> {
+        Self::spawn_inner(false, move |mode, input| match input {
+            ValidationInput::Source(source) => validate(mode, source),
+            ValidationInput::Project(_) => Outcome::Unavailable("Project validation is not installed".into()),
+        })
+    }
+
+    /// Same queue and one worker, optionally capable of local project input.
+    pub fn spawn_with_project(
+        validate: impl FnMut(Mode, &ValidationInput) -> Outcome + Send + 'static,
+    ) -> Result<Self, String> {
+        Self::spawn_inner(true, validate)
+    }
+
+    fn spawn_inner(
+        project_supported: bool,
+        mut validate: impl FnMut(Mode, &ValidationInput) -> Outcome + Send + 'static,
+    ) -> Result<Self, String> {
         let (requests, jobs) = mpsc::sync_channel::<Job>(1);
         let (results, replies) = mpsc::sync_channel::<Completion>(1);
         thread::Builder::new()
             .name("forge-validation".into())
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
-                    let outcome = validate(job.key.mode, &job.source).bounded(job.key.mode);
+                    let outcome = validate(job.key.mode, &job.input).bounded(job.key.mode);
                     if results.send(Completion { key: job.key, outcome }).is_err() {
                         break;
                     }
@@ -139,12 +174,18 @@ impl ValidationService {
             requests,
             replies,
             available: true,
+            project_supported,
+            project_ticket: 0,
+            local_project: None,
         })
     }
 
     /// Observe human edits and Assistant edits through the same workspace.
     /// No source is sent to the worker before the debounce expires.
     pub fn synchronize(&mut self, workspace: &Workspace, now: Instant) {
+        if self.local_project.as_ref().is_some_and(|p| !project_current(p, workspace)) {
+            self.invalidate_project();
+        }
         let models = workspace.models();
         self.entries.retain(|id, _| models.iter().any(|m| m.id == *id));
         for model in models {
@@ -176,7 +217,7 @@ impl ValidationService {
         if entry.revision != revision { return Err("Stale model revision".into()); }
         if entry.empty { return Err("Empty model source".into()); }
         if !self.available { return Err("Validation worker unavailable".into()); }
-        if self.in_flight == Some(Key { model, revision, mode: Mode::Model }) {
+        if self.in_flight == Some(Key { model, revision, mode: Mode::Model, project: None }) {
             return Ok(());
         }
         // Repeated calls are polling the same revision, not launching another job.
@@ -184,6 +225,68 @@ impl ValidationService {
             entry.pending.is_some_and(|p| p.mode == Mode::Model) { return Ok(()); }
         entry.pending = Some(Pending { mode: Mode::Model, due: now });
         Ok(())
+    }
+
+    /// Local-only explicit project request. It never replaces an Assistant or
+    /// ordinary source observation, even if the entry model ID is identical.
+    pub fn request_project(
+        &mut self, workspace: &Workspace, input: ProjectInputs, now: Instant,
+    ) -> Result<(), String> {
+        self.synchronize(workspace, now);
+        if !self.available || !self.project_supported {
+            return Err("Project validation is not installed".into());
+        }
+        let active = workspace.active_model();
+        if input.workspace_revision != workspace.revision()
+            || workspace.path() != Some(input.entry.as_path())
+            || active.source != input.entry_source
+        {
+            return Err("Stale local project input".into());
+        }
+        self.project_ticket = self.project_ticket.checked_add(1).ok_or("Project validation identity exhausted")?;
+        self.local_project = Some(LocalProject {
+            key: Key { model: active.summary.id, revision: active.summary.revision,
+                mode: Mode::Model, project: Some(self.project_ticket) },
+            workspace_revision: input.workspace_revision,
+            pending: Some(input),
+            outcome: None,
+        });
+        Ok(())
+    }
+
+    pub fn supports_project(&self) -> bool { self.available && self.project_supported }
+
+    /// The local UI calls this after descriptor/root changes. In-flight work
+    /// may finish, but its old identity cannot update a new project request.
+    pub fn invalidate_project(&mut self) { self.local_project = None; }
+
+    /// Local project snapshot only; never used by model_validate or observation.
+    pub fn project_state(&self, workspace: &Workspace) -> Option<State<'_>> {
+        let project = self.local_project.as_ref().filter(|p| project_current(p, workspace))?;
+        Some(if self.in_flight == Some(project.key) {
+            State::Checking(Mode::Model)
+        } else if project.pending.is_some() {
+            State::Pending(Mode::Model)
+        } else if let Some(outcome) = &project.outcome {
+            State::Finished(outcome)
+        } else {
+            State::Unavailable
+        })
+    }
+
+    fn dispatch_project(&mut self) -> bool {
+        let Some(project) = &mut self.local_project else { return false; };
+        let Some(input) = project.pending.take() else { return false; };
+        let key = project.key;
+        match self.requests.try_send(Job { key, input: ValidationInput::Project(input) }) {
+            Ok(()) => self.in_flight = Some(key),
+            Err(TrySendError::Full(Job { input: ValidationInput::Project(input), .. })) => {
+                project.pending = Some(input);
+            }
+            Err(TrySendError::Full(_)) => unreachable!("sent project input"),
+            Err(TrySendError::Disconnected(_)) => self.disconnect(),
+        }
+        true
     }
 
     /// Poll completion and dispatch at most one due request. Never block on
@@ -196,6 +299,7 @@ impl ValidationService {
             Err(TryRecvError::Empty) => {}
         }
         if !self.available || self.in_flight.is_some() { return; }
+        if self.dispatch_project() { return; }
         let active = workspace.active_model().summary.id;
         let next = self.entries.iter()
             .filter_map(|(id, entry)| entry.pending
@@ -207,8 +311,8 @@ impl ValidationService {
         let Some((model, revision, pending)) = next else { return; };
         let Some(snapshot) = workspace.model(model) else { return; };
         if snapshot.summary.revision != revision { return; }
-        let key = Key { model, revision, mode: pending.mode };
-        match self.requests.try_send(Job { key, source: snapshot.source }) {
+        let key = Key { model, revision, mode: pending.mode, project: None };
+        match self.requests.try_send(Job { key, input: ValidationInput::Source(snapshot.source) }) {
             Ok(()) => {
                 self.in_flight = Some(key);
                 self.entries.get_mut(&model).expect("known model").pending = None;
@@ -229,7 +333,7 @@ impl ValidationService {
         let entry = self.entries.get(&model).filter(|e| e.revision == revision)?;
         Some(if entry.empty {
             State::Empty
-        } else if let Some(key) = self.in_flight.filter(|k| k.model == model && k.revision == revision) {
+        } else if let Some(key) = self.in_flight.filter(|k| k.project.is_none() && k.model == model && k.revision == revision) {
             State::Checking(key.mode)
         } else if let Some(pending) = entry.pending {
             State::Pending(pending.mode)
@@ -243,11 +347,18 @@ impl ValidationService {
     /// Keep the owner awake only while work is pending or in flight.
     pub fn busy(&self) -> bool {
         self.in_flight.is_some() || self.entries.values().any(|e| e.pending.is_some())
+            || self.local_project.as_ref().is_some_and(|p| p.pending.is_some())
     }
 
     fn complete(&mut self, reply: Completion) {
         if self.in_flight != Some(reply.key) { return; }
         self.in_flight = None;
+        if reply.key.project.is_some() {
+            if let Some(project) = self.local_project.as_mut().filter(|p| p.key == reply.key) {
+                project.outcome = Some(reply.outcome);
+            }
+            return;
+        }
         if let Some(entry) = self.entries.get_mut(&reply.key.model)
             .filter(|e| e.revision == reply.key.revision) {
             entry.completed_mode = Some(reply.key.mode);
@@ -258,10 +369,17 @@ impl ValidationService {
     fn disconnect(&mut self) {
         self.available = false;
         self.in_flight = None;
+        if let Some(project) = &mut self.local_project { project.pending = None; }
         for entry in self.entries.values_mut() {
             entry.pending = None;
         }
     }
+}
+
+fn project_current(project: &LocalProject, workspace: &Workspace) -> bool {
+    let model = workspace.active_summary();
+    project.workspace_revision == workspace.revision()
+        && project.key.model == model.id && project.key.revision == model.revision
 }
 
 /// Never return source, raw IR, CAD output or a path through validation.
@@ -298,7 +416,78 @@ mod tests {
         let (results, replies) = mpsc::sync_channel(1);
         (ValidationService {
             entries: HashMap::new(), in_flight: None, requests, replies, available: true,
+            project_supported: true, project_ticket: 0, local_project: None,
         }, jobs, results)
+    }
+
+    #[test]
+    fn local_project_results_are_isolated_and_stale_helper_edits_are_rejected() {
+        let (mut service, jobs, results) = harness();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let entry = root.join("model.py");
+        let helper = root.join("Helper.py");
+        std::fs::write(&entry, "import Helper\n").unwrap();
+        std::fs::write(&helper, "value = 1\n").unwrap();
+        std::fs::write(root.join("proj.yml"), "schema: 1\nentry: model.py\nimport_paths: [.]\n").unwrap();
+        let mut workspace = Workspace::default();
+        workspace.open(entry).unwrap();
+        let model = workspace.active_summary();
+        let now = Instant::now();
+        let capture = |workspace: &Workspace| ProjectInputs::capture(workspace, Some(&root)).unwrap().unwrap();
+
+        service.request_project(&workspace, capture(&workspace), now).unwrap();
+        service.poll(&workspace, now);
+        let first = jobs.try_recv().unwrap();
+        assert!(first.key.project.is_some());
+        assert!(matches!(&first.input, ValidationInput::Project(_)));
+        assert_eq!(service.project_state(&workspace), Some(State::Checking(Mode::Model)));
+        assert_eq!(service.state(model.id, model.revision), Some(State::Pending(Mode::Syntax)));
+
+        // Explicit root/descriptor invalidation, even with no editor revision change.
+        service.invalidate_project();
+        service.request_project(&workspace, capture(&workspace), now).unwrap();
+        results.send(Completion { key: first.key, outcome: Outcome::ModelInvalid(vec![
+            Diagnostic { code: "OLD".into(), message: "private old helper".into(), line: None, column: None }
+        ]) }).unwrap();
+        service.poll(&workspace, now);
+        let second = jobs.try_recv().unwrap();
+        assert_ne!(first.key.project, second.key.project);
+        assert_eq!(service.project_state(&workspace), Some(State::Checking(Mode::Model)));
+        results.send(Completion { key: second.key, outcome: Outcome::ModelValid }).unwrap();
+        service.poll(&workspace, now);
+        assert_eq!(service.project_state(&workspace), Some(State::Finished(&Outcome::ModelValid)));
+        assert_eq!(service.observation(model.id, model.revision)["stage"], "syntax");
+        assert_eq!(service.observation(model.id, model.revision)["status"], "pending");
+
+        // Same entry revision, changed helper: old project results are stale.
+        service.request_project(&workspace, capture(&workspace), now).unwrap();
+        service.poll(&workspace, now);
+        let third = jobs.try_recv().unwrap();
+        workspace.open(helper).unwrap();
+        workspace.set_source("value = 2\n", workspace.revision(), true).unwrap();
+        workspace.select(model.id.0).unwrap();
+        assert_eq!(workspace.active_summary(), model);
+        assert_eq!(service.project_state(&workspace), None);
+        results.send(Completion { key: third.key, outcome: Outcome::ModelValid }).unwrap();
+        service.poll(&workspace, now);
+        assert_eq!(service.project_state(&workspace), None);
+
+        service.request_project(&workspace, capture(&workspace), now).unwrap();
+        service.poll(&workspace, now);
+        let fourth = jobs.try_recv().unwrap();
+        let ValidationInput::Project(input) = fourth.input else { panic!("expected project"); };
+        assert_eq!(input.buffers[&root.join("Helper.py")], "value = 2\n");
+        results.send(Completion { key: fourth.key, outcome: Outcome::ModelValid }).unwrap();
+        service.poll(&workspace, now);
+        assert_eq!(service.project_state(&workspace), Some(State::Finished(&Outcome::ModelValid)));
+        assert!(!service.observation(model.id, model.revision).to_string().contains("private old helper"));
+    }
+
+    #[test]
+    fn source_only_adapter_does_not_claim_project_support() {
+        let service = ValidationService::spawn(|_, _| Outcome::SyntaxValid).unwrap();
+        assert!(!service.supports_project());
     }
 
     #[test]
@@ -320,7 +509,7 @@ mod tests {
         assert!(jobs.try_recv().is_err());
         service.poll(&workspace, now + DEBOUNCE + Duration::from_millis(100));
         let job = jobs.try_recv().unwrap();
-        assert_eq!(job.source, "second");
+        assert!(matches!(&job.input, ValidationInput::Source(source) if source == "second"));
         assert_eq!(job.key.revision, second);
         assert_eq!(service.state(model, second), Some(State::Checking(Mode::Syntax)));
 
@@ -332,7 +521,7 @@ mod tests {
         assert_eq!(service.state(model, third), Some(State::Pending(Mode::Syntax)));
         service.poll(&workspace, now + Duration::from_millis(800));
         let job = jobs.try_recv().unwrap();
-        assert_eq!(job.source, "third");
+        assert!(matches!(&job.input, ValidationInput::Source(source) if source == "third"));
         results.send(Completion { key: job.key, outcome: Outcome::SyntaxValid }).unwrap();
         service.poll(&workspace, now + Duration::from_millis(801));
         assert_eq!(service.state(model, third), Some(State::Finished(&Outcome::SyntaxValid)));
@@ -351,7 +540,7 @@ mod tests {
         service.request_model(&workspace, model, revision, now).unwrap();
         service.poll(&workspace, now);
         let job = jobs.try_recv().unwrap();
-        assert_eq!(job.key, Key { model, revision, mode: Mode::Model });
+        assert_eq!(job.key, Key { model, revision, mode: Mode::Model, project: None });
         service.request_model(&workspace, model, revision, now).unwrap();
         results.send(Completion { key: job.key, outcome: Outcome::ModelValid }).unwrap();
         service.poll(&workspace, now);

@@ -31,17 +31,20 @@ pub enum RunState{Running,Succeeded,UnknownOrFailed}
 pub struct ForgeRun{
     pub id:RunId,
     pub model:ModelSummary,
+    project_workspace_revision:Option<u64>,
     pub state:RunState,
     pub output:Option<String>,
     pub output_truncated:bool,
     pub diagnostic_code:Option<String>,
     parameters:Option<Value>,
     measurement:Option<Value>,
+    runtime:Option<Value>,
     started:Instant,
     elapsed_ms:Option<u64>,
 }
 
 impl ForgeRun{
+    pub fn project_workspace_revision(&self)->Option<u64>{self.project_workspace_revision}
     pub fn summary_json(&self)->Value{
         json!({"run_id":self.id.to_string(),"model_id":self.model.id.to_string(),
             "model_revision":self.model.revision,"model_name":self.model.name,
@@ -65,6 +68,7 @@ impl ForgeRun{
     pub fn as_json(&self)->Value{
         let mut result=self.summary_json();
         result["output"]=json!(self.output);
+        result["runtime"]=json!(self.runtime);
         result
     }
 }
@@ -76,8 +80,12 @@ pub(crate) struct History{runs:VecDeque<ForgeRun>}
 impl History{
     pub fn start(&mut self,id:RunId,model:ModelSummary){
         if self.runs.len()==MAX_RUNS{self.runs.pop_front();}
-        self.runs.push_back(ForgeRun{id,model,state:RunState::Running,output:None,
-            output_truncated:false,diagnostic_code:None,parameters:None,measurement:None,started:Instant::now(),elapsed_ms:None});
+        self.runs.push_back(ForgeRun{id,model,project_workspace_revision:None,state:RunState::Running,output:None,
+            output_truncated:false,diagnostic_code:None,parameters:None,measurement:None,runtime:None,started:Instant::now(),elapsed_ms:None});
+    }
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
+    pub(crate) fn bind_project(&mut self,id:RunId,revision:u64){
+        if let Some(run)=self.pending(id){run.project_workspace_revision=Some(revision);}
     }
     pub fn complete(&mut self,id:RunId,result:&Result<BuildOutput,String>){
         let Some(run)=self.pending(id) else{return;};
@@ -86,8 +94,9 @@ impl History{
                 run.state=RunState::Succeeded;
                 // Only project the runtime log, not raw CAD transport replies or native paths.
                 capture_log(run,&output.result["build"]["log"]);
+                if output.result["mode"]=="wasm"{run.runtime=capture_runtime(&output.result["build"]["runtime_metrics"]);}
                 run.parameters=capture_parameters(&output.result);
-                if output.result["mode"]=="native"&&output.result["operation"]=="build"&&output.result["connection"].is_object(){
+                if matches!(output.result["mode"].as_str(),Some("native"|"wasm"))&&output.result["operation"]=="build"&&output.result["connection"].is_object(){
                     run.measurement=normalize_measurement(&output.result["geometry_measurement"]);
                 }
             }
@@ -97,6 +106,7 @@ impl History{
                 // Arbitrary host error strings may contain paths or endpoint information.
                 if let Ok(value)=serde_json::from_str::<Value>(error){
                     capture_log(run,&value["log"]);
+                    run.runtime=capture_runtime(&value["runtime_metrics"]);
                     run.diagnostic_code=value["error"]["code"].as_str().filter(|s|!s.is_empty()&&s.len()<=128
                         &&s.bytes().all(|b|b.is_ascii_uppercase()||b.is_ascii_digit()||b==b'_')).map(str::to_owned);
                 }
@@ -118,10 +128,34 @@ impl History{
     }
 }
 
+// Only a bounded, typed projection of host metrics is retained; no command
+// payloads, native paths, arbitrary errors or source from a Runtime report.
+fn capture_runtime(value:&Value)->Option<Value>{
+    if value["schema"]!=1{return None;}
+    let status=value["status"].as_str()?;
+    if !matches!(status,"completed"|"invalid_request"|"invalid_transport"|"limit_exceeded"|
+        "denied"|"handler_failed"|"timeout"|"guest_failed"|"guest_trap"|"internal_error"){return None;}
+    let attempted=value["attempted"].as_u64()?;
+    let dispatched=value["dispatched"].as_u64()?;
+    let delivered=value["delivered"].as_u64()?;
+    let failed=value["failed"].as_u64()?;
+    if delivered>dispatched||dispatched>attempted||failed!=attempted-delivered{return None;}
+    let mut result=json!({"schema":1,"status":status,"attempted":attempted,"dispatched":dispatched,
+        "delivered":delivered,"failed":failed});
+    for field in ["duration_ms","request_bytes","response_bytes","handler_ms","last_event_sequence","events_dropped"]{
+        result[field]=json!(value[field].as_u64()?);
+    }
+    for field in ["fuel_used","final_memory_bytes"]{
+        result[field]=if value[field].is_null(){Value::Null}else{json!(value[field].as_u64()?)};
+    }
+    result["sink_failed"]=json!(value["sink_failed"].as_bool()?);
+    Some(result)
+}
+
 // The native publisher attaches a table only after checking the published document and
 // revision before and after the read. No fallback to a subsequent active-document query.
 fn capture_parameters(result:&Value)->Option<Value>{
-    if result["mode"]!="native"||result["operation"]!="build"||!result["connection"].is_object(){return None;}
+    if !matches!(result["mode"].as_str(),Some("native"|"wasm"))||result["operation"]!="build"||!result["connection"].is_object(){return None;}
     let table=&result["parameter_table"];
     crate::parameters::table::Table::from_snapshot(table).ok()?;
     let rows=table.as_array()?;
@@ -189,6 +223,32 @@ fn capture_log(run:&mut ForgeRun,log:&Value){
 mod tests{
     use super::*;
     #[test]
+    fn runtime_metrics_are_retained_without_payloads_for_success_and_denial(){
+        let mut history=History::default();
+        let model=ModelSummary{id:ModelId(1),name:"Plate".into(),revision:3};
+        let metrics=|status,delivered,failed|json!({"schema":1,"status":status,
+            "attempted":2,"dispatched":2,"delivered":delivered,"failed":failed,
+            "duration_ms":42,"request_bytes":123,"response_bytes":64,"handler_ms":8,
+            "fuel_used":99,"final_memory_bytes":4096,"last_event_sequence":10,"events_dropped":0,
+            "sink_failed":false,"payload":"private"});
+        history.start(RunId(1),model.clone());
+        history.complete(RunId(1),&Ok(json!({"mode":"wasm","build":{"runtime_metrics":metrics("completed",2,0),
+            "log":{"text":"actual buffered output"}}}).into()));
+        let good=history.get(RunId(1)).unwrap().as_json();
+        assert_eq!(good["runtime"]["delivered"],2);
+        assert_eq!(good["output"],"actual buffered output");
+        assert!(!good.to_string().contains("private"));
+        history.start(RunId(2),model);
+        history.complete(RunId(2),&Err(json!({"error":{"code":"WASM_RUNTIME_FAILED"},
+            "runtime_metrics":metrics("denied",1,1)}).to_string()));
+        let bad=history.get(RunId(2)).unwrap().as_json();
+        assert_eq!(bad["runtime"]["status"],"denied");
+        assert_eq!(bad["runtime"]["failed"],1);
+        assert!(capture_runtime(&metrics("completed",3,0)).is_none());
+        assert_eq!(history.get(RunId(1)).unwrap().as_json()["runtime"],good["runtime"]);
+    }
+
+    #[test]
     fn history_is_bounded_and_terminal_results_do_not_change(){
         let mut history=History::default();
         let model=ModelSummary{id:ModelId(1),name:"Plate".into(),revision:3};
@@ -232,9 +292,17 @@ mod tests{
         assert_eq!(history.get(RunId(3)).unwrap().parameters_json()["state"],"unavailable");
         let mut large=result(80);
         large["parameter_table"]=json!((0..32).map(|i|json!({"name":format!("p{i}"),"expression":"x".repeat(1024),"unit":"mm","source":"user","display_value":1})).collect::<Vec<_>>());
-        history.start(RunId(4),model);
+        history.start(RunId(4),model.clone());
         history.complete(RunId(4),&Ok(large.into()));
         assert_eq!(history.get(RunId(4)).unwrap().parameters_json()["state"],"unavailable");
+        let mut wasm=result(50);wasm["mode"]=json!("wasm");
+        history.start(RunId(5),model.clone());
+        history.complete(RunId(5),&Ok(wasm.clone().into()));
+        assert_eq!(history.get(RunId(5)).unwrap().parameters_json()["parameters"][0]["value"],50);
+        wasm["connection"]=Value::Null;
+        history.start(RunId(6),model);
+        history.complete(RunId(6),&Ok(wasm.into()));
+        assert_eq!(history.get(RunId(6)).unwrap().parameters_json()["state"],"unavailable");
     }
 
     #[test]

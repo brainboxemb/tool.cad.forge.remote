@@ -14,6 +14,7 @@ on:
         default: ""
 permissions:
   contents: read
+  actions: read
 concurrency:
   # A docs-only dev push must not cancel an in-flight full qualification.
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
@@ -27,6 +28,7 @@ jobs:
       profile: ${{ steps.plan.outputs.profile }}
       matrix: ${{ steps.plan.outputs.matrix }}
       secondary_profile: ${{ steps.plan.outputs.secondary_profile }}
+      promotion_run: ${{ steps.plan.outputs.promotion_run }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,6 +41,7 @@ jobs:
       - name: Resolve build plan without compiling
         id: plan
         env:
+          GH_TOKEN: ${{ github.token }}
           BUILD_PROFILE: ${{ inputs.profile || '' }}
           BUILD_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
           BUILD_EXTENDED: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.base_ref == 'main')) && '1' || '0' }}
@@ -46,6 +49,7 @@ jobs:
   verify:
     name: verify (ubuntu-latest)
     needs: plan
+    if: needs.plan.outputs.promotion_run == ''
     concurrency:
       group: ci-verify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ needs.plan.outputs.profile == 'plan' && 'narrative' || 'build' }}
       cancel-in-progress: true
@@ -60,7 +64,7 @@ jobs:
           profile: ${{ needs.plan.outputs.profile }}
   qualify:
     needs: plan
-    if: needs.plan.result == 'success' && needs.plan.outputs.matrix != '[]'
+    if: needs.plan.result == 'success' && needs.plan.outputs.promotion_run == '' && needs.plan.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -69,7 +73,9 @@ jobs:
       group: ci-qualify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ matrix.os }}
       cancel-in-progress: true
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Cold integrated Windows builds exceeded 40 minutes before the final GUI gate.
+    # Keep the existing limit for all other profiles and all product-level deadlines.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && needs.plan.outputs.secondary_profile == 'integrated-preview-win' && 60 || 40 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,11 +98,22 @@ jobs:
           PRIMARY: ${{ needs.verify.result }}
           SECONDARY: ${{ needs.qualify.result }}
           MATRIX: ${{ needs.plan.outputs.matrix }}
+          PROMOTION_RUN: ${{ needs.plan.outputs.promotion_run }}
         run: |
           test "$PLAN" = success
+          if [ -n "$PROMOTION_RUN" ]; then
+            [[ "$PROMOTION_RUN" =~ ^[0-9]+$ ]]
+            test "$PRIMARY" = skipped
+            test "$SECONDARY" = skipped
+            echo "Reused exact DEV CI run $PROMOTION_RUN" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           test "$PRIMARY" = success
           if [ "$MATRIX" = "[]" ]; then
             test "$SECONDARY" = skipped
           else
             test "$SECONDARY" = success
           fi
+      - name: Qualified ${{ needs.plan.outputs.profile }} / ${{ needs.plan.outputs.secondary_profile }}
+        if: needs.plan.outputs.promotion_run == ''
+        run: echo "All configured qualification jobs passed"

@@ -4,15 +4,18 @@ pub mod commands;
 pub mod communication;
 pub mod control_transport;
 pub mod document;
+pub mod diagnostic_navigation;
 pub mod document_commands;
 pub mod editor_comments;
 pub mod editor_regions;
 pub mod document_io;
 pub mod execution;
 pub mod execution_job;
+pub mod explorer;
+pub mod project;
 // The current native route owns publication; compile and test the common seam
 // independently of the interpreter. Future WASM authorization is separate.
-#[cfg(any(test, feature = "native-runtime"))]
+#[cfg(any(test,feature="native-runtime",all(any(target_os="linux",windows),feature="wasm-staging")))]
 mod cad_publication;
 pub mod file_worker;
 pub mod forge_model;
@@ -29,13 +32,22 @@ pub mod mcp_http_policy;
 pub mod parameters;
 pub mod parameter_state;
 pub mod process;
-#[cfg(any(test,all(target_os="linux",feature="wasm-staging"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
+#[cfg(any(test,all(any(target_os="linux",windows),feature="wasm-staging"),all(any(target_os="linux",windows),feature="incoming-mcp")))]
 mod process_transport;
-#[cfg(all(target_os="linux",feature="wasm-staging"))]
+#[cfg(all(any(target_os="linux",windows),feature="wasm-staging"))]
 pub mod wasm_stage {
     //! Narrow experimental adapter for the shared Wasmtime host.
-    pub use crate::process_transport::solidcraft_stage::{BoxInput,BoxStage,NamedStage,StageFailure};
+    pub use crate::process_transport::solidcraft_stage::{BoxInput,BoxStage,NamedStage,VerifiedNamedStage,StageFailure};
 }
+
+#[cfg(all(any(target_os="linux",windows),feature="wasm-staging"))]
+pub mod wasm_contract;
+#[cfg(all(any(target_os="linux",windows),feature="wasm-execution"))]
+pub mod wasm_execution;
+#[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+pub mod wasm_preview;
+#[cfg(all(not(any(target_os="linux",windows)),feature="wasm-run-preview"))]
+compile_error!("The experimental WASM Run preview requires Linux or Windows");
 
 #[cfg(feature = "native-runtime")]
 pub mod native;

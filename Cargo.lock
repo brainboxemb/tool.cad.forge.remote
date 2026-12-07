@@ -1376,7 +1376,9 @@ dependencies = [
  "png",
  "rfd",
  "rmcp",
+ "serde",
  "serde_json",
+ "serde_yaml_ng",
  "subc-jobobject",
  "tempfile",
  "tokio",
@@ -1401,10 +1403,14 @@ dependencies = [
 [[package]]
 name = "forge-wasmtime-probe"
 version = "0.1.0"
-source = "git+https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git?rev=047b3cb82f7ed2468fb508ceacf670e257d87153#047b3cb82f7ed2468fb508ceacf670e257d87153"
+source = "git+https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git?rev=09179e826d81de5a29ed687a77e02e8385f6ce8a#09179e826d81de5a29ed687a77e02e8385f6ce8a"
 dependencies = [
  "getrandom 0.4.3",
+ "glob",
+ "rustpython-ruff_python_ast",
+ "rustpython-ruff_python_parser",
  "serde_json",
+ "sha2 0.10.9",
  "wasmtime",
 ]
 
@@ -4585,6 +4591,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_yaml_ng"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b4db627b98b36d4203a7b458cf3573730f2bb591b28871d916dfa9efabfd41f"
+dependencies = [
+ "indexmap",
+ "itoa",
+ "ryu",
+ "serde",
+ "unsafe-libyaml",
+]
+
+[[package]]
 name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5296,6 +5315,12 @@ dependencies = [
  "phf_codegen",
  "rand 0.8.8",
 ]
+
+[[package]]
+name = "unsafe-libyaml"
+version = "0.2.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "utf16_iter"

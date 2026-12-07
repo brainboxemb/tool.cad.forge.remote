@@ -79,16 +79,21 @@ pub(crate) fn strict_json(bytes:&[u8])->Result<Value,Failure>{
 
 /// Trusted host discovery has a separate, explicitly bounded frame budget.
 pub(super) fn strict_json_with_limit(bytes:&[u8],limit:usize)->Result<Value,Failure>{
+    strict_json_with_bounds(bytes,limit,MAX_DEPTH)
+}
+
+/// A larger depth is reserved for trusted, version-bound schema discovery.
+pub(super) fn strict_json_with_bounds(bytes:&[u8],limit:usize,max_depth:usize)->Result<Value,Failure>{
     if bytes.is_empty()||bytes.len()>limit{return Err(Failure::Protocol);}
     let value:Value=serde_json::from_slice(bytes).map_err(|_|Failure::Protocol)?;
-    let mut scan=Scan{bytes,pos:0};
+    let mut scan=Scan{bytes,pos:0,max_depth};
     scan.value(0)?;
     scan.space();
     if scan.pos!=bytes.len(){return Err(Failure::Protocol);}
     Ok(value)
 }
 
-struct Scan<'a>{bytes:&'a [u8],pos:usize}
+struct Scan<'a>{bytes:&'a [u8],pos:usize,max_depth:usize}
 impl Scan<'_>{
     fn peek(&self)->Option<u8>{self.bytes.get(self.pos).copied()}
     fn space(&mut self){while matches!(self.peek(),Some(b' '|b'\t'|b'\n'|b'\r')){self.pos+=1;}}
@@ -110,7 +115,7 @@ impl Scan<'_>{
         }
     }
     fn value(&mut self,depth:usize)->Result<(),Failure>{
-        if depth>MAX_DEPTH{return Err(Failure::Protocol);}
+        if depth>self.max_depth{return Err(Failure::Protocol);}
         self.space();
         match self.peek(){
             Some(b'{')=>{

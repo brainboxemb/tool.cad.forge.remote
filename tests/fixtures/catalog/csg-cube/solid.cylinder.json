@@ -1,0 +1,458 @@
+[
+  {
+    "id": "solid.cylinder",
+    "input": {
+      "$defs": {
+        "AxisDirExpr": {
+          "anyOf": [
+            {
+              "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*[XYZxyz][\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*$",
+              "type": "string"
+            },
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "$ref": "#/$defs/NumberExpr"
+                  }
+                ]
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "properties": {
+                "x": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "$ref": "#/$defs/NumberExpr"
+                    }
+                  ]
+                },
+                "y": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "$ref": "#/$defs/NumberExpr"
+                    }
+                  ]
+                },
+                "z": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "$ref": "#/$defs/NumberExpr"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "z"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "An axis: X, Y or Z (any case), or a direction [x, y, z] that isn't zero, each a number or an expression with no unit such as \"-sin(t)\" (a parameter added as a plain number is a length: \"n / 1 mm\")."
+        },
+        "LengthExpr": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1000000000.0,
+              "exclusiveMinimum": -1000000000.0,
+              "type": "number"
+            },
+            {
+              "maxLength": 4096,
+              "minLength": 1,
+              "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]",
+              "type": "string"
+            }
+          ],
+          "description": "A length: a number in the design's length unit, or an expression such as \"w / 2\" or \"30 mm\"."
+        },
+        "NumberExpr": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1000000000.0,
+              "exclusiveMinimum": -1000000000.0,
+              "type": "number"
+            },
+            {
+              "maxLength": 4096,
+              "minLength": 1,
+              "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]",
+              "type": "string"
+            }
+          ],
+          "description": "A number with no unit, or an expression such as \"k / 2\"."
+        },
+        "Operation": {
+          "description": "How the feature combines with existing bodies: new, join, cut or intersect. The others are aliases. Matching ignores case, spaces, '_' and '-'.",
+          "enum": [
+            "new",
+            "join",
+            "cut",
+            "intersect",
+            "new_body",
+            "newbody",
+            "new_component",
+            "newcomponent",
+            "union",
+            "add",
+            "subtract",
+            "difference",
+            "intersection"
+          ],
+          "type": "string"
+        },
+        "PointExpr3": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/LengthExpr"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "properties": {
+                "x": {
+                  "$ref": "#/$defs/LengthExpr"
+                },
+                "y": {
+                  "$ref": "#/$defs/LengthExpr"
+                },
+                "z": {
+                  "$ref": "#/$defs/LengthExpr"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "z"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "A point: [x, y, z] or {\"x\", \"y\", \"z\"}, each a number in mm or a length expression."
+        },
+        "StringList": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10000,
+              "type": "array"
+            }
+          ],
+          "description": "A name, or a list of names."
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Add a cylinder primitive. `base` and `axis` are in world coordinates, also while a moved\ncomponent is active: the cylinder goes into that component.",
+      "properties": {
+        "all_bodies_touched": {
+          "description": "True with no `targets`: a Join, Cut or Intersect takes every body it touches each time\nthe model rebuilds, hidden or not, without a default of its own: the window's All.",
+          "type": "boolean"
+        },
+        "axis": {
+          "$ref": "#/$defs/AxisDirExpr",
+          "description": "The direction from the bottom to the top: X, Y, Z or `[x, y, z]`, each a number or an\nexpression with no unit (`[\"0\", \"-sin(t)\", \"-cos(t)\"]`), which the cylinder follows as\nthe parameters change. A parameter added as a plain number is a length: divide it by its\nunit (`\"n / 1 mm\"`). Default: Z."
+        },
+        "base": {
+          "$ref": "#/$defs/PointExpr3",
+          "description": "The centre of the bottom face. Default: the origin."
+        },
+        "body_name": {
+          "default": null,
+          "description": "The new body's name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body_names": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StringList"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Names for the new bodies, in order."
+        },
+        "diameter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LengthExpr"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The diameter, instead of `radius`."
+        },
+        "height": {
+          "$ref": "#/$defs/LengthExpr",
+          "description": "The height, along `axis`."
+        },
+        "name": {
+          "default": null,
+          "description": "The feature's name in the timeline.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Operation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the cylinder combines with existing bodies. Default: new."
+        },
+        "participants": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StringList"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The bodies taking part, each an existing body or `*`; what that changes depends on the\nfeature."
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LengthExpr"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The radius. Give it or `diameter`; when both are given, `radius` is used."
+        },
+        "references": {
+          "default": null,
+          "description": "Up to two straight edges of the face it stands on, each `{edge: [x, y, z], distance: expr}`\n(as `solid.hole`'s): the base centre goes that far from each edge's line, in the face's\nplane, and follows the edges. Or one circle or arc edge square to the axis,\n`{circle: [x, y, z], offset?: [x, y]}`: the base centre goes on its centre, moved by the\noffset. With a numeric `base` only.",
+          "items": true,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "targets": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StringList"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The bodies a join, cut or intersect works on. Default: every body in the active\ncomponent (an intersect removes those the cylinder doesn't meet).\nIgnored when `participants` lists bodies."
+        }
+      },
+      "required": [
+        "height"
+      ],
+      "title": "CylinderParams",
+      "type": "object"
+    },
+    "label": "Cylinder",
+    "output": {
+      "$defs": {
+        "FeatureNotice": {
+          "description": "Something a feature's result tells the user without stopping them, with an action to take.",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/NoticeAction",
+              "description": "The command that changes the feature as the notice offers."
+            },
+            "contact": {
+              "description": "How the bodies split off touched the others: `along_edge`, `at_point` or `touching` (along\na line or at a point their boundaries don't hold).",
+              "type": "string"
+            },
+            "finished_sketch": {
+              "description": "Name of the sketch finished before this edit started.",
+              "type": "string"
+            },
+            "message": {
+              "description": "The text to show.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "message",
+            "contact",
+            "action"
+          ],
+          "type": "object"
+        },
+        "NoticeAction": {
+          "description": "A command a notice offers to run.",
+          "properties": {
+            "command": {
+              "description": "The command's id.",
+              "type": "string"
+            },
+            "finished_sketch": {
+              "description": "Name of the sketch finished before this edit started.",
+              "type": "string"
+            },
+            "label": {
+              "description": "The action's label.",
+              "type": "string"
+            },
+            "params": {
+              "description": "Its parameters."
+            }
+          },
+          "required": [
+            "label",
+            "command",
+            "params"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "What a feature command returns.",
+      "properties": {
+        "bodies": {
+          "description": "Every body after the feature.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "changed_bodies": {
+          "description": "Bodies that were there before and now have other geometry.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "component": {
+          "description": "The component an extrude made with `operation: new_component`. Left out otherwise.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "created_bodies": {
+          "description": "The bodies the feature made.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "feature": {
+          "description": "The new feature's id.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "finished_sketch": {
+          "description": "Name of the sketch finished before this edit started.",
+          "type": "string"
+        },
+        "ms": {
+          "description": "How long the feature took to evaluate, in milliseconds.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The new feature's name.",
+          "type": "string"
+        },
+        "note": {
+          "description": "An informational message when a hole's start moved to the first face.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FeatureNotice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A join that split pieces into bodies of their own because they touch the others only along\nan edge or at a point (its `touching: separate`): what to tell the user, and the edit that\nmakes them one body instead. Left out otherwise, also when the join kept pieces that touch\nnothing in one body."
+        },
+        "param_warnings": {
+          "description": "In the warn parameter-check mode: what the call's parameters got wrong.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "removed_bodies": {
+          "description": "Bodies that are gone.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "warning": {
+          "description": "A warning from the evaluation (a Boolean that needed a retry, a reference found again\nelsewhere), or `null`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "feature",
+        "name",
+        "bodies",
+        "created_bodies",
+        "changed_bodies",
+        "removed_bodies",
+        "warning",
+        "ms"
+      ],
+      "title": "FeatureResult",
+      "type": "object"
+    },
+    "params": "radius | diameter, height: expr; base?: [x,y,z] (centre of the bottom: numbers in mm or length expressions; default: the origin); axis?: X|Y|Z|[x,y,z] (default Z); references?: [{edge: [x,y,z] on a straight edge of the face it stands on, distance: expr}] (at most two, as solid.hole's: the base centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric base only), or [{circle: [x,y,z], offset?: [x,y]}] (as solid.hole's: on the centre of a circle or arc edge square to the axis); operation?, touching?, targets?: [body], name?, body_name?",
+    "state": {
+      "checked": null,
+      "pressed": false
+    }
+  }
+]

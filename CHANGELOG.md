@@ -5,6 +5,15 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- CBPF Step0117 and SolidCraft 0.57.0 qualified integrated preview: exact 160-operation modeling reference, consumer-owned reviewed backend schemas and generic WASM qualification; no new permissions, native fallback or published release (#276).
+- Integrated portable preview candidate: combine the existing native/Assistant desktop and paired project validator with the same opt-in WASM Run for Linux and Windows; require actual editor/publication evidence for the exact packaged binary. No expanded CAD grant or native fallback (#247).
+- Optional local folder Explorer and `cbpf/proj.yml` project settings: browse a directory tree, open Python tabs or an explicit project entry, create an adjacent descriptor, edit ordered relative import patterns in a single Project Settings form, and save with external-change protection. No remote permission grant or automatic execution; local project validation uses the isolated Runtime; actual project Run is qualified for the limited Linux WASM development build only (#268).
+- CBPF Step0110 candidate: exact 157-operation reference and canonical cbpf source imports; unchanged native/Assistant scope (#266).
+- Step0103 preview candidate: exact upstream modeling reference with 137 operations, including assembly, configured components, native plastic features and tapered extrusion. Preserve existing native/Assistant permissions (#210).
+- Experimental local WASM Run admits the qualified Simple Box parameter subset, retaining read-only parameters in the Parameters and Runs panels (#242).
+- Experimental WASM Run uses the public shared Runtime facade with live command metadata, bounded execution metrics and buffered source output retained in Runs; literal Box/Sphere scope and permissions unchanged (#237).
+- Problems diagnostics with valid source lines can navigate to and select the line in the exact editor revision (#224).
+- Explicit Linux-only experimental WASM Run build: shared guest, existing asynchronous Run and owner-authorized separate-tab publication for the named Box/Sphere subset, with retained history and live Communication. No default, parameter-edit or Assistant permission change (#231).
 - Forge DEV Step0085 root snapshot and exact generated authoring API: hole composition/transforms, Loft, sketch revolve and AxisLine; preserve original build provenance (#210).
 - Help > Forge API reference: browse the installed version-bound modeling contract, search operations and geometry types, and copy signatures without editing or executing source (#219).
 - Runs panel compares body counts and measured closed-body volume sums against the preceding retained source run, without inspecting the live CAD document (#214).
@@ -44,6 +53,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Use the existing linked validation library in new portable Assistant and integrated previews, with a single executable and zero-import validation guest. No separate validation worker, no CAD permission or default Run expansion (#157; Linux/Windows qualified).
 - Separate current documentation, historical evidence and application design; clarify independent developer test profiles and current preview limitations (#165).
 - Conversation-first Assistant dialog with readable user bubbles, selectable replies, elapsed time, activity groups, compact settings and bottom composer (#128).
 - Assistant Connect automatically establishes scoped ForgeScript model access and supplies grant-aware CAD context; read-only and chat-only are advanced alternatives (#127).
@@ -60,6 +70,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Display connection state and Reconnect; retain a verified native connection across successful runs and opening another Python model.
 
 ### Fixed
+- Preserve the exact active-document binding and application identity during consecutive CAD publications with SolidCraft 0.57.0: trusted metadata observation and stage-confined new-tab publication, without widening CAD or WASM access (#276).
 - Move local and granted remote file IO off the UI owner thread; retain stale and AI-origin guards (#114).
 - Reject parameter observations from failed or unexpected CAD operation replies; clear stale draft state (#167).
 - Coalesce streaming ACP tool updates by tool ID, preserving title and status across sparse updates instead of exhausting the transcript event budget (#125).

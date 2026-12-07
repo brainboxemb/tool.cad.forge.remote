@@ -6,9 +6,9 @@ use serde_json::json;
 
 impl eframe::App for Editor {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll();
+        self.poll(ctx);
         self.poll_file(ctx);
-        if self.pending.is_some() || self.file_pending.is_some(){
+        if self.pending.is_some() || self.file_pending.is_some() || self.project_busy(){
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -18,7 +18,7 @@ impl eframe::App for Editor {
             let assistant_busy=self.incoming.assistant_busy();
             #[cfg(not(feature="incoming-mcp"))]
             let assistant_busy=false;
-            if !assistant_busy && self.file_pending.is_none() && (self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.draft_dirty() && !self.execution.busy())) {
+            if !assistant_busy && self.file_pending.is_none() && !self.project_busy() && (self.close_approved || (!self.close_prompt && !self.document.any_dirty() && !self.project_dirty() && !self.draft_dirty() && !self.execution.busy())) {
                 return;
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -87,6 +87,18 @@ impl eframe::App for Editor {
                 ui.menu_button("File", |ui| {
                     self.command_button(ui, Command::New, &ctx);
                     self.command_button(ui, Command::Open, &ctx);
+                    if ui.add_enabled(self.enabled(Command::Open), egui::Button::new("Open Folder…")).clicked() {
+                        ui.close();
+                        self.open_explorer_folder(&ctx);
+                    }
+                    if ui.add_enabled(self.enabled(Command::Open), egui::Button::new("Open Project…")).clicked() {
+                        ui.close();
+                        self.open_project_dialog(&ctx);
+                    }
+                    if ui.add_enabled(self.enabled(Command::Open) && self.document.path().is_some(), egui::Button::new("Create Project…")).clicked() {
+                        ui.close();
+                        self.create_active_project(&ctx);
+                    }
                     self.command_button(ui, Command::Save, &ctx);
                     self.command_button(ui, Command::SaveAs, &ctx);
                     ui.separator();
@@ -108,6 +120,8 @@ impl eframe::App for Editor {
                     }
                 });
                 ui.menu_button("View", |ui| {
+                    if ui.button("Toggle Explorer").clicked() { self.toggle_explorer(); ui.close(); }
+                    if ui.button("Project Settings…").clicked() { self.open_active_project_settings(&ctx); ui.close(); }
                     if ui.button(if self.dock_expanded {"Collapse diagnostics"} else {"Expand diagnostics"}).clicked() {
                         self.dock_expanded = !self.dock_expanded;
                         ui.close();
@@ -182,16 +196,23 @@ impl eframe::App for Editor {
                 self.command_button(ui, Command::SaveAs, &ctx);
                 ui.separator();
                 ui.label("Execution");
-                let mut mode = self.execution.mode() == Mode::Native;
-                let response = ui.add_enabled_ui(self.enabled(Command::Mode), |ui| {
-                    egui::ComboBox::from_id_salt(Command::Mode.id()).selected_text(if mode {"Native"} else {"Plugin"}).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut mode, true, "Native");
-                        ui.selectable_value(&mut mode, false, "Plugin (experimental)");
+                let mut mode=self.execution.mode();
+                let response=ui.add_enabled_ui(self.enabled(Command::Mode),|ui|{
+                    egui::ComboBox::from_id_salt(Command::Mode.id()).selected_text(mode.label()).show_ui(ui,|ui|{
+                        for &candidate in Mode::choices(){
+                            let label=if candidate==Mode::Plugin{"Plugin (experimental)"}else{candidate.label()};
+                            let response=ui.selectable_value(&mut mode,candidate,label);
+                            if ui.is_rect_visible(response.rect){
+                                self.ui_controls.push(json!({"command":format!("ui.execution_mode.{}",candidate.name()),
+                                    "enabled":response.enabled(),"hovered":response.hovered(),"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                                    "width":response.rect.width(),"height":response.rect.height()}}));
+                            }
+                        }
                     }).response
                 }).inner;
-                self.record_control(Command::Mode, &response);
-                if mode != (self.execution.mode() == Mode::Native) {
-                    self.ui_command(Command::Mode, json!({"mode":if mode {"native"} else {"plugin"}}), &ctx);
+                self.record_control(Command::Mode,&response);
+                if mode!=self.execution.mode(){
+                    self.ui_command(Command::Mode,json!({"mode":mode.name()}),&ctx);
                 }
                 self.command_button(ui, Command::Build, &ctx);
             });
@@ -212,7 +233,18 @@ impl eframe::App for Editor {
                 // The floating Assistant can cover the editor header. Keep
                 // revision-specific Problems reachable from the global status.
                 let validation=validation_ui::snapshot(self.validation.as_ref(), &self.document);
-                let r=ui.button(validation_ui::label(&validation))
+                let project_configured = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
+                let validation_label = if project_configured { validation_ui::project_label(self.validation.as_ref(),&self.document) } else { validation_ui::label(&validation) };
+                // Keep the project action ahead of the variable-width validation label.
+                if let Some(Ok(Some(path))) = self.project_context() {
+                    let settings = ui.add_enabled(self.enabled(Command::Open) && !self.project_busy(),egui::Button::new("Project settings")).on_hover_text(path.display().to_string());
+                    if ui.is_rect_visible(settings.rect) {
+                        self.ui_controls.push(json!({"command":"ui.project_settings","enabled":settings.enabled(),"hovered":settings.hovered(),
+                            "rect":{"x":settings.rect.min.x,"y":settings.rect.min.y,"width":settings.rect.width(),"height":settings.rect.height()}}));
+                    }
+                    if settings.clicked() { self.open_active_project_settings(&ctx); }
+                }
+                let r=ui.button(validation_label)
                     .on_hover_text("Open Problems for the active model revision; validation never runs CAD.");
                 self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),
                     "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
@@ -246,6 +278,8 @@ impl eframe::App for Editor {
                 self.incoming.applied(result.is_ok());
             }
         }
+        self.show_explorer(root, &ctx);
+        self.show_project(&ctx);
         let showing = self.dock_expanded;
         let mut toggle = false;
         let maximum = (root.available_height() - 150.0).max(155.0);
@@ -278,7 +312,7 @@ impl eframe::App for Editor {
                     (OutputTab::Runs, "Runs", "ui.runs_tab"),
                 ] {
                     let response = ui.selectable_value(&mut self.output_tab, tab, label);
-                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
                         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                             "width":response.rect.width(),"height":response.rect.height()}}));
                 }
@@ -311,8 +345,18 @@ impl eframe::App for Editor {
                     OutputTab::Runs => super::run_history_ui::show(ui, &self.document, &self.execution,
                         &mut self.selected_run, &mut self.ui_controls),
                     OutputTab::Problems => {
+                        let project_blocked = matches!(self.project_context(), Some(Ok(Some(_)) | Err(_)));
+                        if project_blocked {
+                            let blocked=!self.enabled(Command::SetSource)||self.project_busy()||self.project_dirty();
+                            if let Some(target)=validation_ui::show_project(ui,&self.document,self.explorer.root(),self.validation.as_mut(),blocked,&mut self.ui_controls){
+                                self.diagnostic_jump=Some(target);
+                            }
+                        } else {
                         let blocked=!self.enabled(Command::SetSource);
-                        validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls);
+                        if let Some(target)=validation_ui::show(ui,&self.document,self.validation.as_mut(),blocked,&mut self.ui_controls){
+                            self.diagnostic_jump=Some(target);
+                        }
+                        }
                         if self.validation.as_ref().is_some_and(|s|s.busy()){
                             ctx.request_repaint_after(std::time::Duration::from_millis(50));
                         }

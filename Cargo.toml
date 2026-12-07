@@ -11,11 +11,14 @@ default = ["desktop", "native-runtime"]
 desktop = ["dep:eframe", "dep:rfd", "dep:base64", "dep:png"]
 native-runtime = ["dep:forge-runtime"]
 # Experimental direct Wasmtime consumer adapter, no product execution grant.
-wasm-staging = []
+wasm-staging = ["dep:subc-jobobject"]
+# Explicit Linux editor qualification, never part of default packaging.
+wasm-execution = ["wasm-staging", "dep:forge-wasm-host", "forge-wasm-host/execution", "forge-wasm-host/project-preprocessor"]
+wasm-run-preview = ["desktop", "wasm-execution"]
 # Opt-in direct library candidate; default/fast do not compile Wasmtime.
 linked-validation = ["incoming-mcp", "dep:forge-wasm-host"]
 
-incoming-mcp = ["desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom", "dep:subc-jobobject"]
+incoming-mcp = ["dep:forge-wasm-host", "forge-wasm-host/project-preprocessor", "desktop", "dep:rmcp", "dep:axum", "dep:tokio", "dep:hyper", "dep:hyper-util", "dep:tower", "dep:getrandom", "dep:subc-jobobject"]
 
 [[bin]]
 name = "forge-cad-remote"
@@ -30,6 +33,8 @@ required-features = ["native-runtime"]
 [dependencies]
 eframe = { workspace = true, optional = true }
 serde_json = { workspace = true }
+serde = { workspace = true }
+serde_yaml_ng = { workspace = true }
 rfd = { workspace = true, optional = true }
 tempfile = { workspace = true }
 base64 = { workspace = true, optional = true }
@@ -105,12 +110,14 @@ license = "MIT"
 # Preserve existing constraints and feature selections; Cargo.lock remains authoritative.
 eframe = { version = "0.37", default-features = false, features = ["clipboard", "default_fonts", "wgpu", "x11", "wayland"] }
 serde_json = "1"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_yaml_ng = "=0.10.0"
 rfd = { version = "0.17" }
 tempfile = "3"
 base64 = { version = "0.22" }
 png = { version = "0.18" }
 forge-runtime = { path = ".deps/forge-runtime", features = ["interpreter"] }
-forge-wasm-host = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "047b3cb82f7ed2468fb508ceacf670e257d87153", default-features = false }
+forge-wasm-host = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "09179e826d81de5a29ed687a77e02e8385f6ce8a", default-features = false }
 rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }

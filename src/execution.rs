@@ -3,17 +3,48 @@ use crate::{mcp, native,forge_model::{ForgeModel,ModelId},forge_run::{ForgeRun,H
 use serde_json::{Value, json};
 use crate::parameters::{Binding, Draft};
 use std::sync::Arc;
+#[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
+mod staged;
+#[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
+pub use staged::{StageRequest,AuthorizedPublication,observe_staged_desktop};
+#[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
+pub(crate) use staged::StageTicket;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
     Native,
     Plugin,
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+    WasmPreview,
 }
 
 impl Mode {
     pub fn name(self) -> &'static str {
-        match self { Self::Native => "native", Self::Plugin => "plugin" }
+        match self {
+            Self::Native => "native", Self::Plugin => "plugin",
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+            Self::WasmPreview => "wasm-preview",
+        }
+    }
+    pub const fn choices()->&'static [Self]{
+        &[Self::Native,Self::Plugin,
+          #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+          Self::WasmPreview]
+    }
+    pub fn from_name(name:&str)->Option<Self>{Self::choices().iter().copied().find(|mode|mode.name()==name)}
+    pub fn uses_staged_run(self)->bool{
+        #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+        { self==Self::WasmPreview }
+        #[cfg(not(all(any(target_os="linux",windows),feature="wasm-run-preview")))]
+        { false }
+    }
+    pub fn label(self)->&'static str{
+        match self{
+            Self::Native=>"Native",Self::Plugin=>"Plugin",
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+            Self::WasmPreview=>"WASM (experimental)",
+        }
     }
 }
 
@@ -54,12 +85,16 @@ impl Backend for NativeBackend {
         match mode {
             Mode::Native => native::connect(cli, port),
             Mode::Plugin => mcp::connect(cli, port),
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+            Mode::WasmPreview=>Err("Use the qualified WASM preview backend".into()),
         }
     }
     fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<BuildOutput, String> {
         match mode {
             Mode::Native => native::build(cli, port, source, token),
             Mode::Plugin => mcp::build(cli, port, source, token).map(Into::into),
+            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+            Mode::WasmPreview=>Err("WASM Run must use the staged owner lifecycle".into()),
         }
     }
     fn refresh_parameters(&self,cli:&str,port:u16,token:&mcp::Token)->Result<ParameterRefresh,String>{
@@ -104,6 +139,8 @@ pub struct Execution {
     port: u16,
     token: Option<mcp::Token>,
     pending: Option<Pending>,
+    #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
+    pending_stage: Option<staged::OwnerStage>,
     job_id: u64,
     runs:History,
     status: &'static str,
@@ -114,7 +151,9 @@ pub struct Execution {
 impl Default for Execution {
     fn default() -> Self {
         Self { mode: Mode::Native, cli: "solidcraft-cli".into(), port: DEFAULT_CAD_PORT, token: None,
-               pending: None, job_id: 0, runs:History::default(), status: "idle", result: None, snapshot: None }
+               pending: None, job_id: 0, runs:History::default(), status: "idle", result: None, snapshot: None,
+               #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
+               pending_stage:None }
     }
 }
 
@@ -162,8 +201,13 @@ impl Execution {
     }
     /// Start a source run using the existing CAD work queue. No backend call here.
     pub fn begin_model_run(&mut self,model:&ForgeModel)->Result<(RunId,Work),String>{
+        if self.mode.uses_staged_run(){return Err("WASM Run requires staged authorization".into());}
+        self.begin_model_work(model)
+    }
+
+    fn begin_model_work(&mut self,model:&ForgeModel)->Result<(RunId,Work),String>{
         if !model.can_run(){return Err("Model is empty or not authorized to run".into());}
-        let work=self.begin_build(&model.source)?;
+        let work=self.begin_build_work(&model.source)?;
         let id=RunId(self.job_id);
         self.runs.start(id,model.summary.clone());
         Ok((id,work))
@@ -173,6 +217,11 @@ impl Execution {
     pub fn model_runs(&self,id:ModelId)->impl Iterator<Item=&ForgeRun>{self.runs.list(id)}
 
     pub fn begin_build(&mut self, source: &str) -> Result<Work, String> {
+        if self.mode.uses_staged_run(){return Err("WASM Run requires staged authorization".into());}
+        self.begin_build_work(source)
+    }
+
+    fn begin_build_work(&mut self, source:&str)->Result<Work,String>{
         self.require_idle()?;
         if source.trim().is_empty() || source.len() > mcp::MAX_SOURCE {
             return Err("Source must contain 1–65536 UTF-8 bytes".into());
@@ -218,12 +267,25 @@ impl Execution {
     }
 
     pub fn complete(&mut self, reply: Reply) -> Result<String, String> {
+        #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
+        if let Some(stage)=self.pending_stage.take(){
+            if !stage.completed()||!matches!(&reply,Reply::Built(_)){
+                drop(stage);
+                self.worker_lost();
+                return Err("Staged Run has not completed authorized publication".into());
+            }
+            // Dropping the owner guard also prevents any later use.
+            drop(stage);
+        }
         match (self.pending, reply) {
             (Some(Pending::Connect), Reply::Connected(result)) => {
                 self.pending = None;
                 match result {
                     Ok(token) => {
-                        let message = format!("Connected to document {}. Native builds open a new design tab; Plugin mode requires an empty design.", token.document_id);
+                        let description=if self.mode.uses_staged_run(){
+                            "Experimental WASM Run supports only the qualified named Box/Sphere subset; no native fallback."
+                        }else{"Native builds open a new design tab; Plugin mode requires an empty design."};
+                        let message = format!("Connected to document {}. {description}", token.document_id);
                         self.token = Some(token);
                         Ok(message)
                     }
@@ -252,7 +314,7 @@ impl Execution {
                     Ok(output) => {
                         let result = output.result;
                         self.status = "success";
-                        self.token = if self.mode == Mode::Native {
+                        self.token = if self.mode == Mode::Native || self.mode.uses_staged_run() {
                             mcp::Token::from_native_revision(&result["connection"]).ok()
                         } else { None };
                         self.snapshot = if self.token.is_some() { output.snapshot } else { None };
@@ -277,6 +339,8 @@ impl Execution {
         }
     }
     pub fn worker_lost(&mut self) {
+        #[cfg(any(all(target_os="linux",any(test,feature="wasm-staging")),all(windows,feature="wasm-staging")))]
+        { self.pending_stage=None; }
         if self.pending.take() == Some(Pending::Build) {
             self.runs.lost(RunId(self.job_id));
             self.status = "unknown_or_failed";

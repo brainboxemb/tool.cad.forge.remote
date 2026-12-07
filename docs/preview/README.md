@@ -6,4 +6,6 @@ Controleer manifest.json: status experimental-native-preview, platform, exacte a
 
 Open examples/box.py, verbind met de bijbehorende SolidCraft CLI en klik Run. Verwacht een nieuwe CAD-tab; het oorspronkelijke ontwerp blijft behouden. Native is uitsluitend voor vertrouwde lokale bron en is geen sandbox. De native-headless-evidence.json bevat de daadwerkelijke geometriekwalificatie. Windows GUI-acceptatie blijft handmatig.
 
+Zie de systeemeisen in [user_manual.md](user_manual.md); portable betekent geen installer, niet dat alle OS-runtimebibliotheken zijn meegeleverd.
+
 [CHANGELOG.md](CHANGELOG.md) beschrijft productwijzigingen. [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) en LICENSES/ bevatten projectlicentie en bekende broncodevermeldingen. Volledige distributieaudit blijft een releasevoorwaarde. Dit is een ontwikkelpreview, geen getagde release.

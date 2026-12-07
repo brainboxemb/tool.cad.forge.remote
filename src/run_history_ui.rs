@@ -7,14 +7,14 @@ use serde_json::{Value, json};
 pub fn snapshot(workspace: &Workspace, execution: &Execution, preferred: Option<RunId>) -> Value {
     let model = workspace.active_summary();
     let id = model.id;
-    View::new(model, execution.model_runs(id), preferred).as_json()
+    View::new(model, execution.model_runs(id), preferred).with_workspace_revision(workspace.revision()).as_json()
 }
 
 pub fn show(ui: &mut egui::Ui, workspace: &Workspace, execution: &Execution,
             preferred: &mut Option<RunId>, controls: &mut Vec<Value>) {
     let model = workspace.active_summary();
     let id = model.id;
-    let view = View::new(model, execution.model_runs(id), *preferred);
+    let view = View::new(model, execution.model_runs(id), *preferred).with_workspace_revision(workspace.revision());
     let Some(initial) = view.selected() else {
         *preferred = None;
         ui.label("No retained source runs for this document.");
@@ -39,9 +39,9 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, execution: &Execution,
     ui.horizontal_wrapped(|ui| {
         ui.label(format!("{} · source revision {}", run.model.name, run.model.revision));
         if !view.is_current(run) {
-            ui.colored_label(ui.visuals().warn_fg_color, "Older source revision");
+            ui.colored_label(ui.visuals().warn_fg_color, "Older source or project workspace revision");
         } else {
-            ui.label("Current source revision");
+            ui.label(if run.project_workspace_revision().is_some() {"Current editor workspace revision"} else {"Current source revision"});
         }
         if let Some(ms) = run.summary_json()["elapsed_ms"].as_u64() {
             ui.label(format!("{:.2} s", ms as f64 / 1000.0));
@@ -54,6 +54,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, execution: &Execution,
     show_measurement(ui, &run.measurement_json());
     show_comparison(ui, &view.comparison_to_previous(run.id));
     show_parameters(ui, &run.parameters_json());
+    show_runtime(ui, &run.as_json()["runtime"]);
     ui.separator();
     ui.horizontal(|ui| {
         ui.strong("Run log");
@@ -139,6 +140,20 @@ fn show_parameters(ui: &mut egui::Ui, snapshot: &Value) {
                 });
             }
         } else { ui.label(observation_state(snapshot)); }
+    });
+}
+
+fn show_runtime(ui:&mut egui::Ui,metrics:&Value){
+    if !metrics.is_object(){return;}
+    ui.collapsing("Runtime metrics",|ui|{
+        ui.label(format!("{} · {} ms (execution)",metrics["status"].as_str().unwrap_or("?"),metrics["duration_ms"]));
+        ui.label(format!("Callbacks: {} attempted, {} dispatched, {} delivered, {} failed",
+            metrics["attempted"],metrics["dispatched"],metrics["delivered"],metrics["failed"]));
+        ui.label(format!("Transport: {} B in / {} B out · handler {} ms",
+            metrics["request_bytes"],metrics["response_bytes"],metrics["handler_ms"]));
+        ui.label(format!("Fuel: {} · final linear memory: {} B (not peak RSS)",
+            metrics["fuel_used"],metrics["final_memory_bytes"]));
+        ui.label(format!("Runtime events dropped: {} · sink failed: {}",metrics["events_dropped"],metrics["sink_failed"]));
     });
 }
 

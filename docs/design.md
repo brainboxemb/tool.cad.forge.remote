@@ -21,7 +21,7 @@ Main document window (egui)
      └─ injected integration boundaries
         ├─ optional ACP child / local incoming HTTP MCP
         ├─ optional local JSON-RPC control
-        ├─ validation-worker (zero-import WASM, no CAD)
+        ├─ linked validation service (zero-import WASM, no CAD)
         └─ trusted native Run child → shared runtime → SolidCraft CLI
              → private staging → verification → separate-tab publication
 ```
@@ -34,13 +34,13 @@ Main document window (egui)
 | `execution_job.rs`, `execution_ui.rs` | Internal bounded asynchronous CAD work and live/final trace; injected backend and wake, no GUI in job. |
 | `execution.rs`, `forge_run.rs`, `parameters.rs`, `parameter_state.rs` | Asynchronous run coordination, immutable run history, accepted parameter observations and revision-bound drafts. |
 | `run_history.rs`, `run_history_ui.rs` | Borrowed active-model run projection and read-only document Runs panel, including aggregate comparison with the preceding retained run; only the selected run ID is UI state. No inferred geometry equivalence or body correspondence. |
-| `validation.rs`, `validation_worker.rs` | Debounced syntax and explicit semantic checks; current process adapter and strict diagnostic contract. |
+| `validation.rs`, `validation_worker.rs` | Debounced syntax and explicit semantic checks; linked validator and strict diagnostic contract, legacy process adapter for comparison only. |
 | `assistant.rs` and children | ACP conversation, discovery, process lifecycle, session-scoped model authorization. |
 | `model_access.rs`, `mcp_bridge.rs`, `mcp_server.rs`, `incoming_mcp.rs` | Owner-dispatched MCP model tools, scoped access and revocation. |
 | `forge_reference.rs` | Exact upstream Forge DEV modeling contract and provenance; not a new registry. |
 | `control_transport.rs`, `control.rs` | Headless bounded local JSON-RPC transport and thin GUI wake adapter. |
 | `mcp.rs`, `native.rs`, `process_transport/` | Outgoing SolidCraft commands, native interpreter worker, staging and bounded transport. |
-| `cad_publication.rs` | Shared host-owned exact desktop binding, staged file publication, immutable snapshots and verified observations; no interpreter dependency. Current caller is trusted native only. |
+| `cad_publication.rs` | Shared host-owned exact desktop binding, staged file publication, immutable snapshots and verified observations; no interpreter dependency. Callers are trusted native and the owner-authorized experimental WASM route. |
 | `main.rs`, `source_ui.rs`, `workbench_ui.rs`, other `*_ui.rs`, `theme.rs` | Composition/shared dispatch, source editor and frame/owner-loop presentation, respectively. Refactor large mixed responsibilities without creating additional model state. |
 
 ## Model and window ownership
@@ -58,7 +58,7 @@ The root document window owns Workspace. The Assistant is docked beside the edit
 
 Syntax check compiles without executing authored code. Explicit model validation evaluates Forge model definitions and IR in the bounded zero-import WASM guest; no native CAD calls, no publication. Results are tied to the exact source revision; stale results cannot update the new revision. Unavailable is distinct from invalid and valid.
 
-Current Native Run executes only trusted local source via the shared embedded runtime. It is NOT a Python sandbox. AI-origin Run remains denied. Current general WASM execution is experimental, not a production route. Plugin mode is deferred; no silent fallback to native for untrusted source. A valid model/IR is not proof of valid geometry.
+Current Native Run executes only trusted local source via the shared embedded runtime. It is NOT a Python sandbox. AI-origin Run remains denied. An explicit Linux-only experimental editor build uses the same Run owner and Job channel with the public shared Runtime execution facade and consumer-owned Box/Sphere grant, including the reviewed Simple Box parameter declaration and referenced-dimension subset. Connect prepares the compiled trusted guest off the GUI thread, and the same worker stages then publishes only after owner authorization. The X11 fixture must qualify the local Run, denial and recovery. The existing Communication ring receives metadata-only events; Runs retains whitelisted runtime metrics and bounded guest output. No extra worker or CAD implementation. No general WASM execution, Windows WASM package, parameter editing or AI-origin Run is qualified as a production route. Plugin mode is deferred; no silent fallback to native for untrusted source. A valid model/IR is not proof of valid geometry.
 
 ## Target dependency direction
 
@@ -70,9 +70,9 @@ Presentation and composition root
        → Assistant port → ACP and scoped MCP
 ```
 
-Use ordinary Rust modules; keep core independent of GUI, interpreter, actual provider and CAD wherever possible. One service per responsibility, injected ports for tests. Keep file operations at explicit boundaries. Compile expensive WASM work off the UI owner thread. Reuse shared library rather than reimplement Forge. Prefer one user-facing executable; statically linked library is sufficient for modularity. A separate process requires a concrete containment rationale because WASM does not isolate native host crashes. Measure native resource/failure containment and qualify the chosen integration before removing existing validation worker. Runtime #83 cleanup precedes #164; do not make current linked candidate default.
+Use ordinary Rust modules; keep core independent of GUI, interpreter, actual provider and CAD wherever possible. One service per responsibility, injected ports for tests. Keep file operations at explicit boundaries. Compile expensive WASM work off the UI owner thread. Reuse shared library rather than reimplement Forge. Prefer one user-facing executable; statically linked library is sufficient for modularity. A separate process requires a concrete containment rationale because WASM does not isolate native host crashes. The maintainer reaffirmed one executable under #157: qualify linked validation in the existing portable profiles without a sibling worker. The guest has fresh bounded stores, no CAD imports and no native fallback; a fatal native engine abort is no longer independently contained. Keep the legacy process route only for explicit comparison until cleanup. The two current WASM guest ABIs differ; unify them upstream with a deny-by-construction validation capability policy, then retire the trusted native route after equivalent CAD acceptance.
 
-A future qualified general execution path calls the existing Forge EmbeddedConnector with a native command name and structured arguments via a bounded WASM interface. Runtime owns the safe interpreter/ABI, Remote owns scoped CAD capabilities, deadlines and private transaction; SolidCraft owns actual geometry. Generic transport is not unrestricted MCP passthrough. Geometry-specific expected values belong in tests, not the application core. No production authorization until actual model/geometry/reopen and rollback gates pass. Same runtime semantics for both human and Assistant; the SolidCraft plugin uses a WIT adapter in its own repository.
+The experimental general execution transport calls the existing Forge EmbeddedConnector with a native command name and structured arguments via a bounded WASM interface. Runtime owns the safe interpreter/ABI, Remote owns scoped CAD capabilities, deadlines and private transaction; SolidCraft owns actual geometry. Generic transport is not unrestricted MCP passthrough. Geometry-specific expected values belong in tests, not the application core. No production authorization until actual model/geometry/reopen and rollback gates pass. Same runtime semantics for both human and Assistant; the SolidCraft plugin uses a WIT adapter in its own repository.
 
 ## Verification boundaries
 
@@ -97,3 +97,7 @@ Follow the [shared Rust standard and Remote-specific transition](rust_standard.m
 - Main stable, dev active; independent accepted milestones merge into dev. No release without qualified exact artifacts and explicit approval.
 - Pin Forge, Runtime, Rust and SolidCraft; immutable source and lock identity must agree. Update modeling reference together with the runtime.
 - No new execution grants, consumer pin change, or removal of worker is implied by this design.
+
+## Local project descriptor (candidate, #268)
+
+`explorer.rs` / `explorer_ui.rs` own a bounded asynchronous directory inventory and local presentation only. `project.rs` / `project_ui.rs` own the optional versioned descriptor, association, explicit edit/save and project UI. These do not mutate the remote workspace grant or duplicate CBPF import resolution. Python entry files are opened through the existing guarded file transaction. A project with import paths must not run through the source-only Runtime; the shared Runtime multi-file request design is tracked in Runtime #125. See [Change 0268](changes/0268-project-explorer.md).

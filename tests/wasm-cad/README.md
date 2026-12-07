@@ -1,3 +1,5 @@
 # Real private WASM/CAD regression harness
 
 This isolated Rust crate exercises the immutable, currently pinned shared Runtime's experimental Wasmtime ABI through the actual SolidCraft adapter. It is not a product executable or general runtime implementation. It cannot publish a CAD document. Use `python modules/ci/run.py --profile wasm-cad` from the repository root on Linux; the controller prepares the pinned sources, checks the independent locks and verifies real native geometry/rollback. The historical harness was under experiments/wasm-cad; #184 relocates its three original files byte-for-byte. The future public shared runtime will replace the old experimental host dependency after independent qualification. Preserve all thirteen regression cases or equivalent generic-path tests during that migration.
+
+S110 (#266): authored source uses the canonical cbpf package; historical command/schema grants and independent geometry assertions remain unchanged. The two catalog model files use exact current catalog sources with documented provenance. Qualify through the existing wasm-cad profile, not the native preview gate alone.

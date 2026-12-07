@@ -1,5 +1,7 @@
 //! Direct Rust consumer: actual shared Wasmtime guest -> typed CAD adapter.
 mod named;
+mod catalog;
+mod project;
 use forge_cad_remote::wasm_stage::{BoxInput,BoxStage,StageFailure};
 use forge_wasmtime_probe::{staging::{FixedPythonHost,SourcePythonHost,StagePeer},staged_box::{DesktopBinding,Failure,ReopenedBox,StageCommand}};
 use serde_json::{Value,json};
@@ -26,6 +28,22 @@ impl StagePeer for RealPeer{
 
 fn main(){
     let args:Vec<_>=std::env::args_os().skip(1).collect();
+    if args.first().and_then(|v|v.to_str())==Some("--publication"){
+        assert_eq!(args.len(),5,"--publication dynamic module CLI port evidence path");
+        let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
+            let mut report=json!({"result":"failed","scope":"experimental owner-authorized named WASM desktop publication","cases":[]});
+            let result=(||->Result<(),String>{
+                let port=args[3].to_str().ok_or("Non-UTF-8 port")?.parse::<u16>().map_err(string)?;
+                let host=named::load(Path::new(&args[1]))?;
+                named::qualify_publication(host,Path::new(&args[2]),port,&mut report)
+            })();
+            if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
+            fs::write(Path::new(&args[4]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+            result
+        }).unwrap().join().unwrap();
+        if let Err(error)=result{eprintln!("{error}");std::process::exit(1);}
+        return;
+    }
     assert_eq!(args.len(),4,"fixed module, dynamic module, CLI, evidence path");
     let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
         let mut report=json!({"result":"failed","scope":"real shared fixed, dynamic and named WASM guests and private CAD staging; no desktop publication","cases":[]});
@@ -39,6 +57,7 @@ fn main(){
 }
 
 fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+    println!("Private CAD group starting: fixed guest");
     let bytes=fs::read(module).map_err(string)?;
     let mut host=FixedPythonHost::new(&bytes)?;
     let binding=DesktopBinding{document_id:"fixed-original".into(),revision:7};
@@ -50,6 +69,8 @@ fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         ("stale-binding",0,2,2,Some(Failure::Stale),true),
         ("fresh-recovery",8,2,2,None,false),
     ]{
+        let started=Instant::now();
+        println!("Private CAD case starting: {name}");
         let stage=BoxStage::start(cli).map_err(debug)?;
         let deadline=Instant::now()+Duration::from_secs(15);
         let run=host.run(index,binding.clone(),RealPeer{stage})?;
@@ -82,29 +103,32 @@ fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         report["cases"].as_array_mut().unwrap().push(json!({"name":name,"attempts":attempts,"calls":calls,
             "authorized":authorized,"failure":expected.map(|f|format!("{f:?}")),"fuel_used":run.fuel_used,
             "native":evidence,"published":false}));
-        println!("Actual shared WASM CAD verified: {name}");
+        println!("Actual shared WASM CAD verified: {name} ({:.3}s)",started.elapsed().as_secs_f64());
     }
     Ok(())
 }
 
 fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+    println!("Private CAD group starting: dynamic guest");
     let bytes=fs::read(module).map_err(string)?;
     let mut host=SourcePythonHost::new(&bytes)?;
     let binding=DesktopBinding{document_id:"source-original".into(),revision:9};
     // These sources arrive at runtime in the same compiled guest. The second
     // model has a different name and dimensions, not a precompiled fixture.
-    let first="from forge import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
-    let second="from forge import Box\nmodel = Box(17,21,3,name='OtherBody')\n";
-    let symbolic="from forge import Box\nw = 17\nd = 21\nh = 3\nmodel = Box(w,d,h,name='OtherBody')\n";
-    let denial="from forge import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let first="from cbpf import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
+    let second="from cbpf import Box\nmodel = Box(17,21,3,name='OtherBody')\n";
+    let symbolic="from cbpf import Box\nw = 17\nd = 21\nh = 3\nmodel = Box(w,d,h,name='OtherBody')\n";
+    let denial="from cbpf import Box\nfrom _forge_host import call\ntry:\n    call('document.open','{}')\nexcept RuntimeError:\n    pass\nmodel = Box(60,40,10,name='FixtureBody')\n";
     for (name,source,body,volume,expected,stale) in [
         ("source-a",first,"FixtureBody",24000.0,None,false),
         ("source-b",second,"OtherBody",1071.0,None,false),
-        ("source-syntax-error","from forge import Box\nmodel = Box(\n","",0.0,Some(Failure::Guest),false),
+        ("source-syntax-error","from cbpf import Box\nmodel = Box(\n","",0.0,Some(Failure::Guest),false),
         ("source-caught-denial",denial,"",0.0,Some(Failure::Policy),false),
         ("source-stale",second,"OtherBody",1071.0,Some(Failure::Stale),true),
         ("source-fresh-recovery",second,"OtherBody",1071.0,None,false),
     ]{
+        let started=Instant::now();
+        println!("Private CAD case starting: {name}");
         let stage=BoxStage::start(cli).map_err(debug)?;
         let deadline=Instant::now()+Duration::from_secs(15);
         let run=host.run(source.as_bytes(),binding.clone(),RealPeer{stage})?;
@@ -140,11 +164,13 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         report["cases"].as_array_mut().unwrap().push(json!({"name":name,"calls":calls,
             "authorized":authorized,"failure":expected.map(|f|format!("{f:?}")),"fuel_used":run.fuel_used,
             "native":evidence,"published":false}));
-        println!("Actual dynamic WASM CAD verified: {name}");
+        println!("Actual dynamic WASM CAD verified: {name} ({:.3}s)",started.elapsed().as_secs_f64());
     }
     // The current Box/measure contract does not yet support symbolic
     // parameter publication. Keep the previously failing source as an
     // explicit unsupported-capability observation, not a hidden regression.
+    let started=Instant::now();
+    println!("Private CAD case starting: source-symbolic-unsupported");
     let stage=BoxStage::start(cli).map_err(debug)?;
     let run=host.run(symbolic.as_bytes(),binding.clone(),RealPeer{stage})?;
     let guest=run.guest?;
@@ -155,9 +181,16 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         "name":"source-symbolic-unsupported","attempts":state.attempts,"calls":state.peer_calls,
         "delivered":state.delivered,"failure":format!("{failure:?}"),"guest_ok":guest["ok"],
         "authorized":false,"published":false,"native":evidence,"fuel_used":run.fuel_used}));
-    println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {}",
-        state.attempts,state.peer_calls,state.delivered);
-    named::qualify(&mut host,cli,report)
+    println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {} ({:.3}s)",
+        state.attempts,state.peer_calls,state.delivered,started.elapsed().as_secs_f64());
+    println!("Private CAD group starting: named and consumer admission");
+    named::qualify(&mut named::load(module)?,cli,report)?;
+    println!("Private CAD group starting: generic Runtime");
+    named::qualify_generic(module,cli,report)?;
+    println!("Private CAD group starting: authored catalog");
+    catalog::qualify(module,cli,report)?;
+    println!("Private CAD group starting: project imports");
+    project::qualify(module,cli,report)
 
 }
 

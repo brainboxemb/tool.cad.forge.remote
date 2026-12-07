@@ -54,11 +54,16 @@ fn respond(data:&Value,provenance:&Value,installed:Option<&Value>,is_index:bool,
             result["geometry_types"]=json!(geometry.iter().map(|g|&g["name"]).collect::<Vec<_>>());
         }else{
             let rows=operations.iter().filter(|op|op["categories"][0]["id"]==query)
-                .map(|op|json!({"id":op["id"],"name":op["name"],"syntax":op["syntax"],"summary":op["summary"]})).collect::<Vec<_>>();
+                .map(|op|{
+                    // New CBPF drawing records have description but no separate summary.
+                    let summary=op["summary"].as_str().or_else(||op["description"].as_str())
+                        .ok_or("Missing API reference summary or description")?;
+                    Ok(json!({"id":op["id"],"name":op["name"],"syntax":op["syntax"],"summary":summary}))
+                }).collect::<Result<Vec<_>,String>>()?;
             if rows.is_empty(){return Err("Unknown API category; call api_index with category=index".into());}
             result["operations"]=json!(rows);
         }
-    }else if let Some(value)=geometry.iter().find(|g|g["name"]==query||g["name"].as_str().is_some_and(|n|query==format!("forge.{n}"))){
+    }else if let Some(value)=geometry.iter().find(|g|g["name"]==query||g["name"].as_str().is_some_and(|n|query==format!("cbpf.{n}"))){
         result["geometry_type"]=value.clone();
     }else{
         let exact=operations.iter().find(|op|op["id"]==query);
@@ -95,7 +100,7 @@ fn matches_name(op:&Value,query:&str)->bool{
         let public=symbol.strip_suffix(".__init__").unwrap_or(symbol);
         if public==query{return true;}
         if op["form"]=="constructor"||op["form"]=="function"||op["form"]=="decorator"{
-            return public.strip_prefix("forge.").is_some_and(|name|name==query);
+            return public.strip_prefix("cbpf.").is_some_and(|name|name==query);
         }
         let mut parts=public.rsplitn(3,'.');
         let Some(member)=parts.next() else{return false;};
@@ -108,7 +113,7 @@ fn matches_name(op:&Value,query:&str)->bool{
 mod tests{
     use super::*;
     #[test]
-    fn complete_step0085_contract_is_discoverable_within_response_limit(){
+    fn complete_step0117_contract_is_discoverable_within_response_limit(){
         let d:Value=serde_json::from_str(MODELING).unwrap();
         let p:Value=serde_json::from_str(PROVENANCE).unwrap();
         let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
@@ -128,7 +133,7 @@ mod tests{
             let name=geometry["name"].as_str().unwrap();
             assert_eq!(get(false,name)["geometry_type"]["name"],name);
         }
-        assert_eq!(get(false,"forge.Tube")["operation"]["id"],"primitives3d.tube");
+        assert_eq!(get(false,"cbpf.Tube")["operation"]["id"],"primitives3d.tube");
         assert_eq!(get(false,"Contour2D.copy")["operation"]["id"],"shape2d.copy");
         assert_eq!(get(false,"Shape.shell")["operation"]["id"],"features.shell");
     }
@@ -140,22 +145,29 @@ mod tests{
         let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
         let i=get(true,"index");
         assert_eq!(i["status"],"matched");
-        assert_eq!(i["operation_count"],112);
-        assert_eq!(i["forge"]["step"],"step0085");
+        assert_eq!(i["operation_count"],160);
+        assert_eq!(i["forge"]["step"],"step0117");
+        assert_eq!(get(false,"components.set")["operation"]["syntax"],"component.set(**changes)");
+        assert_eq!(get(false,"body.set")["operation"]["syntax"],"shape.set(**changes)");
+        assert_eq!(get(false,"body.feature-suppress-when")["operation"]["syntax"],"shape.feature_suppress_when(source, parameter, *, below)");
         assert_eq!(i["categories"].as_array().unwrap().len(),11);
         assert!(get(true,"primitives3d")["operations"].as_array().unwrap().iter().any(|o|o["id"]=="primitives3d.box"));
-        assert_eq!(get(false,"forge.Box")["operation"]["syntax"],"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)");
+        assert_eq!(get(false,"cbpf.Box")["operation"]["syntax"],"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)");
         assert_eq!(get(false,"booleans.cut")["operation"]["operators"],json!(["-"]));
         assert_eq!(get(false,"Hole.on")["operation"]["id"],"primitives3d.hole-on");
         assert_eq!(get(false,"move")["candidates"].as_array().unwrap().len(),5);
         assert_eq!(get(false,"PlacedHole.move")["operation"]["id"],"primitives3d.hole-move");
-        assert_eq!(get(false,"forge.Loft")["operation"]["id"],"features.loft");
+        assert_eq!(get(false,"cbpf.Loft")["operation"]["id"],"features.loft");
+        assert_eq!(get(false,"primitives3d.tapered-box")["operation"]["id"],"primitives3d.tapered-box");
+        assert_eq!(get(false,"components.assembly-decorator")["operation"]["id"],"components.assembly-decorator");
+        assert_eq!(get(false,"components.configure")["operation"]["id"],"components.configure");
+        assert_eq!(get(false,"features.boss")["operation"]["id"],"features.boss");
         assert_eq!(get(false,"Sketch.revolve")["operation"]["id"],"features.revolve");
-        assert_eq!(get(false,"forge.AxisLine")["geometry_type"]["name"],"AxisLine");
+        assert_eq!(get(false,"cbpf.AxisLine")["geometry_type"]["name"],"AxisLine");
         let operation=&get(false,"Shape.rectangular_pattern")["operation"];
         assert!(operation["examples"].as_array().unwrap().iter().any(|e|e["file"].as_str().unwrap().contains("consumer_plate")&&e.get("expected").is_none()));
-        assert_eq!(get(false,"forge.Anchor")["geometry_type"]["name"],"Anchor");
-        for bad in ["forge.box","Shape.cut","../private"]{
+        assert_eq!(get(false,"cbpf.Anchor")["geometry_type"]["name"],"Anchor");
+        for bad in ["cbpf.box","Shape.cut","../private"]{
             assert!(respond(&d,&p,Some(&p["forge"]),false,bad).is_err());
         }
         let mut old_forge=p["forge"].clone();

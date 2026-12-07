@@ -4,10 +4,10 @@ A native Rust document editor for ForgeScript with optional Assistant, model dia
 
 ## Current development baseline
 
-The active development documentation is on [`dev`](https://github.com/brainboxemb/tool.cad.forge.remote/tree/dev/docs); `main` is a stable snapshot, not yet a qualified product release. The current development configuration pins Forge DEV Step0077, SolidCraft 0.54.1 and Rust 1.99.1 (see [ci.yml](ci.yml) and [handoff](docs/handoff.md)). Cargo version 0.1.0 is not a published release.
+The active development documentation is on [`dev`](https://github.com/brainboxemb/tool.cad.forge.remote/tree/dev/docs); `main` is a stable snapshot, not yet a qualified product release. The current development configuration targets CBPF Step0117, SolidCraft 0.57.0 and Rust 1.99.1 (see [ci.yml](ci.yml) and [handoff](docs/handoff.md)). Cargo version 0.1.0 is not a published release.
 
 - Edit and save multiple ForgeScript documents; explicitly connect to SolidCraft and run trusted local source in a private geometry session. Verified output opens in a separate CAD tab.
-- The Assistant preview adds a docked/native-window Assistant, session-scoped model authoring and isolated WASM syntax/model validation. Validation does not execute CAD. The current package requires its matching validation worker.
+- The Assistant preview adds a docked/native-window Assistant, session-scoped model authoring and isolated WASM syntax/model validation. Validation does not execute CAD. New linked-validation candidates embed the validator in Remote; previously qualified paired packages still require their matching sibling worker. Use the exact manifest and handoff, not a mixture of builds.
 - Native execution is **trusted-only**, not a sandbox. Assistant-origin Run and general WASM CAD execution are not yet qualified. No automatic execution on open.
 
 For the last qualified preview and limitations see [handoff](docs/handoff.md). Download the corresponding complete platform ZIP from [Actions](https://github.com/brainboxemb/tool.cad.forge.remote/actions); artifacts may require GitHub sign-in. Do not mix binaries from different runs. Manual Windows acceptance remains separate.
@@ -20,6 +20,7 @@ For the last qualified preview and limitations see [handoff](docs/handoff.md). D
 | [Developer manual](docs/developer_manual.md) | Local build, tests, debugging and release preparation |
 | [Software design](docs/design.md) | Current and target architecture, boundaries and permissions |
 | [Rust standard](docs/rust_standard.md) | Shared standard and Remote-specific transition |
+| [Python infrastructure](modules/README.md) | Build, CI, release and verification ownership, independent tests and style gate |
 | [Development plan](docs/plan.md) | Forward milestones |
 | [Handoff](docs/handoff.md) | Current exact pins, next actions and blockers |
 | [Development log](docs/log.md) | Historical qualification evidence |

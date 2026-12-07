@@ -215,7 +215,7 @@ impl Host for StagingHost {
 
 fn allowed_command(name: &str) -> bool {
     // Only the isolated staging session is accessible to Python. It does not own the desktop.
-    (name == "view.pick" || ["solid.", "sketch.", "parameters.", "component.", "occurrence.", "model.", "inspect.", "timeline."]
+    (matches!(name, "view.pick" | "plastic.boss") || ["solid.", "sketch.", "parameters.", "component.", "occurrence.", "model.", "inspect.", "timeline."]
         .iter().any(|prefix| name.starts_with(prefix)))
         && !matches!(name, "parameters.export" | "parameters.import" | "timeline.export_script"
             | "component.insert_design" | "component.relink" | "component.update_links" | "component.replace_with_link")
@@ -246,11 +246,11 @@ mod tests {
 
     #[test]
     fn staging_adapter_policy() {
-        for name in ["solid.box", "sketch.create", "parameters.change", "inspect.measure", "view.pick"] {
+        for name in ["solid.box", "sketch.create", "parameters.change", "inspect.measure", "view.pick", "plastic.boss"] {
             assert!(allowed_command(name), "{name}");
         }
         for name in ["document.revision", "app.info", "save", "open", "plugin.install",
-                     "parameters.export", "component.insert_design", "timeline.export_script", "view.set", "view.screenshot", "view.other"] {
+                     "parameters.export", "component.insert_design", "timeline.export_script", "view.set", "view.screenshot", "view.other", "plastic.other", "plastic.export"] {
             assert!(!allowed_command(name), "{name}");
         }
     }
@@ -273,7 +273,7 @@ mod tests {
     fn actual_shared_runtime_compiles_source() {
         let result = on_vm_stack(|| {
             forge_runtime::compile(&Request {
-                source:"from forge import Box\nprint('café')\nwidth_mm=20\nmodel=Box(width_mm,10,5)\n",
+                source:"from cbpf import Box\nprint('café')\nwidth_mm=20\nmodel=Box(width_mm,10,5)\n",
                 filename:"document://remote/model.py",
             }).map_err(|error| error.0)
         }).unwrap();
@@ -285,11 +285,11 @@ mod tests {
     #[test]
     fn shared_runtime_preserves_structured_diagnostics() {
         let cases = [
-            ("from forge import Box\nmodel = Box(\n", "MODEL_SYNTAX_ERROR", 2),
-            ("from forge import MissingSymbol\n", "API_SYMBOL_UNAVAILABLE", 1),
+            ("from cbpf import Box\nmodel = Box(\n", "MODEL_SYNTAX_ERROR", 2),
+            ("from cbpf import MissingSymbol\n", "API_SYMBOL_UNAVAILABLE", 1),
             ("raise RuntimeError('failed')\n", "MODEL_EXECUTION_ERROR", 1),
-            ("from forge import Box\nmodel = Box(0,2,3)\n", "INVALID_DIMENSION", 2),
-            ("from forge import Box\nwidth_mm=60\nwidth_mm=40\nmodel=Box(width_mm,40,10)\n", "PARAMETER_REASSIGNMENT", 3),
+            ("from cbpf import Box\nmodel = Box(0,2,3)\n", "INVALID_DIMENSION", 2),
+            ("from cbpf import Box\nwidth_mm=60\nwidth_mm=40\nmodel=Box(width_mm,40,10)\n", "PARAMETER_REASSIGNMENT", 3),
         ];
         for (source, code, line) in cases {
             let result = on_vm_stack(move || forge_runtime::compile(&Request {

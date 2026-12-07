@@ -185,3 +185,77 @@ New changes should be added to the index. Do not create two IDs for the same doc
 ## Actual named WASM CAD stage
 
 - [0217-named-cad-stage.md](changes/0217-named-cad-stage.md) — issue #217.
+
+## Owner-authorized named WASM publication
+
+- [0226-wasm-publication.md](changes/0226-wasm-publication.md) — issue #226.
+
+## Asynchronous editor WASM Run job
+
+- [0231-editor-wasm-run.md](changes/0231-editor-wasm-run.md) — issue #231.
+
+## Diagnostic source navigation
+
+- [0224-diagnostic-navigation.md](changes/0224-diagnostic-navigation.md) — issue #224.
+
+## Validation resource observation
+
+- [0222-validation-resource-observation.md](changes/0222-validation-resource-observation.md) — issue #222.
+
+## Consumer-owned generic Runtime integration
+
+- [0234-generic-runtime-consumer.md](changes/0234-generic-runtime-consumer.md) — issue #234.
+
+## Controlled validation adapter comparison
+
+- [0228-validation-comparison.md](changes/0228-validation-comparison.md) — issue #228.
+
+## Actual catalog Simple Box
+
+- [0239-catalog-simple-box.md](changes/0239-catalog-simple-box.md) — issue #239.
+
+## Generic native body effects
+
+- [0244-generic-body-effects.md](changes/0244-generic-body-effects.md) — issue #244.
+
+## Generic editor Runtime
+
+- [0237-generic-editor-runtime.md](changes/0237-generic-editor-runtime.md) — issue #237.
+
+## Authored catalog Runtime qualification
+
+- [0242-generic-catalog-simple-box.md](changes/0242-generic-catalog-simple-box.md) — issue #242.
+
+
+## Windows private native staging
+
+- [0247-windows-private-staging.md](changes/0247-windows-private-staging.md) — issue #247.
+
+## Python infrastructure module ownership
+
+- [0256-python-modules.md](changes/0256-python-modules.md) — issue #256.
+
+## Runtime distribution notices
+
+- [0260-runtime-notices.md](changes/0260-runtime-notices.md) — issue #260.
+
+## Single qualification for main promotion
+
+- [0263-single-qualification.md](changes/0263-single-qualification.md) — issue #263.
+
+## CBPF S110 migration
+
+- [0266-cbpf-step0110.md](changes/0266-cbpf-step0110.md) — issue #266.
+
+## Local Explorer and CBPF project descriptor
+
+- [0268-project-explorer.md](changes/0268-project-explorer.md) — issue #268.
+
+- [0271-project-runtime.md](changes/0271-project-runtime.md) — #268 local project input and shared sandbox integration.
+
+- [0272-project-validation.md](changes/0272-project-validation.md) — #268 local project validation using the existing worker scheduler.
+
+- [0273-windows-wasm-project.md](changes/0273-windows-wasm-project.md) — #247 shared Windows WASM project execution qualification.
+- [0274-integrated-windows-editor.md](changes/0274-integrated-windows-editor.md) — #247 integrated actual editor and preview acceptance.
+
+- [0276-s117-solidcraft-057.md](changes/0276-s117-solidcraft-057.md) — issue #276, integrated S117/0.57.0 preview.
