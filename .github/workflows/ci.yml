@@ -73,7 +73,9 @@ jobs:
       group: ci-qualify-${{ github.event_name == 'push' && github.ref || github.run_id }}-${{ matrix.os }}
       cancel-in-progress: true
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Cold integrated Windows builds exceeded 40 minutes before the final GUI gate.
+    # Keep the existing limit for all other profiles and all product-level deadlines.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && needs.plan.outputs.secondary_profile == 'integrated-preview-win' && 60 || 40 }}
     steps:
       - uses: actions/checkout@v4
         with:

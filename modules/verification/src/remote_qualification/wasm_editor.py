@@ -481,16 +481,31 @@ def qualify(
                 assert execute("inspect.measure") == before_validation
                 project_ui["validation_requested"] = True
             project_results = []
+            previous_project = None
             for width in (10, 15):
                 if width == 15:
                     rpc("editor.open", {"path": helper.name})
                     source(helper_bytes.decode().replace("Box(10,", "Box(15,"))
                     rpc("editor.open", {"path": entry.name})
                     assert rpc("editor.get_source")["source"] == entry_bytes.decode()
-                execute("document.activate", {"document_id": original["document_id"]})
-                assert cad("document.revision")["revision"] == original["revision"]
-                assert execute("inspect.measure") == original_geometry
-                connect()
+                if previous_project is None:
+                    execute(
+                        "document.activate", {"document_id": original["document_id"]}
+                    )
+                    assert cad("document.revision")["revision"] == original["revision"]
+                    assert execute("inspect.measure") == original_geometry
+                    connect()
+                else:
+                    # The next Run must work from the previous generated tab,
+                    # without resetting to the unsaved sentinel or reconnecting.
+                    assert cad("document.revision") == previous_project
+                    assert execute("inspect.measure") == project_results[0]["geometry"]
+                    connection = rpc("connection.status")
+                    assert connection["state"] == "connected", connection
+                    assert connection["document"] == {
+                        "document_id": previous_project["document_id"],
+                        "revision": str(previous_project["revision"]),
+                    }, connection
                 rpc("build.start", error=-32000)
                 observed = run("success")
                 retained_project = observed["run_history"]["selected"]
@@ -511,13 +526,36 @@ def qualify(
                     )
                     < 0.001
                 )
+                current_project = cad("document.revision")
+                assert current_project["document_id"] != original["document_id"]
+                if previous_project is not None:
+                    assert (
+                        current_project["document_id"]
+                        != previous_project["document_id"]
+                    )
+                    tabs = execute("document.list")
+                    expected_ids = {
+                        original["document_id"],
+                        previous_project["document_id"],
+                        current_project["document_id"],
+                    }
+                    actual_ids = {doc["document_id"] for doc in tabs["documents"]}
+                    assert expected_ids <= actual_ids, tabs
+                    execute(
+                        "document.activate",
+                        {"document_id": previous_project["document_id"]},
+                    )
+                    assert cad("document.revision") == previous_project
+                    assert execute("inspect.measure") == project_results[0]["geometry"]
                 project_results.append(
                     {
                         "width_mm": width,
                         "geometry": geometry_project,
                         "retained": retained_project,
+                        "desktop": current_project,
                     }
                 )
+                previous_project = current_project
             assert entry.read_bytes() == entry_bytes
             assert helper.read_bytes() == helper_bytes
             # Missing import must fail before any private CAD transaction.

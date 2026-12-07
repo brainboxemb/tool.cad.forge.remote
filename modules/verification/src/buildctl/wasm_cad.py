@@ -221,40 +221,33 @@ def host_identities(metadata: dict, lock: Path, source: str | None) -> set[tuple
 
 
 def verify_named_reference() -> dict:
-    """Consumer's independently reviewed literal policy; upstream only binds schema provenance."""
+    """Verify consumer-owned grants and exact independent SolidCraft reference records."""
     folder = CONTRACTS
-    upstream = json.loads(
-        (HOST / "contracts/solidcraft-0.54.1.json").read_text(encoding="utf-8")
-    )
+    source_path = folder / "describe-source.json"
+    if (
+        _git_blob(source_path.read_bytes())
+        != "3a85cb137fbfac32f99cc0eeb283254160b2c15f"
+    ):
+        raise ValueError("Reviewed schema capture provenance differs")
+    source = json.loads(source_path.read_bytes())
     manifest_path = folder / "manifest.json"
     raw = manifest_path.read_bytes()
-    blob = hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest()
-    if blob != "3237d2647d485cc23cc6e9037b3aa8370c5a21c0":
+    if _git_blob(raw) != "9078a9e48217956fcf9217fdfb53348c1353c826":
         raise ValueError("Consumer literal manifest differs from reviewed policy")
     manifest = json.loads(raw)
-    for key in ("schema", "backend_version", "reference_revision", "registry_sha256"):
-        if manifest[key] != upstream[key]:
-            raise ValueError(
-                "Reviewed schema provenance differs from pinned Runtime reference"
-            )
-    # Newer compatibility Runtime may grant more operations. That is not our grant.
-    for name, row in manifest["commands"].items():
-        if any(
-            row[key] != upstream["commands"].get(name, {}).get(key)
-            for key in ("blob", "bytes")
-        ):
-            raise ValueError(
-                "Reviewed schema provenance differs from pinned Runtime reference"
-            )
-    expected = {"manifest.json"}
+    if (
+        source["backend"] != "solidcraft"
+        or source["version"] != manifest["backend_version"]
+        or source["registry_sha256"] != manifest["registry_sha256"]
+        or manifest["reference_revision"] != "ccc943d1c0678ccd9431bc8f00ee84a6b420b40e"
+    ):
+        raise ValueError("Reviewed schema capture provenance differs")
+    expected = {"manifest.json", "describe-source.json"}
     for name, row in manifest["commands"].items():
         filename = name + ".json"
         expected.add(filename)
         raw = (folder / filename).read_bytes()
-        blob = hashlib.sha1(
-            f"blob {len(raw)}".encode("ascii") + bytes(1) + raw
-        ).hexdigest()
-        if len(raw) != row["bytes"] or blob != row["blob"]:
+        if len(raw) != row["bytes"] or _git_blob(raw) != row["blob"]:
             raise ValueError(f"Named schema record differs from reviewed blob: {name}")
     if {p.name for p in folder.iterdir()} != expected:
         raise ValueError("Unexpected named reference inventory")
@@ -284,8 +277,31 @@ def verify_named_results(actual: dict) -> list[str]:
     rows = actual["named_cases"]
     if [r["name"] for r in rows] != expected:
         raise ValueError("Incomplete real named CAD gate")
-    for row in rows:
+    outcomes = [
+        ("completed", 2, 2, 2),
+        ("completed", 2, 2, 2),
+        ("completed", 3, 3, 3),
+        ("denied", 1, 0, 0),
+        ("invalid_transport", 0, 0, 0),
+        ("denied", 2, 1, 1),
+        ("handler_failed", 1, 0, 1),
+        ("handler_failed", 1, 0, 1),
+        ("handler_failed", 2, 1, 2),
+        ("handler_failed", 1, 0, 0),
+        ("completed", 2, 2, 2),
+    ]
+    for row, (status, dispatched, delivered, native_calls) in zip(
+        rows, outcomes, strict=True
+    ):
         native = row["native"]
+        if (
+            row["metrics"]["status"] != status
+            or row["metrics"]["dispatched"] != dispatched
+            or row["metrics"]["delivered"] != delivered
+            or row["native_calls"] != native_calls
+            or row["finished"] != (status == "completed")
+        ):
+            raise ValueError("Named public Runtime outcome differs")
         if (
             row["published"] is not False
             or native["published"] is not False
@@ -354,7 +370,7 @@ def test(cli: Path, editor: Path | None = None) -> None:
         hashlib.sha1(
             f"blob {len(editor_manifest)}".encode("ascii") + bytes(1) + editor_manifest
         ).hexdigest()
-        != "37537db8eae89fba410725567cfc0ad40325b754"
+        != "60b096076a188d32ec81261cacf40929fa3ef21b"
     ):
         raise ValueError("Editor manifest differs from reviewed policy")
     before = digest(LOCK)
@@ -539,7 +555,7 @@ def test(cli: Path, editor: Path | None = None) -> None:
     for filename, expected_blob in (
         ("model.py", "f618dd0fcea6953d8e88ff39b845093abe497726"),
         ("solidcraft.json", "35893c5e6f178a75a2c476a9f0c62ef845707172"),
-        ("parameters.add.json", "57fb73276271b4ad2b8a129955b69d163c917780"),
+        ("parameters.add.json", "4f1ffdfe544366944e7dd2610e8b94e502733484"),
     ):
         raw = (catalog_folder / filename).read_bytes()
         if (
@@ -817,6 +833,11 @@ def main() -> None:
     finally:
         if [digest(p) for p in PROTECTED] != before:
             raise ValueError("Experimental action changed a protected lock")
+
+
+def _git_blob(raw: bytes) -> str:
+    """Hash exact bytes using the Git blob framing."""
+    return hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest()
 
 
 if __name__ == "__main__":

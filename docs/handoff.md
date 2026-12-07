@@ -2,7 +2,11 @@
 
 Updated 2026-12-07. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
 
-## Current S110 project integration (#266/#268)
+## Qualified S117/0.57.0 integrated preview (#276)
+
+- Change 0276 / PR #277: exact S117 `ff4778db8c7898c5bb766b2ff242d473e50cf3be`, Runtime MAIN `09179e826d81de5a29ed687a77e02e8385f6ce8a`, SolidCraft 0.57.0, exact 160-operation/9-type API. [Integrated qualification 47867167607](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47867167607), head `b815b03c`, merge build `a3c0753be8c0`, passed Linux and Windows. All 24 native, 44 private WASM CAD, nine owner/publication, nine actual editor and ten validation cases each; platform-specific Assistant 52 Linux / six Windows. Both consecutive actual project Runs pass (600/900 mm³) without reconnect; exact existing document and previous generated tab preserved. Independently verified both ZIPs, 60 file hashes per platform, embedded guests, exact API and matching evidence. **[Windows portable ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47867167607/artifacts/16085801167)** / [Linux portable ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47867167607/artifacts/16084705131). Manual Windows/provider/multi-monitor [acceptance](acceptance/windows-preview.md) outstanding; retain the exact artifacts. No public release or default Run switch. Text2D separate #278; CI performance #151 separate. Restore fast selection; no product change after qualification.
+
+## Qualified S110 project integration (#266/#268)
 
 - CBPF S110 `d17d63ae42947a008421ad4675164cb48761a9f5`, 157-operation reference. Explorer and Project Settings #269 integrated. Runtime ABI 3 and preprocessor on qualified MAIN; Remote #271 actual Linux multi-file Run qualified and integrated. Cross-platform durable baseline at `40ab65acd2d7ab72a8e742c31bacc84e0b726d31` passed [47701245698](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47701245698).
 - #272, Runtime MAIN `532e33b1745912a2e92c00ad57253cd08295c6af` (#175): paired application project validation passed [47704266868](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47704266868) at `2821c41e` on Linux and Windows, with ten actual binary cases (four project cases), unchanged permissions and separate Assistant observations. Restore fast; exact linked comparison acceptance remains separate.

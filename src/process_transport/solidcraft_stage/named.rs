@@ -1,5 +1,5 @@
 //! Private named CAD transaction. Remote owns admission and actual body identity;
-//! the compatibility runtime independently checks the same scope during migration.
+//! the shared generic Runtime owns execution and transport, not CAD authority.
 use super::{Budget, CALL, RUN, SchemaBudget, Session, StageFailure, read_saved};
 use serde_json::{Value,json};
 use crate::execution::StageRequest;
@@ -71,13 +71,21 @@ impl NamedStage {
     /// Admit the exact reviewed request before native I/O. This is the
     /// consumer authority; a generic Runtime callback is not permission.
     pub fn call(&mut self, name: &str, params: &Value, remaining: Duration) -> Result<Value,StageFailure> {
+        self.call_with_reply(name,params,remaining,|session,deadline|{
+            session.tool("execute",json!({"command":name,"params":params}),Budget::Callback,deadline).map_err(StageFailure::from)
+        })
+    }
+
+    fn call_with_reply(&mut self,name:&str,params:&Value,remaining:Duration,
+        exchange:impl FnOnce(&mut Session,Instant)->Result<Value,StageFailure>)->Result<Value,StageFailure>{
         if let Some(reason)=self.failure{return Err(reason);}
-        let result=self.call_inner(name,params,remaining);
+        let result=self.call_inner(name,params,remaining,exchange);
         if let Err(reason)=&result{self.failure=Some(*reason);}
         result
     }
 
-    fn call_inner(&mut self,name:&str,params:&Value,remaining:Duration)->Result<Value,StageFailure>{
+    fn call_inner(&mut self,name:&str,params:&Value,remaining:Duration,
+        exchange:impl FnOnce(&mut Session,Instant)->Result<Value,StageFailure>)->Result<Value,StageFailure>{
         if remaining.is_zero(){return Err(StageFailure::Timeout);}
         let mut deadline=Instant::now()+remaining.min(CALL);
         if let Some(request)=&self.request{deadline=deadline.min(request.deadline());}
@@ -85,8 +93,7 @@ impl NamedStage {
         let admission=self.policy.admit(name,params)?;
         let terminal=matches!(&admission,Admission::Measure);
         let declaration=matches!(&admission,Admission::Declare(..));
-        let value=self.session.as_mut().ok_or(StageFailure::Sequence)?.tool("execute",
-            json!({"command":name,"params":params}),Budget::Callback,deadline)?;
+        let value=exchange(self.session.as_mut().ok_or(StageFailure::Sequence)?,deadline)?;
         let normalized=if terminal{normalize_measurement(&value)}else if declaration{Some(value)}else{normalize_creation(&value)}
             .ok_or(StageFailure::Backend)?;
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
@@ -280,4 +287,63 @@ mod tests {
         assert!(matches_schema("x",&schema,&schema));
         assert!(!matches_schema("x",&json!({"id":"x","input":{"changed":true},"output":{}}),&schema));
     }
+}
+
+#[cfg(test)]
+pub(super) fn qualify_native_reply_faults(cli:&Path){
+    let contract:Value=serde_json::from_str(include_str!("../../wasm_contract/manifest.json")).unwrap();
+    let schemas=[
+        ("solid.box",include_str!("../../wasm_contract/solid.box.json")),
+        ("solid.sphere",include_str!("../../wasm_contract/solid.sphere.json")),
+        ("inspect.measure",include_str!("../../wasm_contract/inspect.measure.json")),
+    ].into_iter().map(|(name,raw)|{
+        let mut records:Vec<Value>=serde_json::from_str(raw).unwrap();
+        assert_eq!(records.len(),1);assert_eq!(records[0]["id"],name);
+        (name.to_owned(),records.remove(0))
+    }).collect();
+    let mut cases=Vec::new();
+    for case in ["foreign-creation","malformed-reply","foreign-measure"]{
+        let mut stage=NamedStage::start(cli,&contract,&schemas).unwrap();
+        let sphere=json!({"radius":5,"center":[12,-3,7],"body_name":"RoundBody","operation":"new"});
+        let boxed=json!({"length":60,"width":40,"height":10,"corner":[-30,-20,-5],
+            "body_name":"FixtureBody","operation":"new"});
+        if case=="foreign-measure"{stage.call("solid.sphere",&sphere,CALL).unwrap();}
+        let (name,params)=match case{
+            "foreign-creation"=>("solid.box",boxed),
+            "malformed-reply"=>("solid.sphere",sphere),
+            _=>("inspect.measure",json!({})),
+        };
+        let mut observed=None;
+        let result=stage.call_with_reply(name,&params,CALL,|session,deadline|{
+            let mut raw=session.tool("execute",json!({"command":name,"params":params}),Budget::Callback,deadline)?;
+            observed=Some(raw.clone());
+            match case{
+                "foreign-creation"=>{
+                    assert_eq!(raw["bodies"],json!(["FixtureBody"]));
+                    raw["bodies"].as_array_mut().unwrap().push(json!("Foreign"));
+                },
+                "malformed-reply"=>{
+                    assert_eq!(raw["bodies"],json!(["RoundBody"]));
+                    assert!(super::decode_frame(b"{",1,super::CALLBACK_FRAME).is_err());
+                    return Err(StageFailure::Backend);
+                },
+                _=>{
+                    assert_eq!(raw["bodies"][0]["name"],"RoundBody");
+                    raw["bodies"][0]["name"]=json!("Foreign");
+                },
+            }
+            Ok(raw)
+        });
+        assert_eq!(result,Err(StageFailure::Backend),"{case}");
+        assert_eq!(stage.call("inspect.measure",&json!({}),CALL),Err(StageFailure::Backend));
+        assert!(!stage.ready_to_finish());
+        let evidence=stage.discard().unwrap();
+        assert_eq!(evidence["saved"],false);assert_eq!(evidence["published"],false);
+        assert_eq!(evidence["stage"]["cleanup_verified"],true);
+        cases.push(json!({"case":case,"actual_reply":observed.unwrap(),"native":evidence,"latched":true}));
+    }
+    let evidence=json!({"result":"passed","scope":"actual native reply observed then fault injected at consumer acceptance boundary","cases":cases});
+    std::fs::create_dir_all("build").unwrap();
+    std::fs::write("build/staging-named-reply-faults.json",evidence.to_string()).unwrap();
+    println!("{evidence}");
 }

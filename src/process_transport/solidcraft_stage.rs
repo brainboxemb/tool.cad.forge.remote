@@ -579,6 +579,13 @@ fn actual_host_parametric_box(){
     println!("{evidence}");
 }
 
+#[test]
+#[ignore="requires checksum-qualified actual SolidCraft; run staging-host-adapter profile"]
+fn actual_host_named_reply_faults(){
+    let cli=std::path::PathBuf::from(std::env::var_os("FORGE_TEST_SOLIDCRAFT_CLI").expect("runner supplies CLI"));
+    named::qualify_native_reply_faults(&cli);
+}
+
 #[cfg(test)]
 mod actual_host_catalog;
 

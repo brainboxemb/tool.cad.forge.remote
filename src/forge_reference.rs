@@ -113,7 +113,7 @@ fn matches_name(op:&Value,query:&str)->bool{
 mod tests{
     use super::*;
     #[test]
-    fn complete_step0110_contract_is_discoverable_within_response_limit(){
+    fn complete_step0117_contract_is_discoverable_within_response_limit(){
         let d:Value=serde_json::from_str(MODELING).unwrap();
         let p:Value=serde_json::from_str(PROVENANCE).unwrap();
         let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
@@ -145,8 +145,11 @@ mod tests{
         let get=|idx,q|respond(&d,&p,Some(&p["forge"]),idx,q).unwrap();
         let i=get(true,"index");
         assert_eq!(i["status"],"matched");
-        assert_eq!(i["operation_count"],157);
-        assert_eq!(i["forge"]["step"],"step0110");
+        assert_eq!(i["operation_count"],160);
+        assert_eq!(i["forge"]["step"],"step0117");
+        assert_eq!(get(false,"components.set")["operation"]["syntax"],"component.set(**changes)");
+        assert_eq!(get(false,"body.set")["operation"]["syntax"],"shape.set(**changes)");
+        assert_eq!(get(false,"body.feature-suppress-when")["operation"]["syntax"],"shape.feature_suppress_when(source, parameter, *, below)");
         assert_eq!(i["categories"].as_array().unwrap().len(),11);
         assert!(get(true,"primitives3d")["operations"].as_array().unwrap().iter().any(|o|o["id"]=="primitives3d.box"));
         assert_eq!(get(false,"cbpf.Box")["operation"]["syntax"],"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)");

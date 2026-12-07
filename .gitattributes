@@ -6,3 +6,7 @@
 
 # Exact upstream reviewed schema records (Git blob identity).
 /src/wasm_contract/*.json -text
+
+/src/wasm_editor_contract/*.json -text
+/tests/fixtures/catalog/simple-box/parameters.add.json -text
+/tests/fixtures/catalog/csg-cube/solid.*.json -text

@@ -257,3 +257,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0273-windows-wasm-project.md](changes/0273-windows-wasm-project.md) — #247 shared Windows WASM project execution qualification.
 - [0274-integrated-windows-editor.md](changes/0274-integrated-windows-editor.md) — #247 integrated actual editor and preview acceptance.
+
+- [0276-s117-solidcraft-057.md](changes/0276-s117-solidcraft-057.md) — issue #276, integrated S117/0.57.0 preview.

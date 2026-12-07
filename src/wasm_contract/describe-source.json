@@ -1,0 +1,11 @@
+{
+  "backend": "solidcraft",
+  "capture_method": "engine.describe; strict parameter check; two matching reads",
+  "cli_version": "solidcraft-cli 0.57.0",
+  "command_count": 1090,
+  "input_schema_count": 1025,
+  "output_schema_count": 1023,
+  "registry_sha256": "a992001ad914f9ea473809f5992594675bad5b1c607563719c0d65d92a6f1ded",
+  "runtime_image": "ghcr.io/brainboxemb/cad-solidcraft@sha256:2c4335dd7124c03237e48006608fbdbc591e1a37636e9e37dd05bab011344849",
+  "version": "0.57.0"
+}

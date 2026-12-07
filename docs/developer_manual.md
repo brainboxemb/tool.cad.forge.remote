@@ -11,7 +11,7 @@ See the repository [design](https://github.com/brainboxemb/tool.cad.forge.remote
 | Native toolchain | MSVC C++ Build Tools, Windows SDK | C/C++ toolchain, linker |
 | GUI | Native desktop | libxkbcommon-dev, libxkbcommon-x11-dev, libwayland-dev; runtime/GUI packages as listed in ci.yml |
 | Runtime | Prepared by controller | libffi-dev as needed by configured action |
-| Actual CAD tests | Matching SolidCraft 0.54.1 / CLI | Matching SolidCraft 0.54.1 / CLI |
+| Actual CAD tests | Matching SolidCraft 0.57.0 / CLI | Matching SolidCraft 0.57.0 / CLI |
 
 Fast tests require no GUI, real CAD, provider login or system Forge install. Use a short local checkout path on Windows. Do not manually update locked dependencies. The build controller fetches the immutable runtime and, for relevant profiles, exact frozen Python source and host artifacts.
 
@@ -149,7 +149,7 @@ If the exact dev run was narrative-only, absent or expired, complete the full pr
 
 ## CBPF namespace
 
-S110 uses the upstream `cbpf` import namespace, e.g. `from cbpf import Box`. Historical examples using `forge` refer to their original snapshots; current authored inputs use `cbpf`. Runtime pin and both locked Git host references must identify the same qualified revision. See [Change 0266](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/changes/0266-cbpf-step0110.md) for exact evidence.
+S117 uses the upstream `cbpf` import namespace, e.g. `from cbpf import Box`. Historical examples using `forge` refer to their original snapshots; current authored inputs use `cbpf`. Runtime pin and both locked Git host references must identify the same qualified revision. See [Change 0276](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/changes/0276-s117-solidcraft-057.md) for the candidate and [Change 0266](https://github.com/brainboxemb/tool.cad.forge.remote/blob/dev/docs/changes/0266-cbpf-step0110.md) for historical S110 evidence.
 
 ## Project Explorer and project validation verification
 

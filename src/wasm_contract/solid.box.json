@@ -98,6 +98,10 @@
       "additionalProperties": false,
       "description": "Add a box primitive. Its corner or centre and its sizes are in world coordinates, also while a\nmoved component is active: the box goes into that component. In a component turned by other\nthan quarter turns its sizes lie along the component's own axes; without `corner` or `center`\nit sits at the component's origin, along its axes.",
       "properties": {
+        "all_bodies_touched": {
+          "description": "True with no `targets`: a Join, Cut or Intersect takes every body it touches each time\nthe model rebuilds, hidden or not, without a default of its own: the window's All.",
+          "type": "boolean"
+        },
         "body_name": {
           "default": null,
           "description": "The new body's name.",
@@ -272,6 +276,15 @@
           },
           "type": "array"
         },
+        "component": {
+          "description": "The component an extrude made with `operation: new_component`. Left out otherwise.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "created_bodies": {
           "description": "The bodies the feature made.",
           "items": {
@@ -300,6 +313,13 @@
         "name": {
           "description": "The new feature's name.",
           "type": "string"
+        },
+        "note": {
+          "description": "An informational message when a hole's start moved to the first face.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "notice": {
           "anyOf": [
@@ -347,6 +367,10 @@
       "title": "FeatureResult",
       "type": "object"
     },
-    "params": "length, width, height: expr; corner?: [x,y,z] | center?: [x,y,z] (numbers in mm or length expressions; default: the origin; a box placed by its center stays centred there when its size changes); operation?, touching?, targets?: [body], name?, body_name?"
+    "params": "length, width, height: expr; corner?: [x,y,z] | center?: [x,y,z] (numbers in mm or length expressions; default: the origin; a box placed by its center stays centred there when its size changes); operation?, touching?, targets?: [body], name?, body_name?",
+    "state": {
+      "checked": null,
+      "pressed": false
+    }
   }
 ]
