@@ -347,8 +347,12 @@ def execution_identity(root: Path = ROOT) -> tuple[Path, dict, dict]:
     return dynamic, identity, build_identity
 
 
-def test(cli: Path, editor: Path | None = None) -> None:
-    """Qualify the real isolated WASM CAD and desktop paths."""
+def test(
+    cli: Path, editor: Path | None = None, *, private_only: bool = False
+) -> None:
+    """Qualify actual private CAD; desktop acceptance remains a separate gate."""
+    if private_only and editor is not None:
+        raise ValueError("Private-only qualification cannot accept a desktop binary")
     if not cli.is_absolute() or not cli.is_file():
         raise ValueError("Expected qualified native CLI")
     host_graph = verify_lock()
@@ -604,6 +608,28 @@ def test(cli: Path, editor: Path | None = None) -> None:
         or project_rows[-1]["cad_started"] is not False
     ):
         raise ValueError("Incomplete shared project private CAD evidence")
+    if private_only:
+        if digest(LOCK) != before:
+            raise ValueError("Qualification changed experimental lock")
+        write_private_proof(
+            OUTPUT / "wasm-cad-verification.json",
+            {
+                "platform": platform.system(),
+                "build_identity": build_identity,
+                "cases": expected,
+                "named_cases": named_cases,
+                "consumer_admission_cases": consumer_cases,
+                "generic_cases": generic_cases,
+                "catalog_cases": catalog_cases,
+                "project_cases": project_cases,
+                "host_graph": host_graph,
+                "guest_identity": identity,
+                "consumer_sha256": digest(binary),
+                "experimental_lock_sha256": before,
+                "cli_sha256": digest(cli),
+            },
+        )
+        return
     # Integrated previews reuse the exact already built executable, without recompilation.
     integrated = editor is not None
     if not integrated:
@@ -756,6 +782,25 @@ def test(cli: Path, editor: Path | None = None) -> None:
     )
 
 
+def write_private_proof(path: Path, evidence: dict) -> None:
+    """Record actual private evidence without fabricating desktop acceptance."""
+    if any(key in evidence for key in ("editor_sha256", "editor_identity", "publication_cases")):
+        raise ValueError("Private qualification cannot claim desktop evidence")
+    path.write_text(
+        json.dumps(
+            {
+                **evidence,
+                "result": "passed",
+                "integrated": False,
+                "scope": "actual private CAD only",
+                "desktop_publication": "not tested",
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+
 def verify_integrated_preview(
     root: Path, binary: Path, build_identity: dict, system: str
 ) -> dict:
@@ -824,11 +869,16 @@ def main() -> None:
         elif sys.argv[1:] == ["refresh-lock"]:
             lock(refresh=True)
         elif len(sys.argv) in (3, 4) and sys.argv[1] == "test":
-            editor = Path(sys.argv[3]) if len(sys.argv) == 4 else None
-            test(Path(sys.argv[2]), editor)
+            private_only = sys.argv[3:] == ["--private-only"]
+            editor = (
+                Path(sys.argv[3])
+                if len(sys.argv) == 4 and not private_only
+                else None
+            )
+            test(Path(sys.argv[2]), editor, private_only=private_only)
         else:
             raise ValueError(
-                "Expected lock, refresh-lock or test <qualified CLI> [editor]"
+                "Expected lock, refresh-lock or test <qualified CLI> [editor|--private-only]"
             )
     finally:
         if [digest(p) for p in PROTECTED] != before:
