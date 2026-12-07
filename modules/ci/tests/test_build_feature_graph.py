@@ -42,7 +42,10 @@ class FeatureGraphTests(unittest.TestCase):
     def test_portable_assistant_uses_linked_validator(self):
         for extra, features in (
             ([], "incoming-mcp,linked-validation"),
-            (["prepare-wasm-preview"], "incoming-mcp,linked-validation,wasm-run-preview"),
+            (
+                ["prepare-wasm-preview"],
+                "incoming-mcp,linked-validation,wasm-run-preview",
+            ),
         ):
             actions = [
                 "prepare-linked-validation",
@@ -51,6 +54,8 @@ class FeatureGraphTests(unittest.TestCase):
                 "assistant-preview-linux",
                 *extra,
             ]
-            self.assertEqual(self.build(actions)._assistant_features(), ("--features", features))
+            self.assertEqual(
+                self.build(actions)._assistant_features(), ("--features", features)
+            )
         with self.assertRaisesRegex(ValueError, "require linked"):
             self.build(["assistant-preview-linux"])._assistant_features()

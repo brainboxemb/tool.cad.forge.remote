@@ -133,7 +133,9 @@ class WorkerPackageTests(unittest.TestCase):
             with patch(
                 "buildctl.validation_package.embedded_identity", return_value=expected
             ) as embedded:
-                self.assertEqual(verify_linked(root, binary, identity), (manifest, proof))
+                self.assertEqual(
+                    verify_linked(root, binary, identity), (manifest, proof)
+                )
                 for bad in (
                     dict(proof, result="failed"),
                     dict(proof, no_sibling=False),

@@ -239,6 +239,104 @@ class PreviewTests(unittest.TestCase):
             for manual in ("user_manual.md", "developer_manual.md"):
                 self.assertEqual((output / manual).read_text(encoding="utf-8"), manual)
 
+            # Exercise the actual packager for the new single-executable variants.
+            from buildctl.validation_package import NAME
+
+            (root / "docs/preview/assistant.md").write_text("Assistant")
+            (root / NAME).write_bytes(b"stale legacy worker")
+            validation_manifest = {"identity": {"guest_sha256": "f" * 64}}
+            validation_proof = {"no_sibling": True}
+            (root / "build/validation-guest.json").write_text(
+                json.dumps(validation_manifest)
+            )
+            (root / "build/linked-validation-acceptance.json").write_text(
+                json.dumps(validation_proof)
+            )
+            features = {
+                "native_runtime": True,
+                "incoming_mcp": True,
+                "assistant_connect": True,
+            }
+            (root / "build/assistant-preview-evidence.json").write_text(
+                json.dumps(
+                    {
+                        "result": "passed",
+                        "gate": "windows-process",
+                        "cases": sorted(REQUIRED_ASSISTANT_CASES["windows-process"]),
+                        "binary_sha256": digest,
+                        "build_identity": identity,
+                    }
+                )
+            )
+            wasm_proof = {"editor_identity": {"identity": {"abi": 3}}}
+            for name in (
+                "wasm-cad-verification.json",
+                "wasm-publication-results.json",
+                "wasm-editor-results.json",
+                "wasm-editor.png",
+            ):
+                (root / "build" / name).write_bytes(b"qualified fixture")
+
+            def assistant_command(args, **kwargs):
+                if args[-1] == "--features-json":
+                    return json.dumps(features)
+                return command(args, **kwargs)
+
+            with (
+                patch(
+                    "buildctl.preview.subprocess.check_output",
+                    side_effect=assistant_command,
+                ),
+                patch("buildctl.preview.platform.system", return_value="Windows"),
+                patch(
+                    "buildctl.validation_package.verify_linked",
+                    return_value=(validation_manifest, validation_proof),
+                ) as linked,
+                patch(
+                    "buildctl.validation_package.verify_pair",
+                    side_effect=AssertionError("Legacy worker must not be used"),
+                ),
+                patch(
+                    "buildctl.wasm_cad.verify_integrated_preview",
+                    return_value=wasm_proof,
+                ),
+            ):
+                for wasm in (False, True):
+                    manifest = package(
+                        root,
+                        binary,
+                        {
+                            "shared_runtime": {"revision": runtime_revision},
+                            "toolchain": {"solidcraft": "0.57.0"},
+                        },
+                        assistant=True,
+                        wasm=wasm,
+                    )
+                    linked.assert_called_with(root, binary, identity)
+                    self.assertEqual(
+                        manifest["validation"],
+                        {
+                            "adapter": "linked",
+                            "guest": validation_manifest,
+                            "no_sibling": True,
+                        },
+                    )
+                    self.assertNotIn("validation_worker", manifest)
+                    self.assertFalse((output / NAME).exists())
+                    self.assertFalse((output / "validation-worker.json").exists())
+                    self.assertTrue((output / "validation-guest.json").is_file())
+                    self.assertEqual(
+                        json.loads((output / "validation-acceptance.json").read_text()),
+                        validation_proof,
+                    )
+                    self.assertEqual(
+                        manifest["status"],
+                        "experimental-integrated-preview"
+                        if wasm
+                        else "experimental-assistant-preview",
+                    )
+                    package_checksums.verify(output)
+
     def test_pinned_runtime_notice_bytes_and_rejections(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
