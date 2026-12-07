@@ -34,8 +34,7 @@ fn main(){
             let mut report=json!({"result":"failed","scope":"experimental owner-authorized named WASM desktop publication","cases":[]});
             let result=(||->Result<(),String>{
                 let port=args[3].to_str().ok_or("Non-UTF-8 port")?.parse::<u16>().map_err(string)?;
-                let bytes=fs::read(Path::new(&args[1])).map_err(string)?;
-                let host=SourcePythonHost::new(&bytes)?;
+                let host=named::load(Path::new(&args[1]))?;
                 named::qualify_publication(host,Path::new(&args[2]),port,&mut report)
             })();
             if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
@@ -185,7 +184,7 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
     println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {} ({:.3}s)",
         state.attempts,state.peer_calls,state.delivered,started.elapsed().as_secs_f64());
     println!("Private CAD group starting: named and consumer admission");
-    named::qualify(&mut host,cli,report)?;
+    named::qualify(&mut named::load(module)?,cli,report)?;
     println!("Private CAD group starting: generic Runtime");
     named::qualify_generic(module,cli,report)?;
     println!("Private CAD group starting: authored catalog");

@@ -274,8 +274,29 @@ def verify_named_results(actual: dict) -> list[str]:
     rows = actual["named_cases"]
     if [r["name"] for r in rows] != expected:
         raise ValueError("Incomplete real named CAD gate")
-    for row in rows:
+    outcomes = [
+        ("completed", 2, 2, 2),
+        ("completed", 2, 2, 2),
+        ("completed", 3, 3, 3),
+        ("denied", 1, 0, 0),
+        ("invalid_transport", 0, 0, 0),
+        ("denied", 2, 1, 1),
+        ("handler_failed", 1, 0, 1),
+        ("handler_failed", 1, 0, 1),
+        ("handler_failed", 2, 1, 2),
+        ("handler_failed", 1, 0, 0),
+        ("completed", 2, 2, 2),
+    ]
+    for row, (status, dispatched, delivered, native_calls) in zip(rows, outcomes, strict=True):
         native = row["native"]
+        if (
+            row["metrics"]["status"] != status
+            or row["metrics"]["dispatched"] != dispatched
+            or row["metrics"]["delivered"] != delivered
+            or row["native_calls"] != native_calls
+            or row["finished"] != (status == "completed")
+        ):
+            raise ValueError("Named public Runtime outcome differs")
         if (
             row["published"] is not False
             or native["published"] is not False

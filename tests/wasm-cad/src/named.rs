@@ -1,12 +1,22 @@
-//! Actual authored source -> shared named policy -> real private CAD stage.
+//! Actual authored source -> public generic Runtime -> consumer-owned real private CAD stage.
 use forge_cad_remote::wasm_stage::{NamedStage,StageFailure};
-use forge_wasmtime_probe::{named_policy::{BackendIdentity,NamedCommand,BACKEND_VERSION,REGISTRY_SHA256},
-    staged_box::Failure,staging::{NamedPeer,SourcePythonHost,StagePeer}};
+use forge_wasmtime_probe::{Runtime,RunRequest,RunStatus,CommandHandler,CommandRequest,CallContext,HandlerError,RuntimeEvent};
 use serde_json::{Value,json};
-use std::{collections::BTreeMap,path::Path,time::{Duration,Instant}};
+use std::{collections::BTreeMap,path::Path,sync::{Arc,Mutex},time::{Duration,Instant}};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Fault { None, ForeignCreation, Malformed, ForeignMeasure, PeerError }
+
+impl Fault {
+    fn message(self)->Option<&'static str>{
+        match self{
+            Self::None=>None,Self::ForeignCreation=>Some("Injected foreign creation"),
+            Self::Malformed=>Some("Injected malformed reply"),
+            Self::ForeignMeasure=>Some("Injected foreign measurement"),
+            Self::PeerError=>Some("Injected peer failure"),
+        }
+    }
+}
 
 struct Peer {
     stage: NamedStage,
@@ -14,30 +24,46 @@ struct Peer {
     native_trace: Vec<Value>,
 }
 
-impl NamedPeer for Peer {
-    fn backend_identity(&self)->BackendIdentity {
-        BackendIdentity{version:self.stage.version().to_owned(),registry_sha256:self.stage.reference_registry().to_owned()}
-    }
-}
-impl StagePeer<NamedCommand> for Peer {
-    fn call(&mut self,cmd:NamedCommand,remaining:Duration)->Result<Vec<u8>,Failure> {
-        if self.fault==Fault::PeerError { return Err(Failure::Host); }
-        let mut reply=self.stage.call(cmd.name(),cmd.params(),remaining).map_err(map_failure)?;
-        self.native_trace.push(json!({"command":cmd.name(),"params":cmd.params()}));
-        // Explicit test-only injected boundary faults AFTER observing actual CAD.
-        // Never mistake these for faults naturally emitted by SolidCraft.
-        if self.fault==Fault::Malformed { return Ok(b"{".to_vec()); }
-        if self.fault==Fault::ForeignCreation && reply["created_bodies"].is_array() {
-            reply["bodies"].as_array_mut().ok_or(Failure::Host)?.push(json!("Foreign"));
+struct ProbePeer(Arc<Mutex<Option<Peer>>>);
+impl CommandHandler for ProbePeer {
+    fn call(&mut self,request:CommandRequest,context:CallContext)->Result<Value,HandlerError>{
+        let mut guard=self.0.lock().map_err(|_|HandlerError::Failed("Probe unavailable".into()))?;
+        let peer=guard.as_mut().ok_or_else(||HandlerError::Failed("Probe missing".into()))?;
+        if peer.fault==Fault::PeerError {return Err(HandlerError::Failed(peer.fault.message().unwrap().into()));}
+        let mut reply=peer.stage.call(&request.command,&request.params,context.remaining()).map_err(map_failure)?;
+        peer.native_trace.push(json!({"command":request.command,"params":request.params}));
+        // Typed consumer failure after an observed real reply. Runtime cannot
+        // interpret CAD data. The actual native adapter separately exercises
+        // these corruptions before accepting the reply (staging-host-adapter).
+        let invalid=match peer.fault{
+            Fault::ForeignCreation if reply["created_bodies"].is_array()=>{
+                let rows=reply["bodies"].as_array_mut().ok_or_else(||HandlerError::Failed("Missing actual body inventory".into()))?;
+                rows.push(json!("Foreign"));
+                true
+            },
+            Fault::Malformed=>serde_json::from_slice::<Value>(b"{").is_err(),
+            Fault::ForeignMeasure if reply["body_count"].is_number()=>{
+                reply["bodies"][0]["name"]=json!("Foreign");
+                true
+            },
+            _=>false,
+        };
+        if invalid{
+            return Err(HandlerError::Failed(peer.fault.message().unwrap().into()));
         }
-        if self.fault==Fault::ForeignMeasure && reply["body_count"].is_number() {
-            reply["bodies"][0]["name"]=json!("Foreign");
-        }
-        serde_json::to_vec(&reply).map_err(|_|Failure::Host)
+        Ok(reply)
     }
 }
 
-pub(super) fn qualify(host:&mut SourcePythonHost,cli:&Path,report:&mut Value)->Result<(),String> {
+/// Exact public guest and independently verified manifest; no legacy backend identity.
+pub(super) fn load(module:&Path)->Result<Runtime,String>{
+    let bytes=std::fs::read(module).map_err(super::string)?;
+    let manifest:Value=serde_json::from_slice(&std::fs::read(module.with_file_name("execution-guest.json"))
+        .map_err(super::string)?).map_err(super::string)?;
+    forge_cad_remote::wasm_execution::load_runtime(&bytes,&manifest["identity"])
+}
+
+pub(super) fn qualify(host:&mut Runtime,cli:&Path,report:&mut Value)->Result<(),String> {
     let (contract,schemas)=reviewed()?;
     let box_source="from cbpf import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
     let sphere_source="from cbpf import Sphere\nmodel = Sphere(r=5,name='RoundBody').move(x=12,y=-3,z=7)\n";
@@ -60,44 +86,46 @@ except RuntimeError:
 "#;
     report["named_cases"]=json!([]);
     for (name,source,fault,expected,calls,delivered,native_calls) in [
-        ("named-box",box_source,Fault::None,None,2,2,2),
-        ("named-sphere",sphere_source,Fault::None,None,2,2,2),
-        ("named-mixed",mixed,Fault::None,None,3,3,3),
-        ("named-denied",denied,Fault::None,Some(Failure::Policy),0,0,0),
-        ("named-duplicate",duplicate,Fault::None,Some(Failure::Policy),0,0,0),
-        ("named-partial-denial",partial,Fault::None,Some(Failure::Policy),1,1,1),
-        ("named-foreign-body",box_source,Fault::ForeignCreation,Some(Failure::Host),1,0,1),
-        ("named-malformed-reply",sphere_source,Fault::Malformed,Some(Failure::Host),1,0,1),
-        ("named-foreign-measure",sphere_source,Fault::ForeignMeasure,Some(Failure::Host),2,1,2),
-        ("named-peer-error",box_source,Fault::PeerError,Some(Failure::Host),1,0,0),
-        ("named-fresh-recovery",sphere_source,Fault::None,None,2,2,2),
+        ("named-box",box_source,Fault::None,RunStatus::Completed,2,2,2),
+        ("named-sphere",sphere_source,Fault::None,RunStatus::Completed,2,2,2),
+        ("named-mixed",mixed,Fault::None,RunStatus::Completed,3,3,3),
+        ("named-denied",denied,Fault::None,RunStatus::Denied,1,0,0),
+        ("named-duplicate",duplicate,Fault::None,RunStatus::InvalidTransport,0,0,0),
+        ("named-partial-denial",partial,Fault::None,RunStatus::Denied,2,1,1),
+        ("named-foreign-body",box_source,Fault::ForeignCreation,RunStatus::HandlerFailed,1,0,1),
+        ("named-malformed-reply",sphere_source,Fault::Malformed,RunStatus::HandlerFailed,1,0,1),
+        ("named-foreign-measure",sphere_source,Fault::ForeignMeasure,RunStatus::HandlerFailed,2,1,2),
+        ("named-peer-error",box_source,Fault::PeerError,RunStatus::HandlerFailed,1,0,0),
+        ("named-fresh-recovery",sphere_source,Fault::None,RunStatus::Completed,2,2,2),
     ] {
         let started=Instant::now();
         println!("Private CAD case starting: {name}");
         let stage=NamedStage::start(cli,&contract,&schemas).map_err(|e|format!("{name}: actual backend admission: {e:?}"))?;
         let deadline=Instant::now()+Duration::from_secs(15);
-        let run=host.run_named(source.as_bytes(),Peer{stage,fault,native_trace:vec![]})?;
-        let guest=run.guest?;
-        let state=run.state;
-        let success=expected.is_none();
-        if state.policy.failure()!=expected||state.policy.finished()!=success||state.peer_calls!=calls
-            ||state.policy.calls()!=calls||state.delivered!=delivered||state.peer.native_trace.len()!=native_calls
-            ||guest["ok"]!=success {
-            return Err(format!("{name}: outcome {:?}, calls {}, delivered {}, native {}, guest {guest}",
-                state.policy.failure(),state.peer_calls,state.delivered,state.peer.native_trace.len()));
+        let shared=Arc::new(Mutex::new(Some(Peer{stage,fault,native_trace:vec![]})));
+        let run=host.run(RunRequest{source,correlation_id:Some(name)},ProbePeer(shared.clone()),|_:&RuntimeEvent|{});
+        let state=shared.lock().map_err(|_|"Probe unavailable")?.take().ok_or("Probe missing")?;
+        let success=expected==RunStatus::Completed;
+        if run.status!=expected||run.metrics.dispatched!=calls||run.metrics.delivered!=delivered
+            ||state.native_trace.len()!=native_calls||run.events_dropped!=0||run.sink_failed
+            ||(success&&(!state.stage.ready_to_finish()||run.guest.as_ref().is_none_or(|g|g["ok"]!=true)))
+            ||fault.message().is_some_and(|message|run.error.as_deref()!=Some(message)){
+            return Err(format!("{name}: unexpected public Runtime outcome {run:?}; native calls {}",state.native_trace.len()));
         }
-        let trace=state.peer.native_trace;
-        let evidence=if success {
-            let evidence=state.peer.stage.finish(deadline,state.policy.bodies()).map_err(|e|format!("{name}: actual reopen: {e:?}"))?;
-            verify_geometry(name,&evidence["geometry"],&guest)?;
+        let trace=state.native_trace;
+        let evidence=if success{
+            let owned=state.stage.owned_bodies().clone();
+            let evidence=state.stage.finish(deadline,&owned).map_err(|e|format!("{name}: actual reopen: {e:?}"))?;
+            verify_geometry(name,&evidence["geometry"],run.guest.as_ref().unwrap())?;
             evidence
-        } else {
-            state.peer.stage.discard().map_err(|e|format!("{name}: actual discard: {e:?}"))?
+        }else{
+            state.stage.discard().map_err(|e|format!("{name}: actual discard: {e:?}"))?
         };
         report["named_cases"].as_array_mut().unwrap().push(json!({"name":name,
-            "failure":expected.map(|f|format!("{f:?}")),"finished":success,"calls":calls,"delivered":delivered,
+            "failure":(!success).then(||expected.as_str()),"finished":success,"calls":calls,"delivered":delivered,
             "native_calls":native_calls,"injected_fault":(fault!=Fault::None).then(||format!("{fault:?}")),
-            "native_trace":trace,"native":evidence,"guest":guest,"published":false,"fuel_used":run.fuel_used}));
+            "native_trace":trace,"native":evidence,"guest":run.guest,"published":false,
+            "metrics":forge_cad_remote::wasm_execution::metrics_json(&run),"fuel_used":run.metrics.fuel_used}));
         println!("Actual named WASM CAD verified: {name} ({:.3}s)",started.elapsed().as_secs_f64());
     }
     qualify_consumer_admission(cli,&contract,&schemas,report)?;
@@ -148,16 +176,12 @@ fn qualify_consumer_admission(cli:&Path,contract:&Value,schemas:&BTreeMap<String
 }
 
 fn reviewed()->Result<(Value,BTreeMap<String,Value>),String>{
-    let (contract,schemas)=forge_cad_remote::wasm_contract::reviewed()?;
-    if contract["backend_version"]!=BACKEND_VERSION||contract["registry_sha256"]!=REGISTRY_SHA256{
-        return Err("Reviewed manifest differs from shared host".into());
-    }
-    Ok((contract,schemas))
+    forge_cad_remote::wasm_contract::reviewed()
 }
 
 // Independent direct control observations below are fixture-only, not a new
 // application backend or guest-accessible command path.
-pub(super) fn qualify_publication(host:SourcePythonHost,cli:&Path,port:u16,report:&mut Value)->Result<(),String>{
+pub(super) fn qualify_publication(host:Runtime,cli:&Path,port:u16,report:&mut Value)->Result<(),String>{
     use std::sync::{Arc,Mutex};
     let host=Arc::new(Mutex::new(host));
     use forge_cad_remote::{execution::{Execution,Reply,observe_staged_desktop},workspace::Workspace,
@@ -191,15 +215,17 @@ pub(super) fn qualify_publication(host:SourcePythonHost,cli:&Path,port:u16,repor
         let model=workspace.active_model();
         let mut owner=connect()?;
         let (id,request)=owner.begin_staged_model_run(&model)?;
-        let source=request.source().as_bytes().to_vec();
+        let source=request.source().to_owned();
         let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(super::debug)?;
-        let run=host.lock().map_err(|_|"Named host unavailable")?.run_named(&source,Peer{stage,fault:Fault::None,native_trace:vec![]})?;
-        let guest=run.guest?;
-        let state=run.state;
-        if state.policy.failure().is_some()||!state.policy.finished()||guest["ok"]!=true{
-            return Err(format!("{case}: shared named policy failed"));
+        let (stage,run)=forge_cad_remote::wasm_execution::run_private(
+            &mut *host.lock().map_err(|_|"Public Runtime unavailable")?,&source,case,stage)?;
+        if !run.completed()||!stage.ready_to_finish()||run.guest.as_ref().is_none_or(|g|g["ok"]!=true){
+            stage.discard().map_err(super::debug)?;
+            return Err(format!("{case}: public Runtime or consumer stage failed"));
         }
-        let verified=state.peer.stage.finish_bound(state.policy.bodies()).map_err(super::debug)?;
+        let guest=run.guest.ok_or("Missing actual guest result")?;
+        let owned=stage.owned_bodies().clone();
+        let verified=stage.finish_bound(&owned).map_err(super::debug)?;
         verify_geometry("named-box",&verified.evidence()["geometry"],&guest)?;
         let proof=verified.evidence().clone();
         if !owner.busy()||owner.model_run(id).is_none_or(|run|run.state!=RunState::Running){
@@ -308,17 +334,16 @@ pub(super) fn qualify_publication(host:SourcePythonHost,cli:&Path,port:u16,repor
         let schemas=schemas.clone();
         let mut job=Job::start_staged(request,move|request|{
             communication::record("Actual named WASM stage");
-            let source=request.source().as_bytes().to_vec();
+            let source=request.source().to_owned();
             let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(super::debug)?;
-            let run=host.lock().map_err(|_|"Named host unavailable")?.run_named(&source,
-                Peer{stage,fault:Fault::None,native_trace:vec![]})?;
-            let state=run.state;
-            if state.policy.failure().is_some()||!state.policy.finished()||run.guest.as_ref().is_err()
-                ||run.guest.as_ref().is_ok_and(|guest|guest["ok"]!=true){
-                state.peer.stage.discard().map_err(super::debug)?;
-                return Err("Shared named policy denied source".into());
+            let (stage,run)=forge_cad_remote::wasm_execution::run_private(
+                &mut *host.lock().map_err(|_|"Public Runtime unavailable")?,&source,"owner-job",stage)?;
+            if !run.completed()||!stage.ready_to_finish()||run.guest.as_ref().is_none_or(|g|g["ok"]!=true){
+                stage.discard().map_err(super::debug)?;
+                return Err("Public Runtime or consumer policy denied source".into());
             }
-            state.peer.stage.finish_bound(state.policy.bodies()).map_err(super::debug)
+            let owned=stage.owned_bodies().clone();
+            stage.finish_bound(&owned).map_err(super::debug)
         },||{})?;
         let deadline=Instant::now()+Duration::from_secs(35);
         let mut evidence=json!({"case":case,"published":false});
@@ -512,9 +537,10 @@ fn verify_geometry(name:&str,geometry:&Value,guest:&Value)->Result<(),String> {
     Ok(())
 }
 
-fn map_failure(error:StageFailure)->Failure {
+fn map_failure(error:StageFailure)->HandlerError {
     match error{
-        StageFailure::Timeout=>Failure::Timeout,StageFailure::Quota=>Failure::Quota,
-        StageFailure::Sequence=>Failure::Sequence,StageFailure::Policy=>Failure::Policy,_=>Failure::Host,
+        StageFailure::Policy|StageFailure::Sequence=>HandlerError::Denied("CAD command not authorized for this stage".into()),
+        StageFailure::Timeout=>HandlerError::Timeout,
+        _=>HandlerError::Failed(format!("Private stage failed: {error:?}")),
     }
 }
