@@ -332,12 +332,12 @@ def execution_identity(root: Path = ROOT) -> tuple[Path, dict, dict]:
     return guest, identity, build_identity
 
 
-def test(
-    cli: Path, editor: Path | None = None, *, private_only: bool = False
-) -> None:
+def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -> None:
     """Qualify real isolated WASM CAD, then desktop paths unless private-only."""
     if private_only and editor is not None:
-        raise ValueError("Private qualification cannot replace an integrated editor gate")
+        raise ValueError(
+            "Private qualification cannot replace an integrated editor gate"
+        )
     if not cli.is_absolute() or not cli.is_file():
         raise ValueError("Expected qualified native CLI")
     host_graph = verify_lock()
