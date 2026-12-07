@@ -15,6 +15,7 @@
 
 - Prefer ordinary modules and a shared Rust runtime library; keep the application composition root thin. Do not introduce a DLL, executable, protocol or separate process merely for code organization or asynchronous work. Process isolation must answer a demonstrated containment requirement; document and qualify it before changing the boundary.
 - Keep model/document state, run orchestration, validation scheduling and permission checks independent of egui, provider login, runtime VM and real CAD wherever possible. Use injected adapters and focused module tests; retain actual GUI/CAD integration gates. Avoid creating a crate per small module or duplicating a service for the Assistant.
+- Maintainer direction (2026-12-07): finish technical functionality in grouped headless/unit and private CAD gates before building desktop executables or portable packages. Do not manufacture an intermediate preview for every command group or internal implementation correction. Perform the complete applicable desktop/platform/package qualification at the meaningful completed milestone, preserving exact evidence.
 - Do not use reduced fixture inventories, fake successful adapters or cached evidence as substitutes for required qualification. Compile shared dependencies once per compatible target; prefer existing targeted profiles over extra CI jobs.
 
 ## Autonomous continuation
