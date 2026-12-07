@@ -3,11 +3,17 @@ use eframe::egui;
 use forge_cad_remote::{validation::{self,ValidationService},workspace::Workspace};
 use serde_json::{Value,json};
 
+#[cfg(not(all(feature="linked-validation",feature="wasm-run-preview",any(target_os="linux",windows))))]
 pub fn installed()->Option<ValidationService>{
     #[cfg(all(feature="incoming-mcp",any(target_os="linux",windows)))]
     { forge_cad_remote::validation_worker::spawn_packaged().ok() }
     #[cfg(not(all(feature="incoming-mcp",any(target_os="linux",windows))))]
     { None }
+}
+
+#[cfg(all(feature="linked-validation",feature="wasm-run-preview",any(target_os="linux",windows)))]
+pub fn installed(runtime:forge_cad_remote::wasm_preview::PreviewBackend)->Option<ValidationService>{
+    forge_cad_remote::validation_worker::spawn_packaged_shared(runtime).ok()
 }
 
 pub fn snapshot(service:Option<&ValidationService>,workspace:&Workspace)->Value{

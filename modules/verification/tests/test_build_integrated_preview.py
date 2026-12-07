@@ -36,10 +36,12 @@ class IntegratedPreviewTests(unittest.TestCase):
             (runtime / "build").mkdir(parents=True)
             lock = runtime / "Cargo.lock"
             lock.write_bytes(b"fixture lock")
-            guest = runtime / "build/forge_execution.wasm"
-            guest.write_bytes(b"fixture guest")
+            guest = runtime / "build/forge_unified.wasm"
+            guest.write_bytes(b"\0asm\1\0\0\0fixture guest")
+            (runtime / "build/forge_execution.wasm").write_bytes(b"legacy execution")
+            (runtime / "build/forge_staged_python.wasm").write_bytes(b"legacy fixed")
             binary = root / "remote.exe"
-            binary.write_bytes(b"fixture executable")
+            binary.write_bytes(b"fixture executable" + guest.read_bytes())
             build = {
                 "remote_commit": "a" * 40,
                 "runtime": {"revision": "b" * 40},
@@ -52,11 +54,26 @@ class IntegratedPreviewTests(unittest.TestCase):
                     "runtime_revision": build["runtime"]["revision"],
                     "forge_revision": build["forge"]["revision"],
                     "sha256": digest(guest),
-                    "abi": 3,
+                    "abi": 4,
                 },
                 "lock_sha256": digest(lock),
             }
-            (runtime / "build/execution-guest.json").write_text(json.dumps(embedded))
+            (runtime / "build/unified-guest.json").write_text(json.dumps(embedded))
+            (output / "validation-guest.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 2,
+                        "guest": guest.name,
+                        "identity": {
+                            "runtime_revision": build["runtime"]["revision"],
+                            "forge_revision": build["forge"]["revision"],
+                            "forge_step": build["forge"]["step"],
+                            "guest_sha256": digest(guest),
+                        },
+                        "lock_sha256": [digest(lock)],
+                    }
+                )
+            )
             (output / "build-identity.json").write_text(json.dumps(build))
             expected = dict(embedded, forge_step=build["forge"]["step"])
             publication = output / "wasm-publication-results.json"
@@ -83,6 +100,7 @@ class IntegratedPreviewTests(unittest.TestCase):
                     {
                         "result": "passed",
                         "cases": EDITOR_CASES,
+                        "shared_runtime_reused": True,
                         "project_ui": {
                             "settings_loaded": True,
                             "explorer_loaded": True,

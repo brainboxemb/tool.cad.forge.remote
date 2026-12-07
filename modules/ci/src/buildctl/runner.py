@@ -295,11 +295,14 @@ class Build:
         self.report["validation_identity"] = self.validation_identity
 
     def prepare_linked_validation(self) -> None:
-        """Prepare the embedded zero-import validation guest."""
-        self.validation_identity, self.validation_guest = (
-            validation_package.build_guest(
-                ROOT, self.runtime_path, self.identity, self._command
-            )
+        """Prepare one qualified guest for integrated validation and execution."""
+        build_guest = (
+            validation_package.build_unified_guest
+            if "prepare-wasm-preview" in self.actions
+            else validation_package.build_guest
+        )
+        self.validation_identity, self.validation_guest = build_guest(
+            ROOT, self.runtime_path, self.identity, self._command
         )
         self.report["validation_identity"] = self.validation_identity
 
@@ -472,6 +475,9 @@ class Build:
                 raise ValueError("Integrated editor differs from desktop build")
             editor = [str(binary.resolve())]
         else:
+            validation_package.build_unified_guest(
+                ROOT, self.runtime_path, self.identity, self._command
+            )
             self._prepare_wasm_guests()
         self._command(
             "wasm-cad",
@@ -492,8 +498,13 @@ class Build:
         with validation_package.cached_runtime(ROOT, self.runtime_path, self.identity):
             self._prepare_wasm_guests()
         guest, identity, build = wasm_cad.execution_identity()
-        if build != self.identity:
-            raise ValueError("Execution guest differs from prepared build")
+        if (
+            build != self.identity
+            or guest.resolve() != self.validation_guest
+            or identity["identity"]["sha256"]
+            != self.validation_identity["guest_sha256"]
+        ):
+            raise ValueError("Execution guest differs from prepared validation guest")
         self.wasm_guest = guest.resolve()
         self.wasm_identity = identity
         self.report["wasm_identity"] = identity

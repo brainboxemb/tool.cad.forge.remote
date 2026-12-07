@@ -58,9 +58,8 @@ impl CommandHandler for ProbePeer {
 /// Exact public guest and independently verified manifest; no legacy backend identity.
 pub(super) fn load(module:&Path)->Result<Runtime,String>{
     let bytes=std::fs::read(module).map_err(super::string)?;
-    let manifest:Value=serde_json::from_slice(&std::fs::read(module.with_file_name("execution-guest.json"))
-        .map_err(super::string)?).map_err(super::string)?;
-    forge_cad_remote::wasm_execution::load_runtime(&bytes,&manifest["identity"])
+    let identity=super::product_identity(module)?;
+    forge_cad_remote::wasm_execution::load_runtime(&bytes,&identity)
 }
 
 pub(super) fn qualify(host:&mut Runtime,cli:&Path,report:&mut Value)->Result<(),String> {
@@ -440,13 +439,12 @@ pub(super) fn qualify_generic(module:&Path,cli:&Path,report:&mut Value)->Result<
     use forge_cad_remote::{communication,wasm_execution::{load_runtime,run_private,metrics_json}};
     use forge_wasmtime_probe::RunStatus;
     let bytes=std::fs::read(module).map_err(super::string)?;
-    let manifest:Value=serde_json::from_slice(&std::fs::read(module.with_file_name("execution-guest.json"))
-        .map_err(super::string)?).map_err(super::string)?;
-    let mut wrong=manifest["identity"].clone();wrong["sha256"]=json!("0".repeat(64));
+    let identity=super::product_identity(module)?;
+    let mut wrong=identity.clone();wrong["sha256"]=json!("0".repeat(64));
     if load_runtime(&bytes,&wrong).is_ok(){return Err("Wrong execution guest hash accepted".into());}
-    let mut wrong=manifest["identity"].clone();wrong["abi"]=json!(999);
+    let mut wrong=identity.clone();wrong["abi"]=json!(999);
     if load_runtime(&bytes,&wrong).is_ok(){return Err("Wrong execution ABI accepted".into());}
-    let mut runtime=load_runtime(&bytes,&manifest["identity"])?;
+    let mut runtime=load_runtime(&bytes,&identity)?;
     let (contract,schemas)=forge_cad_remote::wasm_contract::reviewed()?;
     let box_source="from cbpf import Box\nprint('generic-runtime-output')\nmodel = Box(60,40,10,name='FixtureBody')\n";
     let sphere_source="from cbpf import Sphere\nmodel = Sphere(r=5,name='RoundBody').move(x=12,y=-3,z=7)\n";

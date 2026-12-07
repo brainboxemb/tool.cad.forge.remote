@@ -29,8 +29,10 @@ impl eframe::App for Editor {
         self.poll_control(ctx);
         #[cfg(feature="incoming-mcp")]
         self.poll_incoming(ctx);
+        let allow_validation_dispatch=!(cfg!(all(feature="linked-validation",feature="wasm-run-preview"))
+            && self.execution.mode().uses_staged_run() && self.execution.busy());
         if let Some(service)=self.validation.as_mut(){
-            service.poll(&self.document,std::time::Instant::now());
+            service.poll_with_dispatch(&self.document,std::time::Instant::now(),allow_validation_dispatch);
             if service.busy(){ctx.request_repaint_after(std::time::Duration::from_millis(50));}
         }
         // WGPU readback completes asynchronously; keep presenting while a real capture is pending.

@@ -77,11 +77,18 @@ enum OutputTab { Output, Communication, Parameters, Problems, Runs }
 
 impl Default for Editor {
     fn default() -> Self {
+        #[cfg(all(feature="linked-validation",feature="wasm-run-preview",any(target_os="linux",windows)))]
+        let runtime=forge_cad_remote::wasm_preview::PreviewBackend::default();
         Self {
             document: Workspace::default(),
+            #[cfg(all(feature="linked-validation",feature="wasm-run-preview",any(target_os="linux",windows)))]
+            validation: validation_ui::installed(runtime.clone()),
+            #[cfg(not(all(feature="linked-validation",feature="wasm-run-preview",any(target_os="linux",windows))))]
             validation: validation_ui::installed(),
             execution: Execution::default(),
-            #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+            #[cfg(all(feature="linked-validation",feature="wasm-run-preview",any(target_os="linux",windows)))]
+            wasm_backend:runtime,
+            #[cfg(all(not(feature="linked-validation"),feature="wasm-run-preview",any(target_os="linux",windows)))]
             wasm_backend:Default::default(),
             output: "Open a Python file or start typing. Connect to the running CAD application.".into(),
             pending: None,
@@ -132,6 +139,9 @@ impl Editor {
     fn command_availability(&self) -> forge_cad_remote::commands::Availability {
         forge_cad_remote::commands::Availability {
             execution_busy: self.execution.busy(),
+            shared_runtime_busy: cfg!(all(feature="linked-validation",feature="wasm-run-preview"))
+                && self.execution.mode().uses_staged_run()
+                && self.validation.as_ref().is_some_and(|service|service.is_in_flight()),
             file_busy: self.file_pending.is_some() || self.project_busy(),
             close_prompt: self.close_prompt,
             close_approved: self.close_approved,

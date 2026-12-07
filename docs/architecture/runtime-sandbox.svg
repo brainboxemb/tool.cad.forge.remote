@@ -110,9 +110,9 @@
 <path d="M346 664L341 654L351 654Z" fill="#334155"/>
 <text x="665" y="635" class="edge" text-anchor="middle">verified CAD document publication</text>
 <rect x="25" y="795" width="1450" height="76" rx="9" class="warning"/>
-<text x="42" y="819" class="red" text-anchor="start">Current deviations — unmerged candidates #282 / #284</text>
+<text x="42" y="819" class="red" text-anchor="start">Current deviations on DEV — #282 integrated; #284 discarded</text>
 <text x="42" y="843" class="body" text-anchor="start">Native trusted-only execution still exists. Remote contains CAD-specific command grants, schema checks and parameter / geometry identity rules.</text>
-<text x="42" y="862" class="small" text-anchor="start">Target removes that duplication; the generic permission contract and unified export/artifact route still require implementation and qualification.</text>
+<text x="42" y="862" class="small" text-anchor="start">Target removes that duplication; the trusted capability boundary and export/artifact route still require implementation and qualification.</text>
 <path d="M30 895H62" class="both"/>
 <path d="M62 895L52 900L52 890Z" fill="#334155"/>
 <path d="M30 895L40 890L40 900Z" fill="#334155"/>

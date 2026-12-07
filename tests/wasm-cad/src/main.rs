@@ -44,13 +44,14 @@ fn main(){
         if let Err(error)=result{eprintln!("{error}");std::process::exit(1);}
         return;
     }
-    assert_eq!(args.len(),4,"fixed module, dynamic module, CLI, evidence path");
+    assert_eq!(args.len(),5,"fixed module, legacy dynamic module, unified module, CLI, evidence path");
     let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
         let mut report=json!({"result":"failed","scope":"real shared fixed, dynamic and named WASM guests and private CAD staging; no desktop publication","cases":[]});
-        let result=qualify(Path::new(&args[0]),Path::new(&args[2]),&mut report)
-            .and_then(|_|qualify_source(Path::new(&args[1]),Path::new(&args[2]),&mut report));
+        let result=qualify(Path::new(&args[0]),Path::new(&args[3]),&mut report)
+            .and_then(|_|qualify_source(Path::new(&args[1]),Path::new(&args[3]),&mut report))
+            .and_then(|_|qualify_product(Path::new(&args[2]),Path::new(&args[3]),&mut report));
         if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
-        fs::write(Path::new(&args[3]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+        fs::write(Path::new(&args[4]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
         result
     }).unwrap().join().unwrap();
     if let Err(error)=result{eprintln!("{error}");std::process::exit(1);}
@@ -183,7 +184,11 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         "authorized":false,"published":false,"native":evidence,"fuel_used":run.fuel_used}));
     println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {} ({:.3}s)",
         state.attempts,state.peer_calls,state.delivered,started.elapsed().as_secs_f64());
-    println!("Private CAD group starting: named and consumer admission");
+    Ok(())
+}
+
+fn qualify_product(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+    println!("Unified product CAD group starting: named and consumer admission");
     named::qualify(&mut named::load(module)?,cli,report)?;
     println!("Private CAD group starting: generic Runtime");
     named::qualify_generic(module,cli,report)?;
@@ -192,6 +197,18 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
     println!("Private CAD group starting: project imports");
     project::qualify(module,cli,report)
 
+}
+
+fn product_identity(module:&Path)->Result<Value,String>{
+    if module.file_name().and_then(|name|name.to_str())!=Some("forge_unified.wasm"){
+        return Err("Product qualification requires exact unified guest".into());
+    }
+    let manifest:Value=serde_json::from_slice(&fs::read(module.with_file_name("unified-guest.json")).map_err(string)?).map_err(string)?;
+    if manifest["schema"]!=1||manifest["guest"]!="forge_unified.wasm"
+        ||manifest["identity"]["abi"]!=forge_wasmtime_probe::UNIFIED_ABI{
+        return Err("Invalid product guest identity".into());
+    }
+    Ok(manifest["identity"].clone())
 }
 
 fn observed(value:&Value)->Result<ReopenedBox,String>{

@@ -12,6 +12,8 @@ import time
 import tomllib
 from pathlib import Path
 
+from . import unified_guest
+
 ROOT = Path(__file__).resolve().parents[4]
 RUNTIME = ROOT / ".deps/forge-runtime"
 HOST = RUNTIME / "crates/forge-runtime-host"
@@ -325,26 +327,9 @@ def verify_named_results(actual: dict) -> list[str]:
 def execution_identity(root: Path = ROOT) -> tuple[Path, dict, dict]:
     """Read and verify the exact prepared execution guest before embedding it."""
     runtime = root / ".deps/forge-runtime"
-    dynamic = runtime / "build/forge_execution.wasm"
-    # The upstream dynamic qualification built the exact public execution guest.
-    # Require the manifest's full pinned identity and actual module/lock digest.
     build_identity = json.loads((root / "build/build-identity.json").read_text())
-    identity = json.loads((runtime / "build/execution-guest.json").read_text())
-    if (
-        identity["schema"] != 1
-        or identity["guest"] != dynamic.name
-        or identity["identity"]
-        != {
-            "runtime_revision": build_identity["runtime"]["revision"],
-            "forge_revision": build_identity["forge"]["revision"],
-            "sha256": digest(dynamic),
-            "abi": 3,
-        }
-        or identity["lock_sha256"] != digest(runtime / "Cargo.lock")
-    ):
-        raise ValueError("Public execution guest identity mismatch")
-    identity["forge_step"] = build_identity["forge"]["step"]
-    return dynamic, identity, build_identity
+    guest, identity, _ = unified_guest.identity(runtime, build_identity)
+    return guest, identity, build_identity
 
 
 def test(cli: Path, editor: Path | None = None) -> None:
@@ -434,6 +419,7 @@ def test(cli: Path, editor: Path | None = None) -> None:
         ]
     ):
         raise ValueError("Shared dynamic guest qualification mismatch")
+    legacy_dynamic = dynamic
     dynamic, identity, build_identity = execution_identity()
     target = ROOT / ".cache/wasm-cad-target"
     command(
@@ -455,7 +441,13 @@ def test(cli: Path, editor: Path | None = None) -> None:
     )
     try:
         command(
-            binary, module, dynamic, cli, report, timeout=PRIVATE_CAD_TIMEOUT_SECONDS
+            binary,
+            module,
+            legacy_dynamic,
+            dynamic,
+            cli,
+            report,
+            timeout=PRIVATE_CAD_TIMEOUT_SECONDS,
         )
     finally:
         print(
@@ -713,6 +705,7 @@ def test(cli: Path, editor: Path | None = None) -> None:
     if (
         editor_evidence["result"] != "passed"
         or editor_evidence["cases"] != EDITOR_CASES
+        or editor_evidence.get("shared_runtime_reused") is not integrated
         or editor_evidence.get("project_ui")
         != {
             "settings_loaded": True,
@@ -762,7 +755,7 @@ def verify_integrated_preview(
     """Reject packaging without real, exact-binary integrated WASM acceptance."""
     output = root / "build"
     proof = json.loads((output / "wasm-cad-verification.json").read_text())
-    _, expected, prepared_build = execution_identity(root)
+    guest, expected, prepared_build = execution_identity(root)
     if (
         system not in {"Linux", "Windows"}
         or prepared_build != build_identity
@@ -793,6 +786,7 @@ def verify_integrated_preview(
         or not all(r["original_preserved"] is True for r in publication["cases"])
         or editor.get("result") != "passed"
         or editor.get("cases") != EDITOR_CASES
+        or editor.get("shared_runtime_reused") is not True
         or editor.get("project_ui")
         != {
             "settings_loaded": True,
@@ -811,6 +805,18 @@ def verify_integrated_preview(
     )
     if embedded != expected:
         raise ValueError("Packaged editor execution guest identity mismatch")
+    validation = json.loads((output / "validation-guest.json").read_text())
+    runtime_build = root / ".deps/forge-runtime/build"
+    unified_guest.verify_embedding(
+        binary,
+        guest,
+        expected,
+        validation,
+        (
+            runtime_build / "forge_execution.wasm",
+            runtime_build / "forge_staged_python.wasm",
+        ),
+    )
     return proof
 
 
