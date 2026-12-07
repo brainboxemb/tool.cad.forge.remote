@@ -69,11 +69,11 @@ profiles:
   mcp-ui: {actions: [mcp-ui-test], platforms: [linux], gui: true}
   mcp-cross: {actions: [mcp-ui-test], platforms: [linux, windows], secondary_profile: mcp-win, gui: true}
   mcp-win: {actions: [mcp-windows-test], platforms: [linux]}
-  validation-cross: {actions: [prepare-validation, mcp-ui-test, validation-acceptance], platforms: [linux, windows], secondary_profile: validation-win, gui: true}
-  validation-win: {actions: [prepare-validation, mcp-windows-test, validation-acceptance], platforms: [linux]}
+  validation-cross: {actions: [stub, prepare-validation, mcp-ui-test, validation-acceptance], platforms: [linux, windows], secondary_profile: validation-win, gui: true}
+  validation-win: {actions: [stub, prepare-validation, mcp-windows-test, validation-acceptance], platforms: [linux]}
   validation-comparison: {actions: [validation-comparison], platforms: [linux]}
-  linked-validation-cross: {actions: [prepare-linked-validation, mcp-ui-test, linked-validation-acceptance], platforms: [linux, windows], secondary_profile: linked-validation-win, gui: true}
-  linked-validation-win: {actions: [prepare-linked-validation, mcp-windows-test, linked-validation-acceptance], platforms: [linux]}
+  linked-validation-cross: {actions: [stub, prepare-linked-validation, mcp-ui-test, linked-validation-acceptance], platforms: [linux, windows], secondary_profile: linked-validation-win, gui: true}
+  linked-validation-win: {actions: [stub, prepare-linked-validation, mcp-windows-test, linked-validation-acceptance], platforms: [linux]}
   fast: {actions: [stub], platforms: [linux]}
   ui: {actions: [ui-test], platforms: [linux], gui: true}
   runtime: {actions: [runtime], platforms: [linux]}
@@ -90,10 +90,10 @@ profiles:
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
   consumer-native: {actions: [desktop-native], platforms: [linux]}
   preview: {actions: [desktop-e2e, package-preview], platforms: [linux, windows], secondary_profile: platform, gui: true}
-  assistant-preview: {actions: [prepare-validation, assistant-preview-linux, validation-acceptance, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
-  assistant-preview-win: {actions: [prepare-validation, assistant-preview-windows, validation-acceptance, package-assistant-preview], platforms: [linux]}
-  integrated-preview: {actions: [prepare-wasm-preview, assistant-preview-linux, validation-acceptance, wasm-cad-test, package-assistant-preview], platforms: [linux, windows], secondary_profile: integrated-preview-win, gui: true}
-  integrated-preview-win: {actions: [prepare-wasm-preview, assistant-preview-windows, validation-acceptance, wasm-cad-windows-editor-test, package-assistant-preview], platforms: [linux]}
+  assistant-preview: {actions: [stub, prepare-validation, assistant-preview-linux, validation-acceptance, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
+  assistant-preview-win: {actions: [stub, prepare-validation, assistant-preview-windows, validation-acceptance, package-assistant-preview], platforms: [linux]}
+  integrated-preview: {actions: [stub, prepare-wasm-preview, assistant-preview-linux, validation-acceptance, wasm-cad-test, package-assistant-preview], platforms: [linux, windows], secondary_profile: integrated-preview-win, gui: true}
+  integrated-preview-win: {actions: [stub, prepare-wasm-preview, assistant-preview-windows, validation-acceptance, wasm-cad-windows-editor-test, package-assistant-preview], platforms: [linux]}
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:

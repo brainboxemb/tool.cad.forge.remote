@@ -150,6 +150,44 @@ class StructureTests(unittest.TestCase):
             {"libxkbcommon-x11-dev", "xvfb", "mesa-vulkan-drivers"} <= packages
         )
 
+    def test_paired_preview_profiles_run_core_and_stub_before_expensive_preparation(self):
+        config = read_config(Path("build.yml"))
+        actions = config["actions"]
+        for profile in (
+            "validation-cross",
+            "validation-win",
+            "linked-validation-cross",
+            "linked-validation-win",
+            "assistant-preview",
+            "assistant-preview-win",
+            "integrated-preview",
+            "integrated-preview-win",
+        ):
+            with self.subTest(profile=profile):
+                selected = config["profiles"][profile]["actions"]
+                self.assertEqual(selected[0], "stub")
+                order = resolve(actions, selected)
+                old_order = resolve(actions, selected[1:])
+                self.assertEqual(set(order), set(old_order))
+                self.assertEqual(len(order), len(old_order))
+                self.assertEqual(
+                    order[:5],
+                    ["validate", "prepare-runtime", "dependencies", "unit", "stub"],
+                )
+                for gate in (
+                    "prepare-validation",
+                    "prepare-linked-validation",
+                    "prepare-wasm-preview",
+                ):
+                    if gate in order:
+                        self.assertLess(order.index("stub"), order.index(gate))
+                # All non-core actions retain their relative order.
+                core = set(order[:5])
+                self.assertEqual(
+                    [action for action in order if action not in core],
+                    [action for action in old_order if action not in core],
+                )
+
     def test_build_only_selects_profile(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
