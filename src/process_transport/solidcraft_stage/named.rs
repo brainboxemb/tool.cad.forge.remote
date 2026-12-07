@@ -1,5 +1,5 @@
 //! Private named CAD transaction. Remote owns admission and actual body identity;
-//! the compatibility runtime independently checks the same scope during migration.
+//! the shared generic Runtime owns execution and transport, not CAD authority.
 use super::{Budget, CALL, RUN, SchemaBudget, Session, StageFailure, read_saved};
 use serde_json::{Value,json};
 use crate::execution::StageRequest;

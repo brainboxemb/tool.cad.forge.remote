@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "step": "step0110",
+  "step": "step0117",
   "operations": [
     {
       "id": "primitives2d.arc-by",
@@ -10697,7 +10697,7 @@
         {
           "symbol": "cbpf.Component.align",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 289
+          "line": 323
         }
       ]
     },
@@ -10887,7 +10887,7 @@
         {
           "symbol": "cbpf.Occurrence.align",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 435
+          "line": 469
         }
       ]
     },
@@ -10997,7 +10997,7 @@
         {
           "symbol": "cbpf.Assembly.__init__",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 515
+          "line": 549
         }
       ]
     },
@@ -11108,7 +11108,7 @@
         {
           "symbol": "cbpf.assembly",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 649
+          "line": 683
         }
       ]
     },
@@ -11287,7 +11287,7 @@
         {
           "symbol": "cbpf.Component.at",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 345
+          "line": 379
         }
       ]
     },
@@ -11466,7 +11466,7 @@
         {
           "symbol": "cbpf.Occurrence.at",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 491
+          "line": 525
         }
       ]
     },
@@ -11635,7 +11635,7 @@
         {
           "symbol": "cbpf.Component.child",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 281
+          "line": 315
         }
       ]
     },
@@ -11804,7 +11804,7 @@
         {
           "symbol": "cbpf.Occurrence.child",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 427
+          "line": 461
         }
       ]
     },
@@ -11973,7 +11973,7 @@
         {
           "symbol": "cbpf.ChildReference.child",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 592
+          "line": 626
         }
       ]
     },
@@ -11982,7 +11982,7 @@
       "name": "Component",
       "form": "constructor",
       "summary": "Author independent solids in a named component.",
-      "description": "Collect local solids and child components without implicit Boolean union.\nOne initial occurrence is created at identity placement.\nThe optional occurrence_name is a semantic label; grounding is deferred.\nOptional material and appearance are defaults for directly owned final bodies.\n",
+      "description": "Collect local solids and child components without implicit Boolean union.\nIndependent native sheet roots may coexist with ordinary solids in one\ncomponent; each sheet retains its own rule, history and flat pattern.\nOne initial occurrence is created at identity placement.\nThe optional occurrence_name is a semantic label; grounding is deferred.\nOptional material and appearance are defaults for directly owned final bodies.\n",
       "usage": [
         {
           "description": "Author a bracket with two independent solids.",
@@ -12102,7 +12102,7 @@
         {
           "symbol": "cbpf.Component.__init__",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 68
+          "line": 70
         }
       ]
     },
@@ -12213,12 +12213,12 @@
         {
           "symbol": "cbpf.Component.__add__",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 150
+          "line": 169
         },
         {
           "symbol": "cbpf.Occurrence.__add__",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 415
+          "line": 449
         }
       ]
     },
@@ -12408,7 +12408,7 @@
         {
           "symbol": "cbpf.Component.configure",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 184
+          "line": 216
         }
       ]
     },
@@ -12501,7 +12501,7 @@
         {
           "symbol": "cbpf.Component.copy",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 277
+          "line": 311
         }
       ]
     },
@@ -12594,7 +12594,7 @@
         {
           "symbol": "cbpf.Occurrence.copy",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 419
+          "line": 453
         }
       ]
     },
@@ -12786,7 +12786,7 @@
         {
           "symbol": "cbpf.ChildReference.datum",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 588
+          "line": 622
         }
       ]
     },
@@ -12978,7 +12978,7 @@
         {
           "symbol": "cbpf.Component.datum",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 285
+          "line": 319
         }
       ]
     },
@@ -13170,7 +13170,7 @@
         {
           "symbol": "cbpf.Occurrence.datum",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 431
+          "line": 465
         }
       ]
     },
@@ -13429,7 +13429,7 @@
         {
           "symbol": "cbpf.component",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 619
+          "line": 653
         }
       ]
     },
@@ -13671,7 +13671,7 @@
         {
           "symbol": "cbpf.DrawingDimension.__init__",
           "source": "src/cbpf/ir/drawing.py",
-          "line": 148
+          "line": 153
         }
       ]
     },
@@ -13900,7 +13900,7 @@
         {
           "symbol": "cbpf.DrawingDimension.faces",
           "source": "src/cbpf/ir/drawing.py",
-          "line": 201
+          "line": 206
         }
       ]
     },
@@ -14129,7 +14129,7 @@
         {
           "symbol": "cbpf.DrawingDimension.linear",
           "source": "src/cbpf/ir/drawing.py",
-          "line": 176
+          "line": 181
         }
       ]
     },
@@ -14329,7 +14329,7 @@
         {
           "symbol": "cbpf.DrawingNote.__init__",
           "source": "src/cbpf/ir/drawing.py",
-          "line": 66
+          "line": 71
         }
       ]
     },
@@ -14553,7 +14553,7 @@
         {
           "symbol": "cbpf.DrawingDimension.radial",
           "source": "src/cbpf/ir/drawing.py",
-          "line": 226
+          "line": 231
         }
       ]
     },
@@ -14767,7 +14767,7 @@
         {
           "symbol": "cbpf.DrawingRevision.__init__",
           "source": "src/cbpf/ir/drawing.py",
-          "line": 101
+          "line": 106
         }
       ]
     },
@@ -14792,6 +14792,12 @@
           "name": "visual_style",
           "type": "str | None",
           "description": "Drawing visual style.",
+          "default": null
+        },
+        {
+          "name": "tangent_edges",
+          "type": "bool | None",
+          "description": "Show or hide tangent edges for this view; None preserves inherited settings.",
           "default": null
         }
       ],
@@ -14947,7 +14953,7 @@
           "order": 16
         }
       ],
-      "syntax": "DrawingView(at=None, scale=None, visual_style=None)",
+      "syntax": "DrawingView(at=None, scale=None, visual_style=None, tangent_edges=None)",
       "support": {
         "Frontend": "available",
         "SolidCraft": "not verified",
@@ -14963,7 +14969,7 @@
         {
           "symbol": "cbpf.DrawingView.__init__",
           "source": "src/cbpf/ir/drawing.py",
-          "line": 35
+          "line": 36
         }
       ]
     },
@@ -15133,7 +15139,7 @@
         {
           "symbol": "cbpf.Component.feature",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 273
+          "line": 307
         }
       ]
     },
@@ -15303,7 +15309,7 @@
         {
           "symbol": "cbpf.Occurrence.feature",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 423
+          "line": 457
         }
       ]
     },
@@ -15473,7 +15479,7 @@
         {
           "symbol": "cbpf.ChildReference.feature",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 584
+          "line": 618
         }
       ]
     },
@@ -15875,7 +15881,7 @@
         {
           "symbol": "cbpf.Component.move",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 306
+          "line": 340
         }
       ]
     },
@@ -16047,7 +16053,7 @@
         {
           "symbol": "cbpf.Occurrence.move",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 452
+          "line": 486
         }
       ]
     },
@@ -16253,7 +16259,7 @@
         {
           "symbol": "cbpf.Component.on",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 294
+          "line": 328
         }
       ]
     },
@@ -16459,7 +16465,7 @@
         {
           "symbol": "cbpf.Occurrence.on",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 440
+          "line": 474
         }
       ]
     },
@@ -16679,7 +16685,7 @@
         {
           "symbol": "cbpf.Component.rotate",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 317
+          "line": 351
         }
       ]
     },
@@ -16899,7 +16905,139 @@
         {
           "symbol": "cbpf.Occurrence.rotate",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 463
+          "line": 497
+        }
+      ]
+    },
+    {
+      "id": "components.set",
+      "name": "set",
+      "form": "method",
+      "receiver": "component",
+      "summary": "Change existing parameters after native construction.",
+      "description": "Apply one final-model batch after geometry has been constructed. Numeric values use declared units; symbolic values retain native dependencies. The source construction values remain intact.",
+      "usage": [
+        {
+          "description": "Construct at 250 mm, then change the same native input.",
+          "code": "from cbpf import Box, Component\n\nlength_mm = 250\nwith Component(\"Rail\") as model:\n    Box(length_mm, 27, 4)\nmodel.set(length_mm=50)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "changes",
+          "type": "Scalar",
+          "kind": "variadic keyword",
+          "description": "Named numeric or symbolic parameter values."
+        }
+      ],
+      "returns": "Component",
+      "return_description": "The same completed model.",
+      "examples": [
+        {
+          "name": "Post-construction length",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "type": "component",
+                "name": "Rail",
+                "objects": [
+                  {
+                    "geometry": {
+                      "type": "box",
+                      "length": {
+                        "type": "parameter",
+                        "name": "length_mm",
+                        "unit": "mm",
+                        "expression": {
+                          "type": "literal",
+                          "value": 250
+                        }
+                      },
+                      "width": {
+                        "type": "parameter",
+                        "name": "width_mm",
+                        "unit": "mm",
+                        "expression": {
+                          "type": "literal",
+                          "value": 27
+                        }
+                      },
+                      "height": 4
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ]
+                  }
+                ]
+              }
+            ],
+            "parameters": [
+              {
+                "type": "parameter",
+                "name": "length_mm",
+                "unit": "mm",
+                "expression": {
+                  "type": "literal",
+                  "value": 250
+                }
+              },
+              {
+                "type": "parameter",
+                "name": "width_mm",
+                "unit": "mm",
+                "expression": {
+                  "type": "literal",
+                  "value": 27
+                }
+              }
+            ],
+            "parameter_edits": [
+              {
+                "changes": {
+                  "length_mm": {
+                    "type": "literal",
+                    "value": 50
+                  },
+                  "width_mm": {
+                    "type": "literal",
+                    "value": 30
+                  }
+                }
+              }
+            ]
+          },
+          "file": "examples/model_set_component/model.py",
+          "code": "from cbpf import Box, Component\n\nlength_mm = 250\nwidth_mm = 27\nwith Component(\"Rail\") as model:\n    Box(length_mm, width_mm, 4)\nmodel.set(length_mm=50, width_mm=30)\n"
+        }
+      ],
+      "categories": [
+        {
+          "id": "components",
+          "title": "Components",
+          "description": "Independent component authoring contexts.",
+          "order": 16
+        }
+      ],
+      "syntax": "component.set(**changes)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/model_set_component/ir.json",
+        "execution_evidence": "../examples/model_set_component/execution.json",
+        "verification_evidence": "../examples/model_set_component/verification.json",
+        "example_1_ir": "../api-examples/components.set/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "cbpf.Component.set",
+          "source": "src/cbpf/frontend/components/component.py",
+          "line": 203
         }
       ]
     },
@@ -17117,7 +17255,7 @@
         {
           "symbol": "cbpf.Component.with_appearance",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 171
+          "line": 190
         }
       ]
     },
@@ -17214,6 +17352,13 @@
           "name": "dimensions",
           "type": "Iterable[DrawingDimension] | None",
           "description": "Drawing dimensions.",
+          "kind": "keyword-only",
+          "default": null
+        },
+        {
+          "name": "tangent_edges",
+          "type": "bool | None",
+          "description": "Show or hide tangent edges for the drawing; None preserves the template setting.",
           "kind": "keyword-only",
           "default": null
         }
@@ -17370,7 +17515,7 @@
           "order": 16
         }
       ],
-      "syntax": "component.with_drawing(target=None, *, name=None, template='iso-a4-part', sheet_name='Sheet 1', scale=None, gap_mm=20, views=None, properties=None, title_block=None, title_block_style=None, revision=None, notes=None, dimensions=None)",
+      "syntax": "component.with_drawing(target=None, *, name=None, template='iso-a4-part', sheet_name='Sheet 1', scale=None, gap_mm=20, views=None, properties=None, title_block=None, title_block_style=None, revision=None, notes=None, dimensions=None, tangent_edges=None)",
       "support": {
         "Frontend": "available",
         "SolidCraft": "not verified",
@@ -17387,7 +17532,7 @@
         {
           "symbol": "cbpf.Component.with_drawing",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 210
+          "line": 242
         }
       ]
     },
@@ -17605,7 +17750,7 @@
         {
           "symbol": "cbpf.Component.with_material",
           "source": "src/cbpf/frontend/components/component.py",
-          "line": 154
+          "line": 173
         }
       ]
     },
@@ -17956,7 +18101,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.chamfer",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 609
+          "line": 655
         }
       ]
     },
@@ -19743,7 +19888,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.fillet",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 589
+          "line": 635
         }
       ]
     },
@@ -19915,7 +20060,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.flange",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 723
+          "line": 769
         }
       ]
     },
@@ -19924,7 +20069,7 @@
       "name": "fold",
       "form": "method",
       "summary": "Fold existing sheet material along a straight line.",
-      "description": "Consume a completed standalone Sketch.line or two fixed XY/XYZ points.\nRetain the native sheet rule and exact source body; angle is editable.\nOne standalone linear sheet history, including a direct flat multi-profile\ncut and its rectangular feature pattern before folds. General solid\ncompositions remain deferred.\n",
+      "description": "Consume a completed standalone Sketch.line or two fixed XY/XYZ points.\nRetain the native sheet rule and exact source body; angle is editable.\nEach sheet retains its own linear history, including direct flat cuts with\nindependent linear sketch patterns or the existing rectangular feature\npattern. General Boolean combinations of sheet bodies remain deferred.\n",
       "usage": [
         {
           "description": "Fold a rectangular sheet.",
@@ -20101,7 +20246,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.fold",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 665
+          "line": 711
         }
       ]
     },
@@ -20257,7 +20402,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.hem",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 766
+          "line": 812
         }
       ]
     },
@@ -20651,7 +20796,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.path_flange",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 803
+          "line": 849
         }
       ]
     },
@@ -20802,7 +20947,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.perforate",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 848
+          "line": 894
         }
       ]
     },
@@ -21466,7 +21611,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.circular_pattern",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 520
+          "line": 566
         }
       ]
     },
@@ -21475,7 +21620,7 @@
       "name": "linear_pattern",
       "form": "method",
       "summary": "Create a native linear body or feature pattern.",
-      "description": "Alignment is start, center or end; the original stays fixed. Reversal\nflips placement and the extra side of an even centered count.\nCounts include the original. Omit the source to copy the whole body (distinct terminal bodies).\nPass the exact previously applied Hole or cut tool as the first argument to repeat\nthat native operation. A named feature context is not required.\nThe source must be in the current Hole/Boolean history; arbitrary modifier, copied-body\nor multiple-source histories and per-instance suppression are not qualified.\nThe neutral source selector can identify other authored applied operations, but\nnew source/receiver combinations require separate native qualification. SolidCraft\n0.54.1 does not support native Boss patterns; no geometric substitute is performed.\n",
+      "description": "Alignment is start, center or end; the original stays fixed. Reversal\nflips placement and the extra side of an even centered count.\nCounts include the original; one retains the editable native pattern with\nno additional copies. Omit the source to copy the whole body (distinct terminal bodies).\nPass the exact previously applied Hole or cut tool as the first argument to repeat\nthat native operation. A named feature context is not required.\nThe source must be in the current Hole/Boolean history; arbitrary modifier, copied-body\nor multiple-source histories and per-instance suppression are not qualified.\nThe neutral source selector can identify other authored applied operations, but\nnew source/receiver combinations require separate native qualification. SolidCraft\n0.54.1 does not support native Boss patterns; no geometric substitute is performed.\n",
       "usage": [
         {
           "description": "Repeat a previously applied cutter directly.",
@@ -21771,7 +21916,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.linear_pattern",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 444
+          "line": 490
         }
       ]
     },
@@ -22001,7 +22146,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.path_pattern",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 549
+          "line": 595
         }
       ]
     },
@@ -22010,7 +22155,7 @@
       "name": "rectangular_pattern",
       "form": "method",
       "summary": "Create a native rectangular body or feature pattern.",
-      "description": "Alignment is start, center or end; the original stays fixed. Reversal\nflips placement and the extra side of an even centered count.\nCounts include the original. Omit the source to copy the whole body (distinct terminal bodies).\nPass the exact previously applied Hole, cut tool or supported additive tool as\nthe first argument to repeat that native operation. A named feature context is\nnot required. Immediate direct cylinder joins and exact face-attached sketch\nextrusion joins are qualified; no temporary tool bodies are created.\nA selected unnamed union of Cylinder and Cone cutters with relative moves\nis lowered as ordered direct cuts and patterned together, preserving symbolic\nplacement, dimensions, count and pitch. Other composed tools are not qualified.\nA direct multi-profile cut on an original flat sheet can be repeated\nbefore native folding; use one sketch for disjoint physical openings.\nLegacy cut sources use the existing Hole/Boolean history. New additive sources\nmust be the immediate applied join. Arbitrary intervening modifier, copied-body\nor independently selected multiple-source histories and per-instance suppression\nare not qualified.\nThe neutral source selector can identify other authored applied operations, but\nnew source/receiver combinations require separate native qualification. SolidCraft\n0.54.1 does not support native Boss patterns; no geometric substitute is performed.\n",
+      "description": "Alignment is start, center or end; the original stays fixed. Reversal\nflips placement and the extra side of an even centered count.\nCounts include the original; one retains the editable native pattern with\nno additional copies. Omit the source to copy the whole body (distinct terminal bodies).\nPass the exact previously applied Hole, cut tool or supported additive tool as\nthe first argument to repeat that native operation. A named feature context is\nnot required. Immediate direct cylinder joins and exact face-attached sketch\nextrusion joins are qualified; no temporary tool bodies are created.\nA selected unnamed union of Cylinder and Cone cutters with relative moves\nis lowered as ordered direct cuts and patterned together, preserving symbolic\nplacement, dimensions, count and pitch. Other composed tools are not qualified.\nA direct multi-profile cut on an original flat sheet can be repeated\nbefore native folding; use one sketch for disjoint physical openings.\nLegacy cut sources use the existing Hole/Boolean history. New additive sources\nmust be the immediate applied join. Arbitrary intervening modifier, copied-body\nor independently selected multiple-source histories and per-instance suppression\nare not qualified.\nThe neutral source selector can identify other authored applied operations, but\nnew source/receiver combinations require separate native qualification. SolidCraft\n0.54.1 does not support native Boss patterns; no geometric substitute is performed.\n",
       "usage": [
         {
           "description": "Repeat an applied native hole directly, without a feature context.",
@@ -22468,7 +22613,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.rectangular_pattern",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 472
+          "line": 518
         }
       ]
     },
@@ -22478,7 +22623,7 @@
       "form": "method",
       "receiver": "sketch",
       "summary": "Create native sheet material from one closed blank.",
-      "description": "Create a sheet body with its explicit native sheet rule, not an ordinary\nsolid extrusion. The first parity slice requires a completed standalone\nunrotated and unshifted XY Sketch with one closed profile, no patterns,\nand one standalone sheet root. Thickness and bend radius are positive\nlengths; K-factor is a unitless ratio strictly between zero and one.\nRule dimensions preserve editable parameters. Fold and other continuation\nfeatures are separate capabilities.\n",
+      "description": "Create a sheet body with its explicit native sheet rule, not an ordinary\nsolid extrusion. Use a completed unrotated and unshifted XY Sketch\nwith one closed profile and no patterns, as a standalone sheet root\nor an independent local sheet root of a component. A component may own\nmultiple native sheets and ordinary solids. Thickness and bend radius are positive\nlengths; K-factor is a unitless ratio strictly between zero and one.\nRule dimensions preserve editable parameters. Fold and other continuation\nfeatures are separate capabilities. Standard Hole and CounterboreHole\noperations and direct finite sketch and cylinder cuts can be applied\nin the qualified linear sheet history; the native sheet is retained.\nIndependent linear sketch patterns in full-depth XY cuts on the flat blank\nuse the ordinary cut API; each count includes its original. Final body\nmove/rotate is supported in a component, without further forming.\n",
       "usage": [
         {
           "description": "Create a rectangular sheet blank.",
@@ -22704,7 +22849,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.shell",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 631
+          "line": 677
         }
       ]
     },
@@ -22951,7 +23096,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.align",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 366
+          "line": 412
         }
       ]
     },
@@ -23168,7 +23313,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.at",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 284
+          "line": 330
         }
       ]
     },
@@ -23464,7 +23609,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.attach",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 315
+          "line": 361
         }
       ]
     },
@@ -23576,7 +23721,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.mirror",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 200
+          "line": 246
         }
       ]
     },
@@ -23958,7 +24103,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.move",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 135
+          "line": 181
         }
       ]
     },
@@ -24511,7 +24656,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.on",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 341
+          "line": 387
         }
       ]
     },
@@ -24762,7 +24907,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.rotate",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 164
+          "line": 210
         }
       ]
     },
@@ -24891,7 +25036,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.configure",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 80
+          "line": 126
         }
       ]
     },
@@ -25098,7 +25243,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.copy",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 272
+          "line": 318
         }
       ]
     },
@@ -25254,7 +25399,171 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.face",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 392
+          "line": 438
+        }
+      ]
+    },
+    {
+      "id": "body.feature-suppress-when",
+      "name": "feature_suppress_when",
+      "form": "method",
+      "summary": "Automatically suppress an applied cut below an input threshold.",
+      "description": "Pass the exact previously applied cutter or placed Hole, just as for applied feature patterns. No explicit feature context or name is needed. On an ordinary solid, the cut must be the final direct operation and active in the nominal design. On native sheet metal, an ordinary full-depth XY cut on flat stock may precede folds; declare the switch on the completed sheet, including within a reusable component. Initially absent sheet cuts are recorded suppressed at the requested length. One automatic switch per document is supported; linked occurrences share its definition. The threshold is in the existing editable parameter's declared unit. Below it the cut is suppressed; at or above it the same native cut is restored. Keep pattern counts positive. SolidCraft stores complementary native rules and a nominal row; normal edits rebuild without Python replay. Combined with set, the final edit happens after the rules are installed. General configuration combinations and multiple automatic switches remain deferred.",
+      "usage": [
+        {
+          "description": "Construct with the cut present, then set the length below its threshold.",
+          "code": "from cbpf import Box, Cylinder\n\nsize_mm = 80\nbody = Box(size_mm, 20, 4)\ncutter = Cylinder(d=5, h=20)\nmodel = body - cutter\n\nmodel.feature_suppress_when(cutter, size_mm, below=60)\nmodel.set(size_mm=50)\n"
+        },
+        {
+          "description": "Variable-length mounting rail: construct at 250 mm, then set the final length to 50 mm. The three independent patterns grow from the same fixed start. Count includes the seed; the transverse cut is disabled below 91.7 mm rather than using a zero count. The first complete round hole needs 18.75 mm, and the first longitudinal slot needs 42.5 mm. This example covers the flat web over 50\u20132000 mm, not the folded assembly. Keep a positive transverse sketch count while its applied cut is suppressed. At exactly the cut threshold the opening may touch the boundary; use clearance if an enclosed opening is required.",
+          "code": "from cbpf import (\n    Anchor,\n    Axis,\n    Box,\n    Circle2D,\n    Faces,\n    Sketch,\n    SlotOverall2D,\n    cadmath,\n    num,\n)\n\nlength_mm = 250\n\nROUND_PITCH_MM = 50\nREPEAT_PITCH_MM = 100\nTRANSVERSE_END_MM = 91.7\n\nround_count = cadmath.floor((length_mm - 18.75) / ROUND_PITCH_MM) + 1\nlongitudinal_count = cadmath.floor((length_mm - 42.5) / REPEAT_PITCH_MM) + 1\ntransverse_count = cadmath.max(\n    1, cadmath.floor((length_mm - TRANSVERSE_END_MM) / REPEAT_PITCH_MM) + 1\n)\n\nrail = Box(27, length_mm, 1.25, anchor=Anchor.FRONT_BOTTOM)\nwith Sketch(\"Rail openings\", plane=rail.face(Faces.TOP)) as openings:\n    round_hole = Circle2D(d=12.5).move(y=12.5)\n    longitudinal_slot = SlotOverall2D((0, 32.5), (0, 42.5), 6.4)\n    openings.linear_pattern(\n        round_hole, count=round_count, spacing=ROUND_PITCH_MM, direction=Axis.Y\n    )\n    openings.linear_pattern(\n        longitudinal_slot,\n        count=longitudinal_count,\n        spacing=REPEAT_PITCH_MM,\n        direction=Axis.Y,\n    )\nrail = rail - openings.extrude(through_all=True)\n\n# The sketch has at least one source; the physical cut is optional.\nwith Sketch(\"Transverse openings\", plane=rail.face(Faces.TOP)) as transverse:\n    slot = SlotOverall2D((-7.5, 87.5), (7.5, 87.5), 8.4)\n    transverse.linear_pattern(\n        slot, count=transverse_count, spacing=REPEAT_PITCH_MM, direction=Axis.Y\n    )\ntool = transverse.extrude(through_all=True)\nmodel = rail - tool\n\nmodel.feature_suppress_when(tool, length_mm, below=num(TRANSVERSE_END_MM))\nmodel.set(length_mm=50)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "source",
+          "type": "Shape | PlacedHole",
+          "description": "Exact previously applied cutter or placed Hole."
+        },
+        {
+          "name": "parameter",
+          "type": "Parameter",
+          "description": "Existing editable input."
+        },
+        {
+          "name": "below",
+          "type": "float",
+          "kind": "keyword-only",
+          "description": "Threshold in the input's declared unit."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "The same final body.",
+      "examples": [
+        {
+          "name": "Optional native cut",
+          "file": "examples/optional_cut_set/model.py",
+          "expected_file": "examples/optional_cut_set/expected-ir.yml",
+          "code": "from cbpf import Box, Cylinder\n\nsize_mm = 80\nbody = Box(size_mm, 20, 4)\ncutter = Cylinder(d=5, h=20)\nmodel = body - cutter\n\nmodel.feature_suppress_when(cutter, size_mm, below=60)\nmodel.set(size_mm=50)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "boolean",
+                  "operation": "cut",
+                  "left": {
+                    "geometry": {
+                      "type": "box",
+                      "length": {
+                        "type": "parameter",
+                        "name": "size_mm",
+                        "unit": "mm",
+                        "expression": {
+                          "type": "literal",
+                          "value": 80
+                        }
+                      },
+                      "width": 20,
+                      "height": 4
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ]
+                  },
+                  "right": {
+                    "geometry": {
+                      "type": "cylinder",
+                      "diameter": 5,
+                      "height": 20,
+                      "axis": "Z"
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ]
+                  }
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ],
+            "parameters": [
+              {
+                "type": "parameter",
+                "name": "size_mm",
+                "unit": "mm",
+                "expression": {
+                  "type": "literal",
+                  "value": 80
+                }
+              }
+            ],
+            "configuration": {
+              "active": "Default",
+              "columns": [
+                "parameter:size_mm",
+                "feature:@final"
+              ],
+              "rows": {
+                "Default": [
+                  80,
+                  false
+                ]
+              },
+              "drives": [],
+              "switches": [
+                {
+                  "feature": "feature:@final",
+                  "parameter": "size_mm",
+                  "below": 60
+                }
+              ]
+            },
+            "parameter_edits": [
+              {
+                "changes": {
+                  "size_mm": {
+                    "type": "literal",
+                    "value": 50
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "body",
+          "title": "Body operations",
+          "description": "Independent body identity, naming and final-body presentation.",
+          "order": 21
+        }
+      ],
+      "syntax": "shape.feature_suppress_when(source, parameter, *, below)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/optional_cut_set/ir.json",
+        "execution_evidence": "../examples/optional_cut_set/execution.json",
+        "verification_evidence": "../examples/optional_cut_set/verification.json",
+        "example_1_ir": "../api-examples/body.feature-suppress-when/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "cbpf.frontend.primitives3d.shape.Shape.feature_suppress_when",
+          "source": "src/cbpf/frontend/primitives3d/shape.py",
+          "line": 97
         }
       ]
     },
@@ -25453,7 +25762,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.name",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 215
+          "line": 261
         }
       ]
     },
@@ -25658,7 +25967,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.rename",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 219
+          "line": 265
         }
       ]
     },
@@ -25799,7 +26108,133 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.segments",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 111
+          "line": 157
+        }
+      ]
+    },
+    {
+      "id": "body.set",
+      "name": "set",
+      "form": "method",
+      "receiver": "shape",
+      "summary": "Change existing parameters after native construction.",
+      "description": "Apply one final-model batch after geometry has been constructed. Numeric values use declared units; symbolic values retain native dependencies. The source construction values remain intact.",
+      "usage": [
+        {
+          "description": "Construct at 250 mm, then change the same native input.",
+          "code": "from cbpf import Box\n\nlength_mm = 250\nmodel = Box(length_mm, 27, 4)\nmodel.set(length_mm=50)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "changes",
+          "type": "Scalar",
+          "kind": "variadic keyword",
+          "description": "Named numeric or symbolic parameter values."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "The same completed model.",
+      "examples": [
+        {
+          "name": "Post-construction length",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "box",
+                  "length": {
+                    "type": "parameter",
+                    "name": "length_mm",
+                    "unit": "mm",
+                    "expression": {
+                      "type": "literal",
+                      "value": 250
+                    }
+                  },
+                  "width": {
+                    "type": "parameter",
+                    "name": "width_mm",
+                    "unit": "mm",
+                    "expression": {
+                      "type": "literal",
+                      "value": 27
+                    }
+                  },
+                  "height": 4
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ],
+            "parameters": [
+              {
+                "type": "parameter",
+                "name": "length_mm",
+                "unit": "mm",
+                "expression": {
+                  "type": "literal",
+                  "value": 250
+                }
+              },
+              {
+                "type": "parameter",
+                "name": "width_mm",
+                "unit": "mm",
+                "expression": {
+                  "type": "literal",
+                  "value": 27
+                }
+              }
+            ],
+            "parameter_edits": [
+              {
+                "changes": {
+                  "length_mm": {
+                    "type": "literal",
+                    "value": 50
+                  },
+                  "width_mm": {
+                    "type": "literal",
+                    "value": 30
+                  }
+                }
+              }
+            ]
+          },
+          "file": "examples/model_set_literal/model.py",
+          "code": "from cbpf import Box\n\nlength_mm = 250\nwidth_mm = 27\nmodel = Box(length_mm, width_mm, 4)\nmodel.set(length_mm=50, width_mm=30)\n"
+        }
+      ],
+      "categories": [
+        {
+          "id": "body",
+          "title": "Body operations",
+          "description": "Independent body identity, naming and final-body presentation.",
+          "order": 21
+        }
+      ],
+      "syntax": "shape.set(**changes)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/model_set_literal/ir.json",
+        "execution_evidence": "../examples/model_set_literal/execution.json",
+        "verification_evidence": "../examples/model_set_literal/verification.json",
+        "example_1_ir": "../api-examples/body.set/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "cbpf.frontend.primitives3d.shape.Shape.set",
+          "source": "src/cbpf/frontend/primitives3d/shape.py",
+          "line": 85
         }
       ]
     },
@@ -25940,7 +26375,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.vertices",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 106
+          "line": 152
         }
       ]
     },
@@ -26022,7 +26457,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.with_appearance",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 258
+          "line": 304
         }
       ]
     },
@@ -26117,7 +26552,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.with_material",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 238
+          "line": 284
         }
       ]
     },
@@ -26277,7 +26712,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.__add__",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 115
+          "line": 161
         }
       ]
     },
@@ -26609,7 +27044,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.__sub__",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 127
+          "line": 173
         }
       ]
     },
@@ -26978,7 +27413,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.__and__",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 131
+          "line": 177
         }
       ]
     },
@@ -27441,7 +27876,7 @@
         {
           "symbol": "cbpf.frontend.primitives3d.shape.Shape.__or__",
           "source": "src/cbpf/frontend/primitives3d/shape.py",
-          "line": 121
+          "line": 167
         }
       ]
     },
@@ -27802,7 +28237,7 @@
         {
           "symbol": "cbpf.half",
           "source": "src/cbpf/frontend/parameters.py",
-          "line": 148
+          "line": 164
         }
       ]
     },
@@ -28074,7 +28509,7 @@
         {
           "symbol": "cbpf.midpoint",
           "source": "src/cbpf/frontend/parameters.py",
-          "line": 153
+          "line": 169
         }
       ]
     },
@@ -28341,7 +28776,7 @@
         {
           "symbol": "cbpf.num",
           "source": "src/cbpf/frontend/parameters.py",
-          "line": 138
+          "line": 154
         }
       ]
     },
@@ -32552,7 +32987,7 @@
       "symbol": "cbpf.Reference",
       "canonical_symbol": "cbpf.ir.shape.Reference",
       "source": "src/cbpf/ir/shape.py",
-      "line": 1057,
+      "line": 1058,
       "description": "An object-owned named datum; its frame follows the owner snapshot.",
       "concept": "geometry.reference",
       "group": "Geometric values",

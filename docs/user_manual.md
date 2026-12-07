@@ -15,7 +15,7 @@ Gebruik op Windows desgewenst `Get-FileHash .\forge-cad-remote.exe -Algorithm SH
 
 ## SolidCraft verbinden
 
-Installeer SolidCraft 0.54.1 en de bijbehorende CLI. Activeer in SolidCraft Preferences → Assistant → Agents through MCP de lokale verbinding en controleer de werkelijke poort. Standaard is 27878. Alternatief: start SolidCraft met `--control 27878`.
+Gebruik de SolidCraft-versie uit het manifest van jouw preview en de bijbehorende CLI (0.57.0 voor de S117-kandidaat; 0.54.1 voor S110). Activeer in SolidCraft Preferences → Assistant → Agents through MCP de lokale verbinding en controleer de werkelijke poort. Standaard is 27878. Alternatief: start SolidCraft met `--control 27878`.
 
 In Remote selecteer je Native, kies via Browse het volledige pad naar solidcraft-cli en de actieve poort, en klik Connect. Gebruik dezelfde OS-gebruiker voor tokenbestand-discovery. Werk eerst met een niet-kritisch CAD-document. Bewaar bestaand werk voordat je een model uitvoert.
 
@@ -29,7 +29,7 @@ Open het meegeleverde examples/box.py, verbind en klik Run. Verwacht een geslote
 
 ### Experimentele WASM-uitvoering (geïntegreerde ontwikkelpreview)
 
-Alleen een expliciet gebouwde `wasm-run-preview`-variant bevat WASM (experimental). Kies deze lokaal, verbind met de gekwalificeerde SolidCraft 0.54.1 desktop en klik Run. Connect bereidt de publieke gedeelde Runtime en de exact bijbehorende WASM-module buiten de GUI-thread voor. De experimentele CAD-toegang blijft beperkt tot Box en Sphere met letterlijke afmetingen, plus de gekwalificeerde parametrische Simple Box met mm-parameters en bottom-anchor; andere opdrachten worden geweigerd. Een geslaagde Run publiceert een apart CAD-tabblad en registreert de bijbehorende bronrevisie, meting en Communication-log. Bij een geweigerde opdracht wordt niets gepubliceerd en vindt geen native fallback plaats. Reconnect na een fout. Parameterbewerking en externe/Assistant Run zijn in deze modus niet beschikbaar. De status `experimental-integrated-preview` in manifest.json betekent dat dezelfde executable ook de lokale WASM-editor- en projectacceptatie op het betreffende platform heeft doorlopen. De gewone `experimental-assistant-preview` en `experimental-native-preview` bevatten deze modus niet. De Linux ontwikkelbuild blijft afzonderlijk beschikbaar. Handmatige gebruikerstests zijn nog steeds vereist.
+Alleen een expliciet gebouwde `wasm-run-preview`-variant bevat WASM (experimental). Kies deze lokaal, verbind met de bij het exacte previewmanifest passende SolidCraft-desktop en klik Run. Connect bereidt de publieke gedeelde Runtime en de exact bijbehorende WASM-module buiten de GUI-thread voor. De experimentele CAD-toegang blijft beperkt tot Box en Sphere met letterlijke afmetingen, plus de gekwalificeerde parametrische Simple Box met mm-parameters en bottom-anchor; andere opdrachten worden geweigerd. Een geslaagde Run publiceert een apart CAD-tabblad en registreert de bijbehorende bronrevisie, meting en Communication-log. Bij een geweigerde opdracht wordt niets gepubliceerd en vindt geen native fallback plaats. Reconnect na een fout. Parameterbewerking en externe/Assistant Run zijn in deze modus niet beschikbaar. De status `experimental-integrated-preview` in manifest.json betekent dat dezelfde executable ook de lokale WASM-editor- en projectacceptatie op het betreffende platform heeft doorlopen. De gewone `experimental-assistant-preview` en `experimental-native-preview` bevatten deze modus niet. De Linux ontwikkelbuild blijft afzonderlijk beschikbaar. Handmatige gebruikerstests zijn nog steeds vereist.
 
 ## Problems en validatie
 
@@ -67,7 +67,7 @@ Run output toont resultaat en diagnostiek; Copy output kopieert de tekst. Commun
 
 | Probleem | Controle |
 | --- | --- |
-| Connect mislukt | CLI-pad, SolidCraft 0.54.1, control-poort, actieve desktop en tokenbestand-discovery; reconnect na herstel |
+| Connect mislukt | CLI-pad, SolidCraft-versie uit het manifest, control-poort, actieve desktop en tokenbestand-discovery; reconnect na herstel |
 | Run niet beschikbaar | Vertrouwde lokale bron, juiste verbinding, geen onopgeloste bevestiging of actieve operatie |
 | Validatie niet beschikbaar | Gebruik complete matching Assistant-preview, inclusief worker |
 | Run mislukt | Problems en Run output; controleer dat bestaand CAD-ontwerp behouden is; geen automatische retry |
@@ -83,7 +83,7 @@ Klik bij een diagnose met een geldige bronregel op **Go to line**. De editor sel
 
 ## CBPF Step0110
 
-De actuele S110-kandidaat gebruikt de Python-package `cbpf`: schrijf bijvoorbeeld `from cbpf import Box`. Bestaande scripts met `from forge import ...` moeten de import aanpassen. De API-referentie volgt de exacte upstream snapshot. Nieuwe drawing- en importpadfuncties zijn niet automatisch als Remote-functionaliteit gekwalificeerd. Raadpleeg de manifestidentiteit van het daadwerkelijke pakket.
+De actuele S117-kandidaat gebruikt de Python-package `cbpf`: schrijf bijvoorbeeld `from cbpf import Box`. Bestaande scripts met `from forge import ...` moeten de import aanpassen. De API-referentie volgt de exacte upstream snapshot. Nieuwe drawing- en importpadfuncties zijn niet automatisch als Remote-functionaliteit gekwalificeerd. Raadpleeg de manifestidentiteit van het daadwerkelijke pakket.
 
 ## Local Explorer
 
@@ -102,4 +102,4 @@ File > Open Project loads the specified entry into a normal Python tab and opens
 
 In the Assistant preview, open `examples/projects/simple_box/cbpf/proj.yml` with File > Open Project. Select the entry `model.py`, then open Problems from the status bar and choose **Validate project**. It checks the entry and reachable imports in the shared isolated Runtime, including unsaved edits in open helper tabs. Save or revert edited project settings first. Revalidate after external file changes. Missing imports and unsupported import patterns are reported locally; no CAD is executed. A valid project does not grant Run or Assistant access.
 
-For catalog models with sibling dependencies, first use Open Folder on the containing catalog root, then Open Project. Relative import patterns stay inside that selected root. The current CBPF S110 preprocessor supports static flat-module imports and ordered directory/wildcard paths, not dynamic or relative package imports. For a package with status `experimental-integrated-preview`, select WASM (experimental), Connect and click Run on the project entry. Try changing Helper.py without saving, returning to model.py and running again. The exact limited CAD operations are the same as the WASM description above; no native fallback. The ordinary portable native/Assistant preview supports project editing and validation, not Run of configured imports. A project with no configured import paths can still use the existing source-only native Run.
+For catalog models with sibling dependencies, first use Open Folder on the containing catalog root, then Open Project. Relative import patterns stay inside that selected root. The current CBPF S117 preprocessor supports static flat-module imports and ordered directory/wildcard paths, not dynamic or relative package imports. For a package with status `experimental-integrated-preview`, select WASM (experimental), Connect and click Run on the project entry. Try changing Helper.py without saving, returning to model.py and running again. The exact limited CAD operations are the same as the WASM description above; no native fallback. The ordinary portable native/Assistant preview supports project editing and validation, not Run of configured imports. A project with no configured import paths can still use the existing source-only native Run.

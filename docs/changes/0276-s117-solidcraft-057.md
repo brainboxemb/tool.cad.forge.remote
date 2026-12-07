@@ -40,3 +40,17 @@ Keep all eleven named case IDs and nine owner/publication cases. Actual authored
 ## Actual native host checkpoint
 
 Exact head 94a78005, run 47837039336 passed Linux and Windows on official checksum-qualified SolidCraft 0.57.0. Linux six and Windows seven actual staging adapter cases (including CSG, parameter recompute and new native reply-fault injection) passed; fast Rust suites remained green. Initial two runs stopped before host tests (definition order, then Ruff formatting); both corrected without changing gates. The active runtime pin remains qualified S110. Run the existing Linux `wasm-cad` profile as a separate generic named/publication migration witness while S117 permanent Runtime DEV/MAIN qualification proceeds. The final S117 integrated-preview gate is still mandatory and will use the exact qualified MAIN pin.
+
+## Generated reference acquisition
+
+Exact original build/dev `c2a242acf16953a1a7e0c7282caf523398bc0222` binds build source 230e0135 to the accepted S117 root tree. Copied actual `step0117/docs/modeling.json` and `step0117/manifest.json` as Git blobs without reserialization; readback SHA identities match 7de7761d2957217602c80d82fe8e1981c4167b89 and dd03e5d3131ea07f7220534d48af83a511c0a16c. All 157 prior operation IDs remain; three new exact lookups (`components.set`, `body.set`, `body.feature-suppress-when`) bring total to 160, nine geometry types, eleven categories. All four grant manifest blobs and their six schemas receive an independent fast identity witness. No product claim for newly documented operations.
+
+## Qualified Runtime MAIN
+
+Runtime PR #180 merged on DEV at 8c4a5dbe0d9db2ba380dacc295584039f7ba9de0. Permanent DEV run 47837100055 passed Linux and Windows; promotion #181 run 47838977321 reused that exact qualified tree. MAIN merge 09179e826d81de5a29ed687a77e02e8385f6ce8a has identical tree 17589336a27868f8a9ee79cd55f1742f44611490. Runtime Cargo.lock Git blob unchanged. Repin both consumer manifests and locks and CI together; no other lock identities change. Full integrated-preview remains mandatory.
+
+Linux text limitation: S117 upstream managed native host explicitly grants the trusted font directory. Remote's separate native launch path remains workspace-only, and its actual qualification inventory does not include Text2D. No claim of Remote text/font qualification, and no expanded guest permission. Address any additional native-only font grant with a separate real text/reopen witness; do not broaden WASM policy.
+
+## Generic actual WASM migration acceptance
+
+Linux run 47838140658 at exact S110 interim head afd5e40f passed with official SolidCraft 0.57.0: all 44 private cases (including 11 named cases and 7 generic cases), 9 actual owner/publication cases, and the existing actual editor path. Evidence artifact 16069237671. This validates the replacement of the legacy named qualification interface, not the new S117 dependency pin. Final integrated-preview uses qualified Runtime MAIN 09179e82 and requires both platforms. Text2D separate follow-up #278.

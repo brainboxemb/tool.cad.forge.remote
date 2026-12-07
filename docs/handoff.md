@@ -2,7 +2,11 @@
 
 Updated 2026-12-07. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
 
-## Current S110 project integration (#266/#268)
+## S117/0.57.0 integration candidate (#276)
+
+- Change 0276 / PR #277 targets accepted S117 `ff4778db8c7898c5bb766b2ff242d473e50cf3be` and the official checksum-pinned SolidCraft 0.57.0 host. Exact 160-operation/9-type reference, six independently reviewed native schema records, unchanged grants. Runtime MAIN `09179e826d81de5a29ed687a77e02e8385f6ce8a` qualified; intermediate native staging [47837039336](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47837039336) and Linux actual WASM [47838140658](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47838140658) passed with S110 and 0.57.0. Final S117 integrated gate pending. Text2D native host policy follow-up #278. Prior S110 portable artifact remains the last qualified integrated package until the full new gate passes. No public release or native fallback.
+
+## Qualified S110 project integration (#266/#268)
 
 - CBPF S110 `d17d63ae42947a008421ad4675164cb48761a9f5`, 157-operation reference. Explorer and Project Settings #269 integrated. Runtime ABI 3 and preprocessor on qualified MAIN; Remote #271 actual Linux multi-file Run qualified and integrated. Cross-platform durable baseline at `40ab65acd2d7ab72a8e742c31bacc84e0b726d31` passed [47701245698](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47701245698).
 - #272, Runtime MAIN `532e33b1745912a2e92c00ad57253cd08295c6af` (#175): paired application project validation passed [47704266868](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47704266868) at `2821c41e` on Linux and Windows, with ten actual binary cases (four project cases), unchanged permissions and separate Assistant observations. Restore fast; exact linked comparison acceptance remains separate.
