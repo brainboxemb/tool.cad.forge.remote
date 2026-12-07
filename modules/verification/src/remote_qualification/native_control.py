@@ -1068,11 +1068,13 @@ def main() -> None:
             second_tabs = cad(
                 "engine.execute", {"command": "document.list", "params": {}}
             )
-            assert {
+            expected_tabs = {
                 initial["document_id"],
                 after["document_id"],
                 second_revision["document_id"],
-            } <= {doc["document_id"] for doc in second_tabs["documents"]}, second_tabs
+            }
+            actual_tabs = {doc["document_id"] for doc in second_tabs["documents"]}
+            assert expected_tabs <= actual_tabs, second_tabs
             assert first_design_path.read_bytes() == first_design_bytes
             assert rpc("connection.status")["state"] == "connected"
             assert rpc("connection.status")["host_build"] == observed
