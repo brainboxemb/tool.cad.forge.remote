@@ -150,7 +150,7 @@ class StructureTests(unittest.TestCase):
             {"libxkbcommon-x11-dev", "xvfb", "mesa-vulkan-drivers"} <= packages
         )
 
-    def test_paired_preview_profiles_run_core_and_stub_before_expensive_preparation(self):
+    def test_paired_preview_profiles_run_stub_before_preparation(self):
         config = read_config(Path("build.yml"))
         actions = config["actions"]
         for profile in (
