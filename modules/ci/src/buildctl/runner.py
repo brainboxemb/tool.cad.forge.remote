@@ -648,29 +648,41 @@ class Build:
         self.report["preview"] = manifest
 
     def _prepare_wasm_guests(self) -> None:
-        # Separate timed/logged actions: the shared guest build may be expensive
-        # on a cold runner, and must not consume the consumer's build deadline.
+        # The pinned Runtime already has a combined profile for both real
+        # guest gates. Its resolver runs their common preparation only once.
+        report = self.runtime_path / "build/report.json"
+        retained = self.output / "shared-runtime-wasm-guests.json"
+        report.unlink(missing_ok=True)
+        retained.unlink(missing_ok=True)
         env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
-        self._command(
-            "wasm-cad-shared-guest",
-            sys.executable,
-            self.runtime_path / "modules/ci/run.py",
-            "--profile",
-            "wasmtime-staged-python",
-            "--action",
+        try:
+            self._command(
+                "wasm-cad-shared-guests",
+                sys.executable,
+                self.runtime_path / "modules/ci/run.py",
+                "--profile",
+                "wasmtime-staged-combined",
+                env=env,
+            )
+        finally:
+            # Retain the nested action timings, including an incomplete report
+            # on failure. Never treat a prior invocation as current evidence.
+            if report.is_file():
+                shutil.copyfile(report, retained)
+        proof = json.loads(retained.read_text(encoding="utf-8"))
+        expected = [
+            "validate",
+            "prepare-forge",
             "wasmtime-staged-python-build",
-            env=env,
-        )
-        self._command(
-            "wasm-cad-shared-source",
-            sys.executable,
-            self.runtime_path / "modules/ci/run.py",
-            "--profile",
-            "wasmtime-staged-source",
-            "--action",
             "wasmtime-staged-source-build",
-            env=env,
-        )
+        ]
+        if (
+            proof.get("profile") != "wasmtime-staged-combined"
+            or proof.get("result") != "passed"
+            or [row["name"] for row in proof["actions"]] != expected
+            or any(row["result"] != "passed" for row in proof["actions"])
+        ):
+            raise ValueError("Incomplete combined shared guest qualification")
 
     def _mcp_features(self):
         return (
