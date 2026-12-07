@@ -40,7 +40,8 @@ impl Parameters{
         if !identifier(name)||!name.ends_with(if length_unit{"_mm"}else{"_ratio"})||self.values.contains_key(name){return None;}
         let input=params.get("expression")?;
         let (scalar,original,uses,kind)=if let Some(n)=input.as_f64(){
-            (Scalar::new(length(n)?,length_unit)?,input.to_string(),BTreeSet::new(),if length_unit{"length"}else{"ratio"})
+            let (n,kind)=if length_unit&&n<=0.{(signed_length(n)?,"signed_length")}else{(length(n)?,if length_unit{"length"}else{"ratio"})};
+            (Scalar::new(n,length_unit)?,input.to_string(),BTreeSet::new(),kind)
         }else if length_unit{
             let original=input.as_str()?;
             let (n,uses)=expression(original,&self.values)?;
@@ -79,8 +80,12 @@ impl Parameters{
     }
 
     pub(super) fn point_expr(&self,v:&Value,refs:&mut BTreeSet<String>)->Option<()>{
+        self.coordinate_expr(v,3,refs)
+    }
+
+    pub(super) fn coordinate_expr(&self,v:&Value,dimensions:usize,refs:&mut BTreeSet<String>)->Option<()>{
         let rows=v.as_array()?;
-        if rows.len()!=3{return None;}
+        if rows.len()!=dimensions{return None;}
         for row in rows{
             if let Some(n)=row.as_f64(){bounded(n)?;continue;}
             let (n,used)=expression(row.as_str()?,&self.values)?;
@@ -141,6 +146,7 @@ fn identifier(s:&str)->bool{
         &&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')
 }
 fn length(n:f64)->Option<f64>{(n.is_finite()&&n>0.&&n<=MAX_DIM).then_some(n)}
+fn signed_length(n:f64)->Option<f64>{(n.is_finite()&&n.abs()<=MAX_DIM).then_some(n)}
 fn bounded(n:f64)->Option<f64>{(n.is_finite()&&n.abs()<=MAX_COORD).then_some(n)}
 
 fn expression(s:&str,values:&BTreeMap<String,Parameter>)->Option<(f64,BTreeSet<String>)>{
@@ -285,6 +291,22 @@ mod tests{
         ]{
             assert!(p.declaration(bad.as_object().unwrap(),&literal_grant()).is_none(),"{bad}");
         }
+    }
+    #[test]
+    fn signed_offsets_are_coordinates_not_positive_dimensions(){
+        let mut p=Parameters::default();
+        let args=json!({"name":"offset_mm","expression":-10,"unit":"mm"});
+        assert!(p.declaration(args.as_object().unwrap(),&literal_grant()).is_none());
+        let grant=vec![json!({"name":"identifier","expression":"signed_length","unit":"mm"})];
+        let d=p.declaration(args.as_object().unwrap(),&grant).unwrap();
+        p.confirm(d,&json!({"name":"offset_mm","unit":"mm","value":-10,"display_value":-10})).unwrap();
+        let mut refs=BTreeSet::new();
+        assert!(p.length_expr(&json!("offset_mm"),&mut refs).is_none());
+        assert!(p.length_ref(&json!("offset_mm"),&mut refs).is_none());
+        p.coordinate_expr(&json!(["offset_mm",0]),2,&mut refs).unwrap();
+        assert_eq!(refs,BTreeSet::from(["offset_mm".into()]));
+        assert!(p.coordinate_expr(&json!(["offset_mm",0,0]),2,&mut refs).is_none());
+        assert!(p.coordinate_expr(&json!(["unknown_mm",0]),2,&mut refs).is_none());
     }
     #[test]
     fn only_confirmed_lengths_and_actual_rows(){

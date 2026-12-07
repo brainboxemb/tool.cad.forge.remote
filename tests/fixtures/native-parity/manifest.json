@@ -89,6 +89,11 @@
           "name": "identifier",
           "expression": "length_expr",
           "unit": "mm"
+        },
+        {
+          "name": "identifier",
+          "expression": "signed_length",
+          "unit": "mm"
         }
       ]
     },
@@ -151,7 +156,7 @@
         {
           "transition": "draw",
           "fields": {
-            "points": "points2",
+            "points": "points2_expr",
             "closed": "bool"
           }
         }
@@ -165,9 +170,9 @@
         {
           "transition": "draw",
           "fields": {
-            "start": "point2",
-            "end": "point2",
-            "through": "point2",
+            "start": "point2_expr",
+            "end": "point2_expr",
+            "through": "point2_expr",
             "connect": "bool"
           }
         }
@@ -196,8 +201,8 @@
         {
           "transition": "draw",
           "fields": {
-            "center": "point2",
-            "corner": "point2"
+            "center": "point2_expr",
+            "corner": "point2_expr"
           }
         }
       ]
@@ -210,14 +215,14 @@
         {
           "transition": "draw",
           "fields": {
-            "center": "point2",
+            "center": "point2_expr",
             "diameter": "length_expr"
           }
         },
         {
           "transition": "draw",
           "fields": {
-            "center": "point2",
+            "center": "point2_expr",
             "radius": "length_expr"
           }
         }

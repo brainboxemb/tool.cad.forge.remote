@@ -182,7 +182,7 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
                 measure=Some(name.clone());
             }
             "create_parameter"=>{
-                if name!="parameters.add"||variants.is_empty()||variants.len()>3{return None;}
+                if name!="parameters.add"||variants.is_empty()||variants.len()>4{return None;}
                 for (i,variant) in variants.iter().enumerate(){
                     if variants[..i].contains(variant)||!valid_parameter_variant(variant){return None;}
                 }
@@ -242,7 +242,7 @@ fn valid_extrusion_variant(v:&Value)->bool{
 fn valid_parameter_variant(v:&Value)->bool{
     v.as_object().is_some_and(|row|row.len()==3)&&v["name"]=="identifier"&&matches!(
         (v["expression"].as_str(),v["unit"].as_str()),
-        (Some("length"|"length_expr"),Some("mm"))|(Some("ratio"),Some("")))
+        (Some("length"|"length_expr"|"signed_length"),Some("mm"))|(Some("ratio"),Some("")))
 }
 
 impl BodyDelta{

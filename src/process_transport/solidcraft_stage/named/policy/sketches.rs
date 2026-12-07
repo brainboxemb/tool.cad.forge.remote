@@ -149,6 +149,8 @@ impl Sketches{
             Some("identifier")=>v.as_str().is_some_and(valid_name),
             Some("principal_plane")=>matches!(v.as_str(),Some("XY"|"XZ"|"YZ")),
             Some("point2")=>point2(v),
+            Some("point2_expr")=>parameters.coordinate_expr(v,2,refs).is_some(),
+            Some("points2_expr")=>v.as_array().is_some_and(|a|(2..=MAX_POINTS).contains(&a.len())&&a.iter().all(|p|parameters.coordinate_expr(p,2,refs).is_some())),
             Some("points2")=>v.as_array().is_some_and(|a|(2..=MAX_POINTS).contains(&a.len())&&a.iter().all(point2)),
             Some("bool")=>v.is_boolean(),
             Some("curve_ref")=>self.active.and_then(|id|self.sketches.get(&id))
@@ -173,7 +175,7 @@ pub(super) fn valid_variant(name:&str,variant:&Value)->bool{
         Some("draw")=>name.starts_with("sketch.")&&!matches!(name,"sketch.create"|"sketch.finish"|"sketch.inspect")
             &&!fields.is_empty()&&fields.iter().all(|(key,kind)|valid_name(key)
                 &&!matches!(key.as_str(),"sketch"|"view"|"ids"|"id"|"document"|"path")
-                &&matches!(kind.as_str(),Some("point2"|"points2"|"bool"|"curve_ref"|"length"|"length_expr"))),
+                &&matches!(kind.as_str(),Some("point2"|"points2"|"point2_expr"|"points2_expr"|"bool"|"curve_ref"|"length"|"length_expr"))),
         _=>false,
     }
 }
