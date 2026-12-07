@@ -49,6 +49,8 @@ except RuntimeError:
         ("catalog-unsupported-expression",expression,0.,RunStatus::Denied,1),
         ("catalog-fresh-recovery",SOURCE,10.,RunStatus::Completed,5),
     ]{
+        let started=Instant::now();
+        println!("Private CAD case starting: {name}");
         let stage=NamedStage::start(cli,&grant,&schemas).map_err(super::debug)?;
         communication::begin();
         let (stage,run)=run_private(&mut runtime,source,name,stage)?;
@@ -82,7 +84,7 @@ except RuntimeError:
         };
         report["catalog_cases"].as_array_mut().unwrap().push(json!({"name":name,
             "metrics":metrics,"native":evidence,"trace":trace.as_json(),"published":false}));
-        println!("Actual authored catalog Runtime verified: {name}");
+        println!("Actual authored catalog Runtime verified: {name} ({:.3}s)",started.elapsed().as_secs_f64());
     }
     Ok(())
 }

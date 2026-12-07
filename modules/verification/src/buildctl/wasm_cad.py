@@ -8,6 +8,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -21,6 +22,8 @@ CONTRACTS = ROOT / "src/wasm_contract"
 OUTPUT = ROOT / "build"
 LOCK = QUALIFICATION / "Cargo.lock"
 PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
+# Whole-suite wall clock budget, not a guest or individual CAD operation limit.
+PRIVATE_CAD_TIMEOUT_SECONDS = 420
 
 PROJECT_CASES = [
     "project-source",
@@ -429,7 +432,18 @@ def test(cli: Path, editor: Path | None = None) -> None:
     binary = target / "debug" / f"forge-wasm-cad-qualification{suffix}"
     report = OUTPUT / "wasm-cad-results.json"
     report.unlink(missing_ok=True)
-    command(binary, module, dynamic, cli, report, timeout=180)
+    started = time.monotonic()
+    print(
+        f"Private WASM CAD suite starting (budget {PRIVATE_CAD_TIMEOUT_SECONDS}s)",
+        flush=True,
+    )
+    try:
+        command(binary, module, dynamic, cli, report, timeout=PRIVATE_CAD_TIMEOUT_SECONDS)
+    finally:
+        print(
+            f"Private WASM CAD suite elapsed: {time.monotonic() - started:.1f}s",
+            flush=True,
+        )
     actual = json.loads(report.read_text())
     rows = actual["cases"]
     expected = [

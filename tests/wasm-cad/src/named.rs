@@ -72,6 +72,8 @@ except RuntimeError:
         ("named-peer-error",box_source,Fault::PeerError,Some(Failure::Host),1,0,0),
         ("named-fresh-recovery",sphere_source,Fault::None,None,2,2,2),
     ] {
+        let started=Instant::now();
+        println!("Private CAD case starting: {name}");
         let stage=NamedStage::start(cli,&contract,&schemas).map_err(|e|format!("{name}: actual backend admission: {e:?}"))?;
         let deadline=Instant::now()+Duration::from_secs(15);
         let run=host.run_named(source.as_bytes(),Peer{stage,fault,native_trace:vec![]})?;
@@ -96,7 +98,7 @@ except RuntimeError:
             "failure":expected.map(|f|format!("{f:?}")),"finished":success,"calls":calls,"delivered":delivered,
             "native_calls":native_calls,"injected_fault":(fault!=Fault::None).then(||format!("{fault:?}")),
             "native_trace":trace,"native":evidence,"guest":guest,"published":false,"fuel_used":run.fuel_used}));
-        println!("Actual named WASM CAD verified: {name}");
+        println!("Actual named WASM CAD verified: {name} ({:.3}s)",started.elapsed().as_secs_f64());
     }
     qualify_consumer_admission(cli,&contract,&schemas,report)?;
     Ok(())
@@ -111,6 +113,8 @@ fn qualify_consumer_admission(cli:&Path,contract:&Value,schemas:&BTreeMap<String
     let remaining=Duration::from_secs(5);
     report["consumer_admission_cases"]=json!([]);
     for name in ["unknown-before-create","unknown-after-create","duplicate-body","fresh-recovery"]{
+        let started=Instant::now();
+        println!("Private CAD case starting: {name}");
         let mut stage=NamedStage::start(cli,contract,schemas).map_err(super::debug)?;
         if name!="unknown-before-create"{
             stage.call("solid.box",&box_params,remaining).map_err(super::debug)?;
@@ -138,7 +142,7 @@ fn qualify_consumer_admission(cli:&Path,contract:&Value,schemas:&BTreeMap<String
         if evidence["published"]!=false{return Err("Direct consumer fixture published".into());}
         report["consumer_admission_cases"].as_array_mut().unwrap().push(json!({
             "name":name,"native":evidence,"published":false}));
-        println!("Actual direct consumer admission verified: {name}");
+        println!("Actual direct consumer admission verified: {name} ({:.3}s)",started.elapsed().as_secs_f64());
     }
     Ok(())
 }
@@ -448,6 +452,8 @@ except RuntimeError:
         ("generic-partial-denial",partial,RunStatus::Denied,2,1,None),
         ("generic-fresh-recovery",sphere_source,RunStatus::Completed,2,2,Some("named-sphere")),
     ]{
+        let started=Instant::now();
+        println!("Private CAD case starting: {name}");
         let stage=NamedStage::start(cli,&contract,&schemas).map_err(super::debug)?;
         communication::begin();
         let (stage,run)=run_private(&mut runtime,source,name,stage)?;
@@ -474,7 +480,7 @@ except RuntimeError:
         };
         report["generic_cases"].as_array_mut().unwrap().push(json!({"name":name,
             "metrics":metrics_json(&run),"native":evidence,"trace":trace.as_json(),"published":false}));
-        println!("Actual generic public Runtime CAD verified: {name}");
+        println!("Actual generic public Runtime CAD verified: {name} ({:.3}s)",started.elapsed().as_secs_f64());
     }
     Ok(())
 }

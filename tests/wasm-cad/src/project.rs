@@ -30,6 +30,8 @@ pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),Strin
             entry_source,import_paths:&paths,buffers});
     report["project_cases"]=json!([]);
     for (name,width,overlay) in [("project-source",10.,false),("project-helper-overlay",15.,true)]{
+        let started=Instant::now();
+        println!("Private CAD case starting: {name}");
         let buffers=if overlay{BTreeMap::from([(helper_path.clone(),helper.replace("Box(10,","Box(15,"))])}else{BTreeMap::new()};
         let prepared=prepare_input(entry,&buffers)?;
         if prepared.files.len()!=2||prepared.source.modules().len()!=1{return Err("Unexpected exact project closure".into());}
@@ -57,8 +59,10 @@ pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),Strin
         }
         report["project_cases"].as_array_mut().unwrap().push(json!({"name":name,"volume_mm3":volume,
             "metrics":metrics,"native":saved,"published":false}));
-        println!("Actual shared WASM project CAD verified: {name}, {volume} mm³");
+        println!("Actual shared WASM project CAD verified: {name}, {volume} mm³ ({:.3}s)",started.elapsed().as_secs_f64());
     }
+    let started=Instant::now();
+    println!("Private CAD case starting: project-missing-import");
     let missing=prepare_input("from MissingHelper import make\nmodel = make()\n",&BTreeMap::new())
         .expect_err("missing import must fail before CAD stage");
     if !missing.contains("MissingHelper")||fs::read_to_string(&helper_path).map_err(super::string)?!=helper
@@ -66,5 +70,6 @@ pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),Strin
         return Err("Missing import or original source preservation mismatch".into());
     }
     report["project_cases"].as_array_mut().unwrap().push(json!({"name":"project-missing-import","prepared":false,"cad_started":false,"published":false}));
+    println!("Actual shared WASM project CAD verified: project-missing-import ({:.3}s)",started.elapsed().as_secs_f64());
     Ok(())
 }

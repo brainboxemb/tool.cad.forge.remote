@@ -58,6 +58,7 @@ fn main(){
 }
 
 fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+    println!("Private CAD group starting: fixed guest");
     let bytes=fs::read(module).map_err(string)?;
     let mut host=FixedPythonHost::new(&bytes)?;
     let binding=DesktopBinding{document_id:"fixed-original".into(),revision:7};
@@ -69,6 +70,8 @@ fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         ("stale-binding",0,2,2,Some(Failure::Stale),true),
         ("fresh-recovery",8,2,2,None,false),
     ]{
+        let started=Instant::now();
+        println!("Private CAD case starting: {name}");
         let stage=BoxStage::start(cli).map_err(debug)?;
         let deadline=Instant::now()+Duration::from_secs(15);
         let run=host.run(index,binding.clone(),RealPeer{stage})?;
@@ -101,12 +104,13 @@ fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         report["cases"].as_array_mut().unwrap().push(json!({"name":name,"attempts":attempts,"calls":calls,
             "authorized":authorized,"failure":expected.map(|f|format!("{f:?}")),"fuel_used":run.fuel_used,
             "native":evidence,"published":false}));
-        println!("Actual shared WASM CAD verified: {name}");
+        println!("Actual shared WASM CAD verified: {name} ({:.3}s)",started.elapsed().as_secs_f64());
     }
     Ok(())
 }
 
 fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+    println!("Private CAD group starting: dynamic guest");
     let bytes=fs::read(module).map_err(string)?;
     let mut host=SourcePythonHost::new(&bytes)?;
     let binding=DesktopBinding{document_id:"source-original".into(),revision:9};
@@ -124,6 +128,8 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         ("source-stale",second,"OtherBody",1071.0,Some(Failure::Stale),true),
         ("source-fresh-recovery",second,"OtherBody",1071.0,None,false),
     ]{
+        let started=Instant::now();
+        println!("Private CAD case starting: {name}");
         let stage=BoxStage::start(cli).map_err(debug)?;
         let deadline=Instant::now()+Duration::from_secs(15);
         let run=host.run(source.as_bytes(),binding.clone(),RealPeer{stage})?;
@@ -159,11 +165,13 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         report["cases"].as_array_mut().unwrap().push(json!({"name":name,"calls":calls,
             "authorized":authorized,"failure":expected.map(|f|format!("{f:?}")),"fuel_used":run.fuel_used,
             "native":evidence,"published":false}));
-        println!("Actual dynamic WASM CAD verified: {name}");
+        println!("Actual dynamic WASM CAD verified: {name} ({:.3}s)",started.elapsed().as_secs_f64());
     }
     // The current Box/measure contract does not yet support symbolic
     // parameter publication. Keep the previously failing source as an
     // explicit unsupported-capability observation, not a hidden regression.
+    let started=Instant::now();
+    println!("Private CAD case starting: source-symbolic-unsupported");
     let stage=BoxStage::start(cli).map_err(debug)?;
     let run=host.run(symbolic.as_bytes(),binding.clone(),RealPeer{stage})?;
     let guest=run.guest?;
@@ -174,11 +182,15 @@ fn qualify_source(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
         "name":"source-symbolic-unsupported","attempts":state.attempts,"calls":state.peer_calls,
         "delivered":state.delivered,"failure":format!("{failure:?}"),"guest_ok":guest["ok"],
         "authorized":false,"published":false,"native":evidence,"fuel_used":run.fuel_used}));
-    println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {}",
-        state.attempts,state.peer_calls,state.delivered);
+    println!("Actual dynamic WASM CAD observed symbolic source unsupported: {failure:?}, attempts {}, peer {}, delivered {} ({:.3}s)",
+        state.attempts,state.peer_calls,state.delivered,started.elapsed().as_secs_f64());
+    println!("Private CAD group starting: named and consumer admission");
     named::qualify(&mut host,cli,report)?;
+    println!("Private CAD group starting: generic Runtime");
     named::qualify_generic(module,cli,report)?;
+    println!("Private CAD group starting: authored catalog");
     catalog::qualify(module,cli,report)?;
+    println!("Private CAD group starting: project imports");
     project::qualify(module,cli,report)
 
 }
