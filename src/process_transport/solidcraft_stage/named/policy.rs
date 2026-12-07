@@ -353,6 +353,70 @@ mod tests{
         assert!(matches!(p.admit("solid.box",&symbolic),Err(StageFailure::Policy)));
     }
     #[test]
+    fn native_parametric_box_uses_typed_owned_ratios_and_lengths(){
+        let mut m:Value=serde_json::from_str(include_str!("../../../wasm_editor_contract/manifest.json")).unwrap();
+        let ratio=json!({"name":"scale_ratio","unit":"","expression":2});
+        let mut literal=StagePolicy::new(&m).unwrap();
+        assert!(matches!(literal.admit("parameters.add",&ratio),Err(StageFailure::Policy)));
+        let width=json!({"name":"width_mm","unit":"mm","expression":60});
+        let a=literal.admit("parameters.add",&width).unwrap();
+        literal.accept(a,&json!({"name":"width_mm","unit":"mm","value":60,"display_value":60})).unwrap();
+        let derived=json!({"name":"inner_mm","unit":"mm","expression":"(width_mm - 6 mm)"});
+        assert!(matches!(literal.admit("parameters.add",&derived),Err(StageFailure::Policy)));
+        m["commands"]["parameters.add"]["variants"].as_array_mut().unwrap().extend([
+            json!({"name":"identifier","expression":"ratio","unit":""}),
+            json!({"name":"identifier","expression":"length_expr","unit":"mm"}),
+        ]);
+        m["commands"]["solid.box"]["variants"].as_array_mut().unwrap().push(
+            json!({"length":"length_expr","width":"length_expr","height":"length_expr","center":"point_expr"}));
+        let mut p=StagePolicy::new(&m).unwrap();
+        for (name,unit,n) in [("width_mm","mm",60.),("wall_mm","mm",3.),("height_mm","mm",10.),("scale_ratio","",2.)]{
+            let args=json!({"name":name,"unit":unit,"expression":n});
+            let a=p.admit("parameters.add",&args).unwrap();
+            assert_eq!(p.accept(a,&json!({"name":name,"unit":"deg","value":n,"display_value":n})),Err(StageFailure::Backend));
+            let a=p.admit("parameters.add",&args).unwrap();
+            p.accept(a,&json!({"name":name,"unit":unit,"value":n,"display_value":n})).unwrap();
+        }
+        let derived=json!({"name":"inner_mm","unit":"mm","expression":"(width_mm - (2 * wall_mm))"});
+        for bad in ["width_mm + scale_ratio","width_mm * height_mm","unknown_mm","inner_mm","scale_ratio","width_mm / 0"]{
+            let mut args=derived.clone();args["expression"]=json!(bad);
+            assert!(matches!(p.admit("parameters.add",&args),Err(StageFailure::Policy)),"{bad}");
+        }
+        let a=p.admit("parameters.add",&derived).unwrap();
+        p.accept(a,&json!({"name":"inner_mm","unit":"mm","value":54,"display_value":54})).unwrap();
+        // Both existing native request shape (inlined derived value) and
+        // upstream connector fixture (named derived value) must be admitted.
+        let mut box_args=json!({"length":"(width_mm - (2 * wall_mm))",
+            "width":"((width_mm + (width_mm - (2 * wall_mm))) / 2)",
+            "height":"((height_mm / 2) * scale_ratio)",
+            "center":[0,0,0],"body_name":"Box","operation":"new"});
+        assert!(p.admit("solid.box",&box_args).is_ok());
+        box_args["length"]=json!("inner_mm");
+        box_args["width"]=json!("((width_mm + inner_mm) / 2)");
+        for bad in ["scale_ratio","width_mm * height_mm","unknown_mm","width_mm / 0","width_mm * 1000"]{
+            let mut args=box_args.clone();args["height"]=json!(bad);
+            assert!(matches!(p.admit("solid.box",&args),Err(StageFailure::Policy)),"{bad}");
+        }
+        let a=p.admit("solid.box",&box_args).unwrap();
+        p.accept(a,&creation_reply("Box",&["Box"])).unwrap();
+        let table=json!({"parameters":[
+            {"source":"user","name":"width_mm","unit":"mm","value":60,"display_value":60,"error":null,"expression":"60","uses":[],"used_by":["inner_mm","d2"]},
+            {"source":"user","name":"wall_mm","unit":"mm","value":3,"display_value":3,"error":null,"expression":"3","uses":[],"used_by":["inner_mm"]},
+            {"source":"user","name":"height_mm","unit":"mm","value":10,"display_value":10,"error":null,"expression":"10","uses":[],"used_by":["d3"]},
+            {"source":"user","name":"scale_ratio","unit":"","value":2,"display_value":2,"error":null,"expression":"2","uses":[],"used_by":["d3"]},
+            {"source":"user","name":"inner_mm","unit":"mm","value":54,"display_value":54,"error":null,"expression":"(width_mm-(2*wall_mm))","uses":["width_mm","wall_mm"],"used_by":["d1","d2"]}
+        ]});
+        let observed=p.parameter_snapshot(&table).unwrap();
+        assert_eq!(observed["inner_mm"]["uses"],json!(["wall_mm","width_mm"]));
+        assert_eq!(observed["scale_ratio"]["unit"],"");
+        for (index,key,value) in [(4,"expression",json!("54")),(4,"uses",json!(["width_mm"])),
+            (1,"used_by",json!([])),(3,"unit",json!("mm")),(0,"value",json!(61))]{
+            let mut bad=table.clone();bad["parameters"][index][key]=value;
+            assert!(p.parameter_snapshot(&bad).is_none(),"{key}");
+        }
+        assert!(matches!(p.admit("parameters.add",&derived),Err(StageFailure::Sequence)));
+    }
+    #[test]
     fn generic_body_effects_require_exact_owned_inventory_deltas(){
         let mut m=manifest();
         // An arbitrary reviewed native command exercises the policy; no shape dispatch.

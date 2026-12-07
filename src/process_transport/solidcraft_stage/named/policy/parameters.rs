@@ -16,7 +16,7 @@ struct Parameter{
     expression:String,
     uses:BTreeSet<String>,
 }
-pub(super) struct Declaration{
+pub(in crate::process_transport::solidcraft_stage::named) struct Declaration{
     name:String,
     parameter:Parameter,
 }
