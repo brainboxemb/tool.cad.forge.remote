@@ -508,6 +508,77 @@ mod tests{
         }
         assert!(matches!(p.admit("parameters.add",&derived),Err(StageFailure::Sequence)));
     }
+
+    fn parity_policy()->StagePolicy{
+        let m:Value=serde_json::from_str(include_str!("../../../../tests/fixtures/native-parity/manifest.json")).unwrap();
+        StagePolicy::new(&m).unwrap()
+    }
+    fn exchange(p:&mut StagePolicy,name:&str,args:Value,reply:Value){
+        let admission=p.admit(name,&args).unwrap_or_else(|e|panic!("{name}: {args}: {e:?}"));
+        p.accept(admission,&reply).unwrap_or_else(|e|panic!("{name}: {reply}: {e:?}"));
+    }
+    #[test]
+    fn native_path_replay_owns_curves_sketch_and_extruded_body(){
+        // Request shapes and returned identities from the S117 path_mixed
+        // connector fixture; this is a policy test, not real CAD geometry.
+        let mut p=parity_policy();
+        let create=json!({"name":"Profile1","plane":"XY"});
+        let line=json!({"points":[[0,0],[60,0]],"closed":false});
+        assert!(p.admit("sketch.line",&line).is_err());
+        let a=p.admit("sketch.create",&create).unwrap();
+        assert_eq!(p.accept(a,&json!({"sketch":71,"name":"Profile1","projected":"foreign"})),Err(StageFailure::Backend));
+        exchange(&mut p,"sketch.create",create.clone(),json!({"sketch":71,"name":"Profile1"}));
+        assert!(p.admit("sketch.create",&create).is_err());
+        assert!(p.admit("solid.box",&json!({"length":1,"width":2,"height":3,"center":[0,0,0],"body_name":"Box","operation":"new"})).is_err());
+        exchange(&mut p,"sketch.line",line.clone(),json!({"curves":["q9"]}));
+        let a=p.admit("sketch.line",&line).unwrap();
+        assert_eq!(p.accept(a,&json!({"curves":["q9"]})),Err(StageFailure::Backend));
+        exchange(&mut p,"sketch.arc.three_point",json!({"start":[60,0],"end":[60,20],"through":[65,10],"connect":true}),json!({"curves":["arc73"]}));
+        exchange(&mut p,"sketch.line",json!({"points":[[60,20],[20,20],[20,40],[0,40],[0,0]],"closed":false}),json!({"curves":["z4","z19","z31","z5"]}));
+        assert!(p.admit("sketch.fillet",&json!({"a":"z4","b":"foreign","radius":2})).is_err());
+        exchange(&mut p,"sketch.fillet",json!({"a":"z4","b":"z19","radius":2}),json!({"curves":["f12"]}));
+        exchange(&mut p,"sketch.fillet",json!({"a":"z19","b":"z31","radius":5}),json!({"curves":["f21"]}));
+        let extrude=json!({"sketch":71,"distance":10,"direction":"positive","operation":"new"});
+        assert!(p.admit("solid.extrude",&extrude).is_err());
+        let a=p.admit("sketch.finish",&json!({})).unwrap();
+        assert_eq!(p.accept(a,&json!({"sketch":72,"profiles":1})),Err(StageFailure::Backend));
+        exchange(&mut p,"sketch.finish",json!({}),json!({"sketch":71,"profiles":1}));
+        let curves=["q9","arc73","z4","z19","z31","z5","f12","f21"].map(|id|json!({"id":id}));
+        let mut observed=json!({"id":71,"curves":curves});
+        observed["curves"].as_array_mut().unwrap().push(json!({"id":"foreign"}));
+        let a=p.admit("sketch.inspect",&json!({"sketch":71})).unwrap();
+        assert_eq!(p.accept(a,&observed),Err(StageFailure::Backend));
+        observed["curves"].as_array_mut().unwrap().pop();
+        exchange(&mut p,"sketch.inspect",json!({"sketch":71}),observed);
+        let mut foreign=extrude.clone();foreign["sketch"]=json!(72);
+        assert!(p.admit("solid.extrude",&foreign).is_err());
+        let a=p.admit("solid.extrude",&extrude).unwrap();
+        assert_eq!(p.accept(a,&json!({"feature":71,"created_bodies":["ObservedBody"],"changed_bodies":[],"removed_bodies":[],"bodies":["ObservedBody"]})),Err(StageFailure::Backend));
+        exchange(&mut p,"solid.extrude",extrude.clone(),json!({"feature":93,"created_bodies":["ObservedBody"],"changed_bodies":[],"removed_bodies":[],"bodies":["ObservedBody"]}));
+        assert_eq!(p.bodies(),&BTreeSet::from(["ObservedBody".into()]));
+        assert!(parity_policy().admit("solid.extrude",&extrude).is_err());
+        assert!(p.admit("solid.extrude",&json!({"sketch":71,"direction":"negative","operation":"cut","through_all":true,"targets":["Foreign"]})).is_err());
+        exchange(&mut p,"solid.extrude",json!({"sketch":71,"direction":"negative","operation":"cut","through_all":true,"targets":["ObservedBody"]}),json!({"feature":94,"created_bodies":[],"changed_bodies":["ObservedBody"],"removed_bodies":[],"bodies":["ObservedBody"]}));
+        exchange(&mut p,"inspect.measure",json!({}),json!({"body_count":1,"bodies":[{"name":"ObservedBody"}]}));
+        assert!(p.finished());
+    }
+    #[test]
+    fn native_round_boss_and_cut_reuse_existing_owned_body_policy(){
+        let mut p=parity_policy();
+        exchange(&mut p,"solid.box",json!({"length":60,"width":40,"height":10,"corner":[-30,-20,-5],"operation":"new","body_name":"Box"}),creation_reply("Box",&["Box"]));
+        for operation in ["join","cut"]{
+            let args=json!({"diameter":10,"height":20,"base":[0,0,-10],"axis":"Z","operation":operation,"targets":["Box"]});
+            for bad in [json!(["Foreign"]),json!(["*"]),json!(["Box","Box"])]{
+                let mut changed=args.clone();changed["targets"]=bad;
+                assert!(p.admit("solid.cylinder",&changed).is_err());
+            }
+            let mut implicit=args.clone();implicit["all_bodies_touched"]=json!(true);
+            assert!(p.admit("solid.cylinder",&implicit).is_err());
+            exchange(&mut p,"solid.cylinder",args,json!({"created_bodies":[],"changed_bodies":["Box"],"removed_bodies":[],"bodies":["Box"]}));
+        }
+        assert_eq!(p.bodies(),&BTreeSet::from(["Box".into()]));
+    }
+
     #[test]
     fn generic_body_effects_require_exact_owned_inventory_deltas(){
         let mut m=manifest();

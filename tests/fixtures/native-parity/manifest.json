@@ -1,0 +1,314 @@
+{
+  "schema": 1,
+  "backend_version": "0.57.0",
+  "registry_sha256": "a992001ad914f9ea473809f5992594675bad5b1c607563719c0d65d92a6f1ded",
+  "reference_revision": "ccc943d1c0678ccd9431bc8f00ee84a6b420b40e",
+  "commands": {
+    "solid.box": {
+      "effect": "body_mutation",
+      "blob": "e10ee913d1286739c2d7809e40e2a7a369446d71",
+      "bytes": 11939,
+      "variants": [
+        {
+          "transition": "create",
+          "operation": "new",
+          "fields": {
+            "length": "length_expr",
+            "width": "length_expr",
+            "height": "length_expr",
+            "center": "point_expr"
+          }
+        },
+        {
+          "transition": "create",
+          "operation": "new",
+          "fields": {
+            "length": "length",
+            "width": "length",
+            "height": "length",
+            "corner": "point"
+          }
+        },
+        {
+          "transition": "change",
+          "operation": "join",
+          "fields": {
+            "length": "length",
+            "width": "length",
+            "height": "length",
+            "corner": "point"
+          }
+        },
+        {
+          "transition": "change",
+          "operation": "cut",
+          "fields": {
+            "length": "length",
+            "width": "length",
+            "height": "length",
+            "corner": "point"
+          }
+        }
+      ]
+    },
+    "solid.sphere": {
+      "effect": "create_body",
+      "blob": "59dd206624bd6d90b8278c92173f921c19c3b1ee",
+      "bytes": 10675,
+      "variants": [
+        {
+          "radius": "length",
+          "center": "point"
+        }
+      ]
+    },
+    "inspect.measure": {
+      "effect": "measure",
+      "blob": "ccb89586a9bd751564db27014188ad2e59d6c2da",
+      "bytes": 32728,
+      "variants": [
+        {}
+      ]
+    },
+    "parameters.add": {
+      "effect": "create_parameter",
+      "blob": "4f1ffdfe544366944e7dd2610e8b94e502733484",
+      "bytes": 5769,
+      "variants": [
+        {
+          "name": "identifier",
+          "expression": "length",
+          "unit": "mm"
+        },
+        {
+          "name": "identifier",
+          "expression": "ratio",
+          "unit": ""
+        },
+        {
+          "name": "identifier",
+          "expression": "length_expr",
+          "unit": "mm"
+        }
+      ]
+    },
+    "solid.cylinder": {
+      "effect": "body_mutation",
+      "blob": "d43c3d2c2ac2b917ba395720add54781aa1aba48",
+      "bytes": 14942,
+      "variants": [
+        {
+          "transition": "create",
+          "operation": "new",
+          "fields": {
+            "diameter": "length_expr",
+            "height": "length_expr",
+            "base": "point_expr",
+            "axis": "axis"
+          }
+        },
+        {
+          "transition": "change",
+          "operation": "join",
+          "fields": {
+            "diameter": "length_expr",
+            "height": "length_expr",
+            "base": "point_expr",
+            "axis": "axis"
+          }
+        },
+        {
+          "transition": "change",
+          "operation": "cut",
+          "fields": {
+            "diameter": "length_expr",
+            "height": "length_expr",
+            "base": "point_expr",
+            "axis": "axis"
+          }
+        }
+      ]
+    },
+    "sketch.create": {
+      "effect": "sketch",
+      "blob": "9378a2101f3787fd76010520afb8b9e6fa38c0b3",
+      "bytes": 16862,
+      "variants": [
+        {
+          "transition": "create",
+          "fields": {
+            "name": "identifier",
+            "plane": "principal_plane"
+          }
+        }
+      ]
+    },
+    "sketch.line": {
+      "effect": "sketch",
+      "blob": "737425cd4dc97e52a65afad00c8053d0f950541d",
+      "bytes": 13288,
+      "variants": [
+        {
+          "transition": "draw",
+          "fields": {
+            "points": "points2",
+            "closed": "bool"
+          }
+        }
+      ]
+    },
+    "sketch.arc.three_point": {
+      "effect": "sketch",
+      "blob": "e0b2c8fa4204bfcbcbc95179526b8509817ccf5a",
+      "bytes": 11919,
+      "variants": [
+        {
+          "transition": "draw",
+          "fields": {
+            "start": "point2",
+            "end": "point2",
+            "through": "point2",
+            "connect": "bool"
+          }
+        }
+      ]
+    },
+    "sketch.fillet": {
+      "effect": "sketch",
+      "blob": "35d00a12f17f5d88d4a38a8fbbfc1dc0cb7c41a5",
+      "bytes": 11746,
+      "variants": [
+        {
+          "transition": "draw",
+          "fields": {
+            "a": "curve_ref",
+            "b": "curve_ref",
+            "radius": "length_expr"
+          }
+        }
+      ]
+    },
+    "sketch.rectangle.center": {
+      "effect": "sketch",
+      "blob": "30cfa08c504764122d3954fd5a57f0bddb5225f2",
+      "bytes": 15019,
+      "variants": [
+        {
+          "transition": "draw",
+          "fields": {
+            "center": "point2",
+            "corner": "point2"
+          }
+        }
+      ]
+    },
+    "sketch.circle.center": {
+      "effect": "sketch",
+      "blob": "b73a4c4b2b2500b096073dbc4fe2e8277b852bd5",
+      "bytes": 13058,
+      "variants": [
+        {
+          "transition": "draw",
+          "fields": {
+            "center": "point2",
+            "diameter": "length_expr"
+          }
+        },
+        {
+          "transition": "draw",
+          "fields": {
+            "center": "point2",
+            "radius": "length_expr"
+          }
+        }
+      ]
+    },
+    "sketch.finish": {
+      "effect": "sketch",
+      "blob": "ed02b2528a9362130b5536c860b681119d0d6dfc",
+      "bytes": 5768,
+      "variants": [
+        {
+          "transition": "finish",
+          "fields": {}
+        }
+      ]
+    },
+    "sketch.inspect": {
+      "effect": "sketch",
+      "blob": "d7da487296651b98700abd44f000e561341cc965",
+      "bytes": 32121,
+      "variants": [
+        {
+          "transition": "inspect",
+          "fields": {
+            "sketch": "sketch_ref"
+          }
+        }
+      ]
+    },
+    "solid.extrude": {
+      "effect": "sketch_extrusion",
+      "blob": "47f2866fee87b8ad09fec80b23d3e94b85949a67",
+      "bytes": 46431,
+      "variants": [
+        {
+          "transition": "create",
+          "operation": "new",
+          "fields": {
+            "sketch": "sketch_ref",
+            "distance": "length_expr",
+            "direction": "direction"
+          }
+        },
+        {
+          "transition": "create",
+          "operation": "new",
+          "fields": {
+            "sketch": "sketch_ref",
+            "distance": "length_expr",
+            "direction": "direction",
+            "body_name": "identifier"
+          }
+        },
+        {
+          "transition": "create",
+          "operation": "new",
+          "fields": {
+            "sketch": "sketch_ref",
+            "distance": "length_expr",
+            "direction": "direction",
+            "taper": "angle"
+          }
+        },
+        {
+          "transition": "change",
+          "operation": "cut",
+          "fields": {
+            "sketch": "sketch_ref",
+            "direction": "direction",
+            "through_all": "true"
+          }
+        },
+        {
+          "transition": "change",
+          "operation": "cut",
+          "fields": {
+            "sketch": "sketch_ref",
+            "direction": "direction",
+            "distance": "length_expr"
+          }
+        },
+        {
+          "transition": "change",
+          "operation": "join",
+          "fields": {
+            "sketch": "sketch_ref",
+            "direction": "direction",
+            "distance": "length_expr"
+          }
+        }
+      ]
+    }
+  }
+}
