@@ -438,7 +438,9 @@ def test(cli: Path, editor: Path | None = None) -> None:
         flush=True,
     )
     try:
-        command(binary, module, dynamic, cli, report, timeout=PRIVATE_CAD_TIMEOUT_SECONDS)
+        command(
+            binary, module, dynamic, cli, report, timeout=PRIVATE_CAD_TIMEOUT_SECONDS
+        )
     finally:
         print(
             f"Private WASM CAD suite elapsed: {time.monotonic() - started:.1f}s",
