@@ -14,8 +14,8 @@ from buildctl.wasm_cad import (
     digest,
     verify_integrated_preview,
 )
-from remote_qualification.desktop_controls import stable_center
-from remote_qualification.wasm_editor import wait_for_connection
+from remote_qualification.desktop_controls import stable_center, wait_for_hover
+from remote_qualification.wasm_editor import project_observation, wait_for_connection
 
 
 class IntegratedPreviewTests(unittest.TestCase):
@@ -186,6 +186,58 @@ class LocalControlTests(unittest.TestCase):
                     {"document_id": "original", "revision": "7"},
                     1,
                 )
+
+    def test_hover_requires_fresh_frame_exact_enabled_target(self):
+        rect = {"x": 10, "y": 20, "width": 40, "height": 10}
+        control = {
+            "command": "ui.project_settings",
+            "enabled": True,
+            "hovered": True,
+            "rect": rect,
+        }
+        frames = [
+            {"frame": 3, "controls": [control]},
+            {"frame": 4, "controls": [dict(control, hovered=False)]},
+            {"frame": 5, "controls": [dict(control, enabled=False)]},
+            {"frame": 6, "controls": [dict(control, rect=dict(rect, x=20))]},
+            {"frame": 7, "controls": [control, control]},
+            {"frame": 8, "controls": [control]},
+        ]
+        seen = []
+
+        def state(_):
+            value = frames[len(seen)]
+            seen.append(value["frame"])
+            return value
+
+        with patch("remote_qualification.desktop_controls.time.sleep"):
+            wait_for_hover(state, "ui.project_settings", (30, 25), 3)
+        self.assertEqual(seen, [3, 4, 5, 6, 7, 8])
+
+    def test_project_failure_observation_excludes_source_and_payloads(self):
+        state = {
+            "frame": 4,
+            "project": {"visible": True, "busy": True},
+            "explorer": {"loaded": False},
+            "file_busy": False,
+            "output_tab": "output",
+            "source": "not for diagnostics",
+            "communication": "not for diagnostics",
+            "controls": [
+                {
+                    "command": "ui.project_settings",
+                    "enabled": True,
+                    "hovered": True,
+                    "rect": {},
+                    "source": "not for diagnostics",
+                },
+                {"command": "editor.set_source", "enabled": True},
+            ],
+        }
+        result = project_observation(state)
+        self.assertEqual(len(result["controls"]), 1)
+        self.assertNotIn("not for diagnostics", json.dumps(result))
+        self.assertTrue(result["project"]["busy"])
 
     def test_stable_center_requires_one_enabled_target_on_distinct_frames(self):
         rect = {"x": 10, "y": 20, "width": 40, "height": 10}

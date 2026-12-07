@@ -61,7 +61,7 @@ pub fn show_project(ui:&mut egui::Ui,workspace:&Workspace,root:Option<&std::path
         ui.strong(project_label(service.as_deref(),workspace));
         let r=ui.add_enabled(supported&&!blocked&&!running,egui::Button::new("Validate project"))
             .on_hover_text("Check the entry and its imports in the isolated Runtime without executing CAD.");
-        controls.push(json!({"command":"ui.validate_project","enabled":r.enabled(),
+        controls.push(json!({"command":"ui.validate_project","enabled":r.enabled(),"hovered":r.hovered(),
             "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
         if r.clicked(){
             let result=forge_cad_remote::project::ProjectInputs::capture(workspace,root)

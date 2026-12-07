@@ -288,7 +288,7 @@ impl Editor {
 
 fn record(controls: &mut Vec<serde_json::Value>, id: &str, response: &egui::Response) {
     if response.rect.is_positive() {
-        controls.push(json!({"command":id,"enabled":response.enabled(),
+        controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
             "rect":{"x":response.rect.min.x,"y":response.rect.min.y,"width":response.rect.width(),"height":response.rect.height()}}));
     }
 }

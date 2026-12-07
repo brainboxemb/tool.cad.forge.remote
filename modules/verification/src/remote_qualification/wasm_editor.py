@@ -53,6 +53,58 @@ def wait_for_connection(
     )
 
 
+def project_observation(state: dict) -> dict:
+    """Bounded fixture diagnostics; exclude source, paths and CAD payloads."""
+    names = {
+        "ui.project_settings",
+        "ui.project_close",
+        "ui.problems_tab",
+        "ui.validate_project",
+    }
+    return {
+        "frame": state["frame"],
+        "project": state["project"],
+        "explorer": state["explorer"],
+        "file_busy": state["file_busy"],
+        "output_tab": state["output_tab"],
+        "controls": [
+            {
+                "command": c["command"],
+                "enabled": c["enabled"],
+                "hovered": c.get("hovered"),
+                "rect": c["rect"],
+            }
+            for c in state["controls"]
+            if c["command"] in names
+        ],
+    }
+
+
+def retain_project_failure(rpc: Callable[..., dict], output: Path) -> None:
+    """Retain failure-only evidence without replacing the original exception."""
+    try:
+        observation = project_observation(rpc("ui.state"))
+        (output / "wasm-editor-project-failure.json").write_text(
+            json.dumps(observation, indent=2), encoding="utf-8"
+        )
+        print(f"Project state at failure: {observation}", flush=True)
+        ticket = rpc("ui.screenshot")
+        capture = wait(
+            lambda: rpc(
+                "ui.screenshot_status", {"capture_id": ticket["capture_id"]}
+            ),
+            lambda v: v["state"] != "running",
+            25,
+            label="project failure screenshot",
+        )
+        if capture["state"] == "success":
+            (output / "wasm-editor-project-failure.png").write_bytes(
+                base64.b64decode(capture["image"]["base64"], validate=True)
+            )
+    except Exception as error:
+        print(f"Project failure evidence unavailable: {type(error).__name__}", flush=True)
+
+
 def qualify(
     binary: Path,
     cli: Path,
@@ -151,7 +203,19 @@ def qualify(
 
             def click(name):
                 print(f"WASM editor local click: {name}", flush=True)
-                click_control(rpc, focus(), name, timeout=20)
+                click_control(
+                    rpc,
+                    focus(),
+                    name,
+                    timeout=20,
+                    confirm_hover=name
+                    in {
+                        "ui.project_settings",
+                        "ui.project_close",
+                        "ui.problems_tab",
+                        "ui.validate_project",
+                    },
+                )
 
             def source(value):
                 old = rpc("editor.get_source")
@@ -367,22 +431,33 @@ def qualify(
             # workspace; project Run remains a local UI action.
             rpc("editor.open", {"path": entry.name})
             assert rpc("editor.get_source")["source"] == entry_bytes.decode()
-            click("ui.project_settings")
-            wait(
-                lambda: rpc("ui.state")["project"],
-                lambda v: v["visible"]
-                and v["loaded"]
-                and not v["busy"]
-                and not v["dirty"]
-                and not v["error"]
-                and v["path_count"] == 1,
-            )
-            wait(
-                lambda: rpc("ui.state")["explorer"],
-                lambda v: v["visible"] and v["loaded"] and not v["busy"],
-            )
-            click("ui.project_close")
-            wait(lambda: rpc("ui.state")["project"], lambda v: not v["visible"])
+            try:
+                click("ui.project_settings")
+                wait(
+                    lambda: rpc("ui.state")["project"],
+                    lambda v: v["visible"]
+                    and v["loaded"]
+                    and not v["busy"]
+                    and not v["dirty"]
+                    and not v["error"]
+                    and v["path_count"] == 1,
+                    label="loaded project settings",
+                )
+                wait(
+                    lambda: rpc("ui.state")["explorer"],
+                    lambda v: v["visible"] and v["loaded"] and not v["busy"],
+                    label="loaded project Explorer",
+                )
+                click("ui.project_close")
+                wait(
+                    lambda: rpc("ui.state")["project"],
+                    lambda v: not v["visible"],
+                    label="closed project settings",
+                )
+                print("Local project settings and Explorer loaded", flush=True)
+            except Exception:
+                retain_project_failure(rpc, report.parent)
+                raise
             project_ui = {
                 "settings_loaded": True,
                 "explorer_loaded": True,

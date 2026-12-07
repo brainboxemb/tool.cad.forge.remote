@@ -39,6 +39,33 @@ def stable_center(
     raise TimeoutError(f"Enabled control did not settle: {name}")
 
 
+def wait_for_hover(
+    rpc: Callable[..., dict],
+    name: str,
+    center: tuple[float, float],
+    after_frame: int,
+    timeout: float = 10,
+) -> None:
+    """Require the moved pointer to reach the intended enabled egui response."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = rpc("ui.state")
+        matches = [
+            c for c in state["controls"] if c["command"] == name and c["enabled"]
+        ]
+        if state["frame"] > after_frame and len(matches) == 1:
+            control = matches[0]
+            rect = control["rect"]
+            actual = (
+                rect["x"] + rect["width"] / 2,
+                rect["y"] + rect["height"] / 2,
+            )
+            if actual == center and control.get("hovered") is True:
+                return
+        time.sleep(0.1)
+    raise TimeoutError(f"Pointer did not reach stable enabled control: {name}")
+
+
 def focus_editor(pid: int) -> str | tuple[int, int]:
     """Focus the actual editor process, never an unrelated matching title."""
     if os.name == "nt":
@@ -66,11 +93,18 @@ def click_control(
     window: str | tuple[int, int],
     name: str,
     timeout: float = 10,
+    *,
+    confirm_hover: bool = False,
 ) -> None:
     """Perform exactly one physical click, never an execution RPC."""
     x, y = stable_center(rpc, name, timeout)
     if os.name == "nt":
-        _WindowsInput().click(window, x, y)
+        desktop = _WindowsInput()
+        if confirm_hover:
+            frame = rpc("ui.state")["frame"]
+            desktop.click(window, x, y, move_only=True)
+            wait_for_hover(rpc, name, (x, y), frame, timeout)
+        desktop.click(window, x, y)
     else:
         subprocess.run(
             [
@@ -131,7 +165,9 @@ class _WindowsInput(Desktop):
             time.sleep(0.1)
         raise TimeoutError("Actual Windows editor did not become foreground")
 
-    def click(self, target: tuple[int, int], x: float, y: float) -> None:
+    def click(
+        self, target: tuple[int, int], x: float, y: float, *, move_only: bool = False
+    ) -> None:
         """Map egui logical points to physical client pixels, with occlusion guard."""
         window, pid = target
         self.require_owned(window, pid)
@@ -160,7 +196,11 @@ class _WindowsInput(Desktop):
             self.require_owned(window, pid)
             if self.api.GetForegroundWindow() != window:
                 raise RuntimeError("Editor lost focus before click")
-            self.api.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
-            self.api.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
+            if not move_only:
+                self.api.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
+                try:
+                    time.sleep(0.05)
+                finally:
+                    self.api.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
         finally:
             self.api.SetThreadDpiAwarenessContext(previous)
