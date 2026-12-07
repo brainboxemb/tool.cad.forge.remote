@@ -5,6 +5,27 @@ use std::{io::Read, path::{Path, PathBuf}, sync::Arc};
 
 pub(crate) const MAX_EDIT_SNAPSHOT: u64 = 16 * 1024 * 1024;
 
+/// Observe, never mutate or activate, the exact previously bound native document.
+pub(crate) fn refresh_parameters(cli:&str,port:u16,expected:&Token)->Result<crate::execution::ParameterRefresh,String>{
+    let mut desktop=Session::desktop(cli,port,None,&["execute"])?;
+    observe_parameters(&mut desktop,expected)
+}
+
+fn observe_parameters(desktop:&mut Session,expected:&Token)->Result<crate::execution::ParameterRefresh,String>{
+    let before=desktop.native_token()?;
+    if before.document_id!=expected.document_id{return Err("Active CAD document changed; reconnect before Run. No document modified.".into());}
+    let result=desktop.native_call("parameters.list",json!({"filter":"all"}))?;
+    let mut after=desktop.native_token()?;
+    if after.document_id!=before.document_id||after.revision!=before.revision{
+        return Err("CAD document changed while reading parameters; reconnect. No document modified.".into());
+    }
+    let table=result["parameters"].clone();
+    crate::parameters::table::Table::from_snapshot(&table)?;
+    after.host_build=expected.host_build.clone();
+    Ok(crate::execution::ParameterRefresh{token:after,table})
+}
+
+
 pub(crate) fn publish_stage(cli: &str, port: u16, expected: &Token, stage: tempfile::TempDir,
                  workspace: &Path, output: &Path, result: Value, operation: &str)
                  -> Result<BuildOutput, String> {
@@ -187,6 +208,19 @@ fn binding_matches(actual: &Token, expected: &Token) -> bool {
 pub(crate) fn qualify_publication(open:impl Fn(&str)->Session){
     let expected=Token{document_id:"stub-native".into(),revision:"7".into(),
         host_build:Some(HostBuild{version:"0.53.0-fixture".into(),commit:Some("fixture-commit".into())})};
+    // The host observation is shared by Native and WASM, without Python.
+    let mut observer=open("native-refresh-ok");
+    let refreshed=observe_parameters(&mut observer,&expected).unwrap();
+    assert_eq!(refreshed.token.document_id,expected.document_id);
+    assert_eq!(refreshed.token.revision,"7");
+    assert_eq!(refreshed.table,json!([]));
+    let old=Token{revision:"6".into(),..expected.clone()};
+    assert_eq!(observe_parameters(&mut open("native-refresh-ok"),&old).unwrap().token.revision,"7");
+    assert!(observe_parameters(&mut open("native-refresh-stale"),&expected).is_err());
+    assert!(observe_parameters(&mut open("native-refresh-invalid"),&expected).is_err());
+    let foreign=Token{document_id:"foreign".into(),..expected.clone()};
+    assert!(observe_parameters(&mut open("native-refresh-ok"),&foreign).is_err());
+
     for (scenario,observer,revision,bytes,active,error) in [
         ("native-publication-scoped","native-success","7",b"verified".as_slice(),true,None),
         ("native-publication-scoped","native-success","8",b"verified".as_slice(),true,Some("Desktop design changed")),

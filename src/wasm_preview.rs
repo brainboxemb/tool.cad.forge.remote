@@ -90,7 +90,7 @@ impl Backend for PreviewBackend{
         NativeBackend.build(mode,cli,port,source,token)
     }
     fn refresh_parameters(&self,cli:&str,port:u16,token:&Token)->Result<ParameterRefresh,String>{
-        NativeBackend.refresh_parameters(cli,port,token)
+        crate::cad_publication::refresh_parameters(cli,port,token)
     }
     fn edit_parameters(&self,cli:&str,port:u16,token:&Token,snapshot:&[u8],draft:&Draft)->Result<BuildOutput,String>{
         NativeBackend.edit_parameters(cli,port,token,snapshot,draft)

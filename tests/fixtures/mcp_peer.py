@@ -7,6 +7,7 @@ import time
 
 scenario = sys.argv[1]
 published_path = None
+parameter_read = False
 if scenario == "stderr-exit":
     print("Fixture connection refused; token=" + "a" * 64, file=sys.stderr, flush=True)
     sys.exit(1)
@@ -47,12 +48,15 @@ for line in sys.stdin:
             command = args["arguments"]["command"]
             if command == "document.revision":
                 payload = {"document_id": "stub-published" if published_path else "stub-native",
-                           "revision": "bad" if scenario == "native-invalid-revision" else (8 if published_path else 7)}
+                           "revision": "bad" if scenario == "native-invalid-revision" else (8 if published_path or (scenario == "native-refresh-stale" and parameter_read) else 7)}
             elif command == "document.list" and published_path:
                 payload = {"active_document_id": "stub-published", "documents": [
                     {"document_id": "stub-published", "active": True, "path": published_path}]}
-            elif command == "parameters.list" and published_path:
-                payload = {"parameters": []}
+            elif command == "parameters.list" and (published_path or scenario.startswith("native-refresh-")):
+                if scenario.startswith("native-refresh-"):
+                    assert args["arguments"]["params"] == {"filter": "all"}
+                    parameter_read = True
+                payload = {"parameters": None if scenario == "native-refresh-invalid" else []}
             elif command == "inspect.measure":
                 payload = {"stub": True}
             else:
