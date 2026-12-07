@@ -1,64 +1,128 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="920" viewBox="0 0 1500 920" role="img" aria-labelledby="title desc">
-<title id="title">Forge CAD Remote — target execution and file interfaces</title>
-<desc id="desc">The external Assistant interacts with Remote over ACP and scoped MCP. Remote supplies authorized project sources to the Runtime preprocessor, which copies a bounded immutable project into WASM memory. Python imports are resolved by an in-memory loader. CBPF translates modeling operations into backend commands. Generic ABI callbacks pass through the trusted Runtime host to the Remote MCP adapter and SolidCraft. Results return along the same path. Host-managed artifacts are a separate proposed output interface. Validation has no CAD handler.</desc>
-<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="#334155"/></marker></defs>
-<style>
-text{font-family:Arial,Helvetica,sans-serif;fill:#17283f;font-size:15px}.title{font-size:30px;font-weight:700}.sub{fill:#475569;font-size:15px}.head{font-size:19px;font-weight:700}.label{font-size:16px;font-weight:700}.small{font-size:13px;fill:#475569}.edge{font-size:12px;fill:#334155}.green{fill:#08766d;font-weight:700}.red{fill:#a32929;font-weight:700}.host{fill:#f0f6ff;stroke:#6685aa;stroke-width:1.6}.runtime{fill:#e2edfa;stroke:#5076a2;stroke-width:1.5}.sandbox{fill:#e5f9f4;stroke:#0e9384;stroke-width:2.5;stroke-dasharray:8 5}.box{fill:#fff;stroke:#8ca3bc;stroke-width:1.3}.guest{fill:#fff;stroke:#4fa69a;stroke-width:1.3}.ext{fill:#f4f0ff;stroke:#927bbb;stroke-width:1.4}.engine{fill:#edf9ee;stroke:#61956b;stroke-width:1.4}.proposed{fill:#fff;stroke:#718096;stroke-width:1.5;stroke-dasharray:6 4}.arrow{fill:none;stroke:#334155;stroke-width:1.9;marker-end:url(#a)}.both{fill:none;stroke:#334155;stroke-width:1.9;marker-start:url(#a);marker-end:url(#a)}.future{fill:none;stroke:#64748b;stroke-width:1.7;stroke-dasharray:6 4;marker-end:url(#a)}
-</style>
-<rect width="1500" height="920" fill="#fff"/>
-<text x="30" y="46" class="title">Forge CAD Remote — target architecture</text>
-<text x="30" y="73" class="sub">One executable · one shared Runtime · one WASM module · explicit source, command and artifact boundaries</text>
-<!-- Process and library boundaries -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="920" viewBox="0 0 1500 920" role="img" aria-labelledby="title desc"><title id="title">Forge CAD Remote — target execution and file interfaces</title><desc id="desc">Authorized files and overlays are collected by the host preprocessor, copied into WASM memory and loaded by RustPython. CBPF owns modeling and command translation. Generic hostcalls cross to the Remote MCP adapter and SolidCraft. Validation has no CAD handler. The dashed artifact route is a target, not shipped behavior.</desc><defs><marker id="a" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#334155"/></marker><marker id="b" markerWidth="7" markerHeight="7" refX="1" refY="3.5" orient="auto"><path d="M7 0L0 3.5L7 7Z" fill="#334155"/></marker></defs><style>text{font-family:Arial,Helvetica,sans-serif;fill:#17283f;font-size:15px}.title{font-size:30px;font-weight:700}.sub{fill:#475569;font-size:15px}.head{font-size:19px;font-weight:700}.label{font-size:16px;font-weight:700}.small{font-size:13px;fill:#475569}.edge{font-size:12px;fill:#334155}.green{fill:#08766d;font-weight:700;font-size:16px}.red{fill:#a32929;font-weight:700;font-size:16px}.host{fill:#f0f6ff;stroke:#6685aa;stroke-width:1.6}.runtime{fill:#e2edfa;stroke:#5076a2;stroke-width:1.5}.sandbox{fill:#e5f9f4;stroke:#0e9384;stroke-width:2.5;stroke-dasharray:8 5}.box{fill:#fff;stroke:#8ca3bc;stroke-width:1.3}.guest{fill:#fff;stroke:#4fa69a;stroke-width:1.3}.ext{fill:#f4f0ff;stroke:#927bbb;stroke-width:1.4}.engine{fill:#edf9ee;stroke:#61956b;stroke-width:1.4}.proposed{fill:#fff;stroke:#718096;stroke-width:1.5;stroke-dasharray:6 4}.warning{fill:#fff4f4;stroke:#dcaaaa}.arrow{fill:none;stroke:#334155;stroke-width:1.9}.both{fill:none;stroke:#334155;stroke-width:1.9}.future{fill:none;stroke:#64748b;stroke-width:1.7;stroke-dasharray:6 4}</style><rect width="1500" height="920" fill="#fff"/>
+<text x="30" y="46" class="title" text-anchor="start">Forge CAD Remote — target architecture</text>
+<text x="30" y="72" class="sub" text-anchor="start">One executable · one shared Runtime · one WASM module · explicit source, command and artifact boundaries</text>
 <rect x="225" y="105" width="1010" height="665" rx="14" class="host"/>
-<text x="245" y="136" class="head">Remote.exe — trusted native process</text>
+<text x="245" y="136" class="head" text-anchor="start">Remote.exe — trusted native process</text>
 <rect x="485" y="155" width="730" height="470" rx="12" class="runtime"/>
-<text x="505" y="182" class="head">Forge Runtime — trusted Wasmtime host / shared library</text>
+<text x="505" y="182" class="head" text-anchor="start">Forge Runtime — trusted Wasmtime host / shared library</text>
 <rect x="505" y="300" width="690" height="230" rx="12" class="sandbox"/>
-<text x="525" y="329" class="label green">WASM SANDBOX — fresh bounded store per request</text>
-<!-- Authoring and source input -->
-<rect x="25" y="223" width="158" height="112" rx="10" class="ext"/>
-<text x="41" y="250" class="label">Assistant</text><text x="41" y="274">External agent</text><text x="41" y="296" class="small">Own OS permissions</text><text x="41" y="315" class="small">Scoped model access</text>
-<rect x="245" y="208" width="203" height="142" rx="10" class="box"/>
-<text x="260" y="235" class="label">Editor / Workspace</text><text x="260" y="259">Open files / overlays</text><text x="260" y="280">Project roots / grants</text><text x="260" y="301">Run / Validate</text><text x="260" y="328" class="small">Explicit owner authorization</text>
-<path d="M183 279H245" class="both"/><text x="214" y="255" text-anchor="middle" class="edge">ACP</text><text x="214" y="268" text-anchor="middle" class="edge">MCP</text>
+<text x="710" y="329" class="green" text-anchor="start">WASM SANDBOX — fresh bounded store per request</text>
+<rect x="25" y="223" width="158" height="112" rx="9" class="ext"/>
+<text x="38" y="248" class="label" text-anchor="start">Assistant</text>
+<text x="38" y="270" class="small" text-anchor="start">External agent</text>
+<text x="38" y="289" class="small" text-anchor="start">Own OS permissions</text>
+<text x="38" y="308" class="small" text-anchor="start">Scoped model access</text>
+<rect x="245" y="208" width="203" height="142" rx="9" class="box"/>
+<text x="258" y="233" class="label" text-anchor="start">Editor / Workspace</text>
+<text x="258" y="255" class="small" text-anchor="start">Open files / overlays</text>
+<text x="258" y="274" class="small" text-anchor="start">Project roots / grants</text>
+<text x="258" y="293" class="small" text-anchor="start">Run / Validate</text>
+<text x="258" y="312" class="small" text-anchor="start">Owner authorization</text>
+<path d="M183 279H245" class="both"/>
+<path d="M245 279L235 284L235 274Z" fill="#334155"/>
+<path d="M183 279L193 274L193 284Z" fill="#334155"/>
+<text x="214" y="255" class="edge" text-anchor="middle">ACP</text>
+<text x="214" y="268" class="edge" text-anchor="middle">MCP</text>
 <rect x="525" y="208" width="390" height="62" rx="9" class="box"/>
-<text x="540" y="232" class="label">Project preprocessor (host)</text><text x="540" y="252" class="small">Resolve authorized imports; preserve separate source files</text>
-<path d="M448 239H525" class="arrow"/><text x="486" y="224" text-anchor="middle" class="edge">source</text>
+<text x="538" y="233" class="label" text-anchor="start">Project preprocessor (host)</text>
+<text x="538" y="255" class="small" text-anchor="start">Resolve authorized imports; preserve separate files</text>
+<path d="M448 239H525" class="arrow"/>
+<path d="M525 239L515 244L515 234Z" fill="#334155"/>
+<text x="486" y="224" class="edge" text-anchor="middle">source</text>
+<rect x="1290" y="208" width="185" height="62" rx="9" class="ext"/>
+<text x="1303" y="233" class="label" text-anchor="start">Local project files</text>
+<text x="1303" y="255" class="small" text-anchor="start">Authorized file reads</text>
+<path d="M1290 239H915" class="arrow"/>
+<path d="M915 239L925 234L925 244Z" fill="#334155"/>
+<text x="1092" y="225" class="edge" text-anchor="middle">authorized source files</text>
 <rect x="525" y="364" width="190" height="125" rx="9" class="guest"/>
-<text x="539" y="389" class="label">Memory file interface</text><text x="539" y="412">Entry + modules</text><text x="539" y="434">In-memory import loader</text><text x="539" y="457" class="small">Read-only source bundle</text><text x="539" y="476" class="small">No ambient filesystem</text>
-<path d="M620 270V364" class="arrow"/><rect x="629" y="279" width="213" height="17" rx="3" fill="#e2edfa"/><text x="634" y="292" class="edge">ProjectSource · canonical manifest</text>
+<text x="538" y="389" class="label" text-anchor="start">Memory file interface</text>
+<text x="538" y="411" class="small" text-anchor="start">Entry + modules</text>
+<text x="538" y="430" class="small" text-anchor="start">In-memory import loader</text>
+<text x="538" y="449" class="small" text-anchor="start">Read-only source bundle</text>
+<text x="538" y="468" class="small" text-anchor="start">No ambient filesystem</text>
+<path d="M620 270V364" class="arrow"/>
+<path d="M620 364L615 354L625 354Z" fill="#334155"/>
+<text x="633" y="290" class="edge" text-anchor="start">ProjectSource manifest</text>
 <rect x="750" y="364" width="185" height="125" rx="9" class="guest"/>
-<text x="764" y="389" class="label">RustPython</text><text x="764" y="412">Execute ForgeScript</text><text x="764" y="434">Resolve imports</text><text x="764" y="457" class="small">Syntax / model validation</text><text x="764" y="476" class="small">or CAD Run</text>
+<text x="763" y="389" class="label" text-anchor="start">RustPython</text>
+<text x="763" y="411" class="small" text-anchor="start">Execute ForgeScript</text>
+<text x="763" y="430" class="small" text-anchor="start">Resolve imports</text>
+<text x="763" y="449" class="small" text-anchor="start">Syntax / model validation</text>
+<text x="763" y="468" class="small" text-anchor="start">or CAD Run</text>
 <path d="M715 426H750" class="arrow"/>
+<path d="M750 426L740 431L740 421Z" fill="#334155"/>
 <rect x="970" y="364" width="205" height="125" rx="9" class="guest"/>
-<text x="984" y="389" class="label">CBPF</text><text x="984" y="412">Model semantics / IR</text><text x="984" y="434">Backend translation</text><text x="984" y="457" class="small">EmbeddedConnector</text><text x="984" y="476" class="small">Owns CAD command knowledge</text>
+<text x="983" y="389" class="label" text-anchor="start">CBPF</text>
+<text x="983" y="411" class="small" text-anchor="start">Model semantics / IR</text>
+<text x="983" y="430" class="small" text-anchor="start">Backend translation</text>
+<text x="983" y="449" class="small" text-anchor="start">EmbeddedConnector</text>
+<text x="983" y="468" class="small" text-anchor="start">Owns CAD commands</text>
 <path d="M935 426H970" class="both"/>
-<text x="525" y="515" class="small">No direct OS, network or CAD access. Validation has no CAD handler.</text>
-<!-- Diagnostics: distinct from CAD callbacks -->
+<path d="M970 426L960 431L960 421Z" fill="#334155"/>
+<path d="M935 426L945 421L945 431Z" fill="#334155"/>
+<text x="525" y="515" class="small" text-anchor="start">No direct OS, network or CAD access.</text>
+<text x="505" y="199" class="small" text-anchor="start">Validation has no CAD handler.</text>
 <rect x="245" y="505" width="203" height="89" rx="9" class="box"/>
-<text x="260" y="531" class="label">Problems / Output</text><text x="260" y="554">Diagnostics / logs</text><text x="260" y="575" class="small">Revision-bound results</text>
-<path d="M485 550H448" class="arrow"/>
-<!-- Generic command bridge -->
-<rect x="957" y="555" width="225" height="54" rx="8" class="box"/>
-<text x="970" y="577" class="label">Generic ABI / hostcall</text><text x="970" y="597" class="small">Name + JSON ↔ result</text>
-<path d="M1072 489V555" class="both"/><text x="1083" y="546" class="edge">Run only</text>
+<text x="258" y="530" class="label" text-anchor="start">Problems / Output</text>
+<text x="258" y="552" class="small" text-anchor="start">Diagnostics / logs</text>
+<text x="258" y="571" class="small" text-anchor="start">Revision-bound results</text>
+<path d="M843 489V550H448" class="arrow"/>
+<path d="M448 550L458 545L458 555Z" fill="#334155"/>
+<text x="670" y="543" class="edge" text-anchor="middle">diagnostics / events</text>
+<rect x="957" y="555" width="225" height="54" rx="9" class="box"/>
+<text x="970" y="580" class="label" text-anchor="start">Generic ABI / hostcall</text>
+<text x="970" y="602" class="small" text-anchor="start">Name + JSON ↔ result</text>
+<path d="M1072 489V555" class="both"/>
+<path d="M1072 555L1067 545L1077 545Z" fill="#334155"/>
+<path d="M1072 489L1077 499L1067 499Z" fill="#334155"/>
+<text x="1083" y="546" class="edge" text-anchor="start">Run only</text>
 <rect x="957" y="664" width="225" height="83" rx="9" class="box"/>
-<text x="970" y="686" class="label">Remote MCP adapter</text><text x="970" y="707" class="small">Session / rights / limits</text><text x="970" y="727" class="small">Transaction / rollback</text>
-<path d="M1072 609V664" class="both"/><text x="1083" y="644" class="edge">CommandHandler</text>
+<text x="970" y="689" class="label" text-anchor="start">Remote MCP adapter</text>
+<text x="970" y="711" class="small" text-anchor="start">Session / rights / limits</text>
+<text x="970" y="730" class="small" text-anchor="start">Transaction / rollback</text>
+<path d="M1072 609V664" class="both"/>
+<path d="M1072 664L1067 654L1077 654Z" fill="#334155"/>
+<path d="M1072 609L1077 619L1067 619Z" fill="#334155"/>
+<text x="1083" y="644" class="edge" text-anchor="start">CommandHandler</text>
 <rect x="1290" y="664" width="185" height="83" rx="9" class="engine"/>
-<text x="1304" y="686" class="label">SolidCraft</text><text x="1304" y="707" class="small">MCP / CAD session</text><text x="1304" y="727" class="small">Validate + compute</text>
-<path d="M1182 706H1290" class="both"/><text x="1236" y="692" text-anchor="middle" class="edge">MCP</text>
-<!-- Artifact path: host only, not a guest filesystem -->
+<text x="1303" y="689" class="label" text-anchor="start">SolidCraft</text>
+<text x="1303" y="711" class="small" text-anchor="start">MCP / CAD session</text>
+<text x="1303" y="730" class="small" text-anchor="start">Validate + compute</text>
+<path d="M1182 706H1290" class="both"/>
+<path d="M1290 706L1280 711L1280 701Z" fill="#334155"/>
+<path d="M1182 706L1192 701L1192 711Z" fill="#334155"/>
+<text x="1236" y="692" class="edge" text-anchor="middle">MCP</text>
 <rect x="525" y="664" width="350" height="83" rx="9" class="proposed"/>
-<text x="539" y="686" class="label">Host artifact interface — target</text><text x="539" y="707" class="small">Binary data / scoped refs, MIME, size, hash</text><text x="539" y="727" class="small">STEP / STL / PNG / PDF; private storage</text>
-<path d="M957 706H875" class="future"/><text x="916" y="691" text-anchor="middle" class="edge">export</text>
+<text x="538" y="689" class="label" text-anchor="start">Host artifact interface — target</text>
+<text x="538" y="711" class="small" text-anchor="start">Binary data / scoped refs, MIME, size, hash</text>
+<text x="538" y="730" class="small" text-anchor="start">STEP / STL / PNG / PDF; private storage</text>
+<path d="M957 706H875" class="future"/>
+<path d="M875 706L885 701L885 711Z" fill="#334155"/>
+<text x="916" y="691" class="edge" text-anchor="middle">export</text>
 <rect x="245" y="664" width="203" height="83" rx="9" class="box"/>
-<text x="260" y="686" class="label">Result / publication</text><text x="260" y="707" class="small">Owner-controlled delivery</text><text x="260" y="727" class="small">Separate CAD document</text>
+<text x="258" y="689" class="label" text-anchor="start">Result / publication</text>
+<text x="258" y="711" class="small" text-anchor="start">Owner-controlled delivery</text>
+<text x="258" y="730" class="small" text-anchor="start">Separate CAD document</text>
 <path d="M525 706H448" class="future"/>
-<!-- Differences and legend -->
-<rect x="25" y="795" width="1450" height="76" rx="10" fill="#fff4f4" stroke="#dcaaaa"/>
-<text x="42" y="819" class="label red">Current deviations — unmerged candidates #282 / #284</text>
-<text x="42" y="843">Native trusted-only execution still exists. Remote contains CAD-specific command grants, schema checks and parameter / geometry identity rules.</text>
-<text x="42" y="862" class="small">Target removes that duplication; the generic permission contract and unified export/artifact route still require implementation and qualification.</text>
-<path d="M30 895H62" class="both"/><text x="73" y="900" class="small">Request / reply</text><path d="M235 895H267" class="arrow"/><text x="278" y="900" class="small">One-way data</text><path d="M425 895H457" class="future"/><text x="468" y="900" class="small">Proposed artifact flow</text><rect x="680" y="885" width="32" height="18" rx="3" class="sandbox"/><text x="722" y="900" class="small">Sandbox boundary; all native host code is outside it</text>
+<path d="M448 706L458 701L458 711Z" fill="#334155"/>
+<path d="M990 664V642H346V664" class="arrow"/>
+<path d="M346 664L341 654L351 654Z" fill="#334155"/>
+<text x="665" y="635" class="edge" text-anchor="middle">verified CAD document publication</text>
+<rect x="25" y="795" width="1450" height="76" rx="9" class="warning"/>
+<text x="42" y="819" class="red" text-anchor="start">Current deviations — unmerged candidates #282 / #284</text>
+<text x="42" y="843" class="body" text-anchor="start">Native trusted-only execution still exists. Remote contains CAD-specific command grants, schema checks and parameter / geometry identity rules.</text>
+<text x="42" y="862" class="small" text-anchor="start">Target removes that duplication; the generic permission contract and unified export/artifact route still require implementation and qualification.</text>
+<path d="M30 895H62" class="both"/>
+<path d="M62 895L52 900L52 890Z" fill="#334155"/>
+<path d="M30 895L40 890L40 900Z" fill="#334155"/>
+<text x="73" y="900" class="small" text-anchor="start">Request / reply</text>
+<path d="M235 895H267" class="arrow"/>
+<path d="M267 895L257 900L257 890Z" fill="#334155"/>
+<text x="278" y="900" class="small" text-anchor="start">One-way data</text>
+<path d="M425 895H457" class="future"/>
+<path d="M457 895L447 900L447 890Z" fill="#334155"/>
+<text x="468" y="900" class="small" text-anchor="start">Proposed artifact flow</text>
+<rect x="680" y="885" width="32" height="18" rx="3" class="sandbox"/>
+<text x="722" y="900" class="small" text-anchor="start">Sandbox boundary; all native host code is outside it</text>
 </svg>
