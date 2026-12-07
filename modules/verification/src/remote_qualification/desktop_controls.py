@@ -1,6 +1,7 @@
 """Actual local OS input for the shared WASM editor acceptance fixture."""
 
 import ctypes
+import math
 import os
 import subprocess
 import time
@@ -8,6 +9,18 @@ from collections.abc import Callable
 from ctypes import wintypes
 
 from .assistant_native_window_windows import Desktop
+
+
+def physical_point(x: float, y: float, scale: float) -> tuple[int, int]:
+    """Convert egui logical points using the application's effective scale."""
+    if not math.isfinite(scale) or scale <= 0:
+        raise ValueError("Invalid editor pixels-per-point")
+    return round(x * scale), round(y * scale)
+
+
+def contains_point(rect: wintypes.RECT, point: wintypes.POINT) -> bool:
+    """Check a native half-open rectangle in its own coordinate space."""
+    return rect.left <= point.x < rect.right and rect.top <= point.y < rect.bottom
 
 
 def stable_center(
@@ -122,7 +135,9 @@ def click_control(
     x, y = stable_center(rpc, name, timeout)
     if os.name == "nt":
         desktop = _WindowsInput()
-        frame = rpc("ui.state")["frame"]
+        state = rpc("ui.state")
+        frame = state["frame"]
+        scale = state["pixels_per_point"]
         pressed_after = frame
 
         def hover():
@@ -136,6 +151,7 @@ def click_control(
             window,
             x,
             y,
+            scale=scale,
             before_press=hover,
             after_press=lambda: wait_for_button_down(rpc, pressed_after, timeout),
         )
@@ -155,10 +171,20 @@ def click_control(
         )
 
 
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
 class _WindowsInput(Desktop):
     def __init__(self) -> None:
         super().__init__()
         self.bind("IsIconic", [wintypes.HWND], wintypes.BOOL)
+        self.bind("IsZoomed", [wintypes.HWND], wintypes.BOOL)
         self.bind("ShowWindow", [wintypes.HWND, ctypes.c_int], wintypes.BOOL)
         self.bind("SetForegroundWindow", [wintypes.HWND], wintypes.BOOL)
         self.bind("GetForegroundWindow", [], wintypes.HWND)
@@ -178,6 +204,13 @@ class _WindowsInput(Desktop):
         self.bind("GetAncestor", [wintypes.HWND, wintypes.UINT], wintypes.HWND)
         self.bind("SetCursorPos", [ctypes.c_int, ctypes.c_int], wintypes.BOOL)
         self.bind("GetCursorPos", [ctypes.POINTER(wintypes.POINT)], wintypes.BOOL)
+        self.bind("MonitorFromPoint", [wintypes.POINT, wintypes.DWORD], wintypes.HANDLE)
+        self.bind(
+            "GetMonitorInfoW",
+            [wintypes.HANDLE, ctypes.POINTER(_MonitorInfo)],
+            wintypes.BOOL,
+        )
+        self.bind("GetClipCursor", [ctypes.POINTER(wintypes.RECT)], wintypes.BOOL)
         self.bind(
             "mouse_event",
             [wintypes.DWORD] * 4 + [ctypes.c_size_t],
@@ -194,9 +227,15 @@ class _WindowsInput(Desktop):
                 self.require_owned(window, pid)
                 if self.api.IsIconic(window):
                     self.api.ShowWindow(window, 9)  # SW_RESTORE
+                if not self.api.IsZoomed(window):
+                    # The client capture can include pixels outside the work area.
+                    self.api.ShowWindow(window, 3)  # SW_MAXIMIZE
                 if self.api.GetForegroundWindow() != window:
                     self.api.SetForegroundWindow(window)
-                if self.api.GetForegroundWindow() == window:
+                if (
+                    self.api.GetForegroundWindow() == window
+                    and self.api.IsZoomed(window)
+                ):
                     return window, pid
             time.sleep(0.1)
         raise TimeoutError("Actual Windows editor did not become foreground")
@@ -207,6 +246,7 @@ class _WindowsInput(Desktop):
         x: float,
         y: float,
         *,
+        scale: float,
         before_press: Callable[[], None],
         after_press: Callable[[], None],
     ) -> None:
@@ -220,21 +260,43 @@ class _WindowsInput(Desktop):
             dpi = self.api.GetDpiForWindow(window)
             if not dpi or self.api.GetForegroundWindow() != window:
                 raise RuntimeError("Editor is not the active DPI-aware window")
-            point = wintypes.POINT(round(x * dpi / 96), round(y * dpi / 96))
+            point = wintypes.POINT(*physical_point(x, y, scale))
             rect = wintypes.RECT()
             if not self.api.GetClientRect(window, ctypes.byref(rect)):
                 raise OSError("Cannot read editor client rectangle")
-            if not (
-                rect.left <= point.x < rect.right and rect.top <= point.y < rect.bottom
-            ):
+            if not contains_point(rect, point):
                 raise RuntimeError("Editor target is outside the visible client")
             if not self.api.ClientToScreen(window, ctypes.byref(point)):
                 raise OSError("Cannot map editor target to screen")
+            monitor = self.api.MonitorFromPoint(point, 0)  # MONITOR_DEFAULTTONULL
+            info = _MonitorInfo()
+            info.cbSize = ctypes.sizeof(info)
+            if not monitor or not self.api.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                raise OSError("Cannot resolve editor target monitor")
+            clip = wintypes.RECT()
+            if not self.api.GetClipCursor(ctypes.byref(clip)):
+                raise OSError("Cannot read OS cursor clipping rectangle")
+            work = info.rcWork
+            print(
+                f"Windows input: logical=({x},{y}) scale={scale} dpi={dpi} "
+                f"client=({rect.right},{rect.bottom}) screen=({point.x},{point.y}) "
+                f"work=({work.left},{work.top},{work.right},{work.bottom}) "
+                f"clip=({clip.left},{clip.top},{clip.right},{clip.bottom})",
+                flush=True,
+            )
+            if not contains_point(work, point) or not contains_point(clip, point):
+                raise RuntimeError("Editor target is outside accessible desktop area")
             hit = self.api.WindowFromPoint(point)
             if self.api.GetAncestor(hit, 2) != window:  # GA_ROOT
                 raise RuntimeError("Editor target is occluded")
             if not self.api.SetCursorPos(point.x, point.y):
                 raise OSError("Cannot position actual mouse")
+            moved = wintypes.POINT()
+            if not self.api.GetCursorPos(ctypes.byref(moved)):
+                raise OSError("Cannot read actual mouse position after move")
+            print(f"Windows pointer after move: ({moved.x},{moved.y})", flush=True)
+            if (moved.x, moved.y) != (point.x, point.y):
+                raise RuntimeError("OS clipped or moved the editor pointer")
             before_press()
             self.require_owned(window, pid)
             if self.api.GetForegroundWindow() != window:

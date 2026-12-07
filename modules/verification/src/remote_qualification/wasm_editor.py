@@ -68,6 +68,8 @@ def project_observation(state: dict) -> dict:
     return {
         "frame": state["frame"],
         "pointer_down": state.get("pointer_down"),
+        "pointer_pos": state.get("pointer_pos"),
+        "pixels_per_point": state.get("pixels_per_point"),
         "project": state["project"],
         "explorer": state["explorer"],
         "file_busy": state["file_busy"],

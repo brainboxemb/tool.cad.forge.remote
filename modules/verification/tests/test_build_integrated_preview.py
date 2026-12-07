@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+from ctypes import wintypes
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,6 +16,8 @@ from buildctl.wasm_cad import (
     verify_integrated_preview,
 )
 from remote_qualification.desktop_controls import (
+    contains_point,
+    physical_point,
     press_and_release,
     stable_center,
     wait_for_button_down,
@@ -218,6 +221,18 @@ class LocalControlTests(unittest.TestCase):
         with patch("remote_qualification.desktop_controls.time.sleep"):
             wait_for_hover(state, "ui.project_settings", (30, 25), 3)
         self.assertEqual(seen, [3, 4, 5, 6, 7, 8])
+
+    def test_effective_scale_and_native_work_area_boundaries(self):
+        self.assertEqual(physical_point(277.328125, 686.5, 1.0), (277, 686))
+        self.assertEqual(physical_point(20, 40, 1.25), (25, 50))
+        self.assertEqual(physical_point(20, 40, 1.5), (30, 60))
+        for scale in (0, -1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                physical_point(20, 40, scale)
+        work = wintypes.RECT(-1024, 0, 0, 728)
+        self.assertTrue(contains_point(work, wintypes.POINT(-1, 727)))
+        self.assertFalse(contains_point(work, wintypes.POINT(0, 727)))
+        self.assertFalse(contains_point(work, wintypes.POINT(-1, 728)))
 
     def test_primary_down_requires_a_new_frame_and_observed_press(self):
         frames = iter(
