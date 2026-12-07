@@ -172,6 +172,21 @@ class LocalControlTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             wait_for_connection(rpc, expected)
 
+    def test_exact_connection_timeout(self):
+        with (
+            patch(
+                "remote_qualification.wasm_editor.time.monotonic",
+                side_effect=[0, 0, 1],
+            ),
+            patch("remote_qualification.wasm_editor.time.sleep"),
+        ):
+            with self.assertRaisesRegex(TimeoutError, "exact CAD connection"):
+                wait_for_connection(
+                    lambda _: {"state": "busy"},
+                    {"document_id": "original", "revision": "7"},
+                    1,
+                )
+
     def test_stable_center_requires_one_enabled_target_on_distinct_frames(self):
         rect = {"x": 10, "y": 20, "width": 40, "height": 10}
         control = {"command": "build.start", "enabled": True, "rect": rect}
