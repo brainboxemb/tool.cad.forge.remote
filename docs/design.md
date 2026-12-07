@@ -21,7 +21,7 @@ Main document window (egui)
      └─ injected integration boundaries
         ├─ optional ACP child / local incoming HTTP MCP
         ├─ optional local JSON-RPC control
-        ├─ validation-worker (zero-import WASM, no CAD)
+        ├─ linked validation service (zero-import WASM, no CAD)
         └─ trusted native Run child → shared runtime → SolidCraft CLI
              → private staging → verification → separate-tab publication
 ```
@@ -34,7 +34,7 @@ Main document window (egui)
 | `execution_job.rs`, `execution_ui.rs` | Internal bounded asynchronous CAD work and live/final trace; injected backend and wake, no GUI in job. |
 | `execution.rs`, `forge_run.rs`, `parameters.rs`, `parameter_state.rs` | Asynchronous run coordination, immutable run history, accepted parameter observations and revision-bound drafts. |
 | `run_history.rs`, `run_history_ui.rs` | Borrowed active-model run projection and read-only document Runs panel, including aggregate comparison with the preceding retained run; only the selected run ID is UI state. No inferred geometry equivalence or body correspondence. |
-| `validation.rs`, `validation_worker.rs` | Debounced syntax and explicit semantic checks; current process adapter and strict diagnostic contract. |
+| `validation.rs`, `validation_worker.rs` | Debounced syntax and explicit semantic checks; linked validator and strict diagnostic contract, legacy process adapter for comparison only. |
 | `assistant.rs` and children | ACP conversation, discovery, process lifecycle, session-scoped model authorization. |
 | `model_access.rs`, `mcp_bridge.rs`, `mcp_server.rs`, `incoming_mcp.rs` | Owner-dispatched MCP model tools, scoped access and revocation. |
 | `forge_reference.rs` | Exact upstream Forge DEV modeling contract and provenance; not a new registry. |
@@ -70,7 +70,7 @@ Presentation and composition root
        → Assistant port → ACP and scoped MCP
 ```
 
-Use ordinary Rust modules; keep core independent of GUI, interpreter, actual provider and CAD wherever possible. One service per responsibility, injected ports for tests. Keep file operations at explicit boundaries. Compile expensive WASM work off the UI owner thread. Reuse shared library rather than reimplement Forge. Prefer one user-facing executable; statically linked library is sufficient for modularity. A separate process requires a concrete containment rationale because WASM does not isolate native host crashes. Measure native resource/failure containment and qualify the chosen integration before removing existing validation worker. Runtime #83 cleanup precedes #164; do not make current linked candidate default.
+Use ordinary Rust modules; keep core independent of GUI, interpreter, actual provider and CAD wherever possible. One service per responsibility, injected ports for tests. Keep file operations at explicit boundaries. Compile expensive WASM work off the UI owner thread. Reuse shared library rather than reimplement Forge. Prefer one user-facing executable; statically linked library is sufficient for modularity. A separate process requires a concrete containment rationale because WASM does not isolate native host crashes. The maintainer reaffirmed one executable under #157: qualify linked validation in the existing portable profiles without a sibling worker. The guest has fresh bounded stores, no CAD imports and no native fallback; a fatal native engine abort is no longer independently contained. Keep the legacy process route only for explicit comparison until cleanup. The two current WASM guest ABIs differ; unify them upstream with a deny-by-construction validation capability policy, then retire the trusted native route after equivalent CAD acceptance.
 
 The experimental general execution transport calls the existing Forge EmbeddedConnector with a native command name and structured arguments via a bounded WASM interface. Runtime owns the safe interpreter/ABI, Remote owns scoped CAD capabilities, deadlines and private transaction; SolidCraft owns actual geometry. Generic transport is not unrestricted MCP passthrough. Geometry-specific expected values belong in tests, not the application core. No production authorization until actual model/geometry/reopen and rollback gates pass. Same runtime semantics for both human and Assistant; the SolidCraft plugin uses a WIT adapter in its own repository.
 

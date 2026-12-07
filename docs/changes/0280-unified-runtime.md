@@ -19,3 +19,5 @@ No consumer switch in this preparation. Scheduler fast qualification 47890844403
 
 
 Owner admission preparation: distinguish a leased shared runtime from ordinary execution/file busy flags. Connect and Run (including dirty-draft confirmation) are disabled only while dispatched validation owns the shared engine; editing, saving, diagnostics and mode/configuration remain available. No successful validation requirement. The existing dual-engine composition continues to supply false. Use the existing validation thread with the same qualified 32 MiB native stack reservation as CAD execution; this is virtual stack reservation, not an observed resident-memory cost. No new scheduler or process. A headless test covers availability; actual GUI wiring and unified host remain the next integration step.
+
+Owner-admission preparation fast 47894065673 passed. Reconcile with qualified one-executable #279 and rerun fast before integration; no ABI switch or new pin yet.

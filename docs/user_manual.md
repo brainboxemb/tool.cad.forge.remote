@@ -5,7 +5,7 @@ Deze handleiding beschrijft de huidige ontwikkelpreview. Er is nog geen stabiele
 ## Downloaden en starten
 
 1. Open de geslaagde [CI-run](https://github.com/brainboxemb/tool.cad.forge.remote/actions) uit de overdracht en kies de complete preview voor jouw platform (Assistant-preview voor de Assistant en validatie) (GitHub-aanmelding kan vereist zijn).
-2. Pak de ZIP volledig uit. Bij status `experimental-assistant-preview` of `experimental-integrated-preview` in manifest.json: laat `forge-cad-remote.exe` en `forge-validation-worker.exe` bij elkaar staan op Windows; de Linux-bestanden hebben geen .exe. De gewone `experimental-native-preview` heeft geen Assistant of afzonderlijke validator. Meng geen builds. De validator is geen aparte app die je zelf moet starten.
+2. Pak de ZIP volledig uit. Nieuwe Assistant- en geïntegreerde previews met `validation.adapter: linked` in manifest.json hebben één Remote-executable met ingebedde validatie; een afzonderlijke validator is niet nodig. Bij oudere previews met `validation_worker` in manifest.json moeten Remote en de bijbehorende worker wel naast elkaar blijven staan. De gewone native preview heeft geen Assistant. Meng geen builds.
 3. Controleer manifest.json: platform, exacte revisies, SolidCraft-versie en hashes. De meegeleverde handleidingen, voorbeelden, changelog en licenties horen bij de build.
 4. Start Forge CAD Remote. Linux: maak het bestand zo nodig uitvoerbaar. Je hoeft geen Rust, systeem-Python of Forge-plugin te installeren voor een complete portable preview.
 

@@ -187,10 +187,22 @@ impl Session{
 
     fn request_until(&mut self,method:&str,params:Value,budget:Budget,deadline:Instant)->Result<Value,Failure>{
         let deadline=bounded_call_deadline(Instant::now(),self.peer.started,self.run_deadline,deadline,budget);
+        let started=Instant::now();
+        // Record only trusted phase names, never request/response data or paths.
+        let phase=match budget{
+            Budget::Handshake=>"handshake",
+            Budget::Callback=>"callback",
+            Budget::HostOnly=>"host-only",
+            Budget::Schema(_)=>"schema",
+            Budget::Save=>"save",
+        };
+        let allowance=deadline.saturating_duration_since(started).as_millis();
         #[cfg(test)]
-        let observed=(Instant::now(),params["arguments"]["command"].as_str()
+        let observed=(started,params["arguments"]["command"].as_str()
             .or_else(||params["name"].as_str()).unwrap_or(method).to_owned());
         let result=self.request_inner(method,params,budget,deadline);
+        crate::communication::record(&format!("Private CAD RPC {phase} elapsed_ms={} allowance_ms={allowance} outcome={:?}",
+            started.elapsed().as_millis(),result.as_ref().map(|_|())));
         #[cfg(test)]
         eprintln!("Actual staging exchange: method={method} command={} elapsed_ms={} outcome={:?}",
             observed.1,observed.0.elapsed().as_millis(),result.as_ref().map(|_|()));

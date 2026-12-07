@@ -38,3 +38,24 @@ class FeatureGraphTests(unittest.TestCase):
             self.build(["prepare-linked-validation", "mcp-ui-build"])._mcp_features(),
             "incoming-mcp,linked-validation",
         )
+
+    def test_portable_assistant_uses_linked_validator(self):
+        for extra, features in (
+            ([], "incoming-mcp,linked-validation"),
+            (
+                ["prepare-wasm-preview"],
+                "incoming-mcp,linked-validation,wasm-run-preview",
+            ),
+        ):
+            actions = [
+                "prepare-linked-validation",
+                "runtime",
+                "desktop-build",
+                "assistant-preview-linux",
+                *extra,
+            ]
+            self.assertEqual(
+                self.build(actions)._assistant_features(), ("--features", features)
+            )
+        with self.assertRaisesRegex(ValueError, "require linked"):
+            self.build(["assistant-preview-linux"])._assistant_features()

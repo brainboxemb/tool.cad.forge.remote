@@ -90,7 +90,15 @@ def project_observation(state: dict) -> dict:
 def retain_editor_failure(rpc: Callable[..., dict], output: Path, phase: str) -> None:
     """Retain failure-only evidence without replacing the original exception."""
     try:
-        observation = project_observation(rpc("ui.state"))
+        state = rpc("ui.state")
+        observation = project_observation(state)
+        # Exact fixture only: retain bounded host phase metadata, no source,
+        # request bodies, raw guest output, or arbitrary communication text.
+        observation["private_cad_trace"] = [
+            line[:256]
+            for line in state.get("communication", "").splitlines()
+            if line.startswith("Private CAD ")
+        ][-100:]
         observation["phase"] = phase
         observation["mode"] = rpc("connection.status")["mode"]
         (output / "wasm-editor-failure.json").write_text(
