@@ -19,6 +19,7 @@ struct Sketch{
 pub(super) struct Sketches{
     active:Option<u64>,
     sketches:BTreeMap<u64,Sketch>,
+    extrusion_features:BTreeSet<u64>,
 }
 
 pub(in crate::process_transport::solidcraft_stage::named) enum SketchAdmission{
@@ -73,7 +74,7 @@ impl Sketches{
             SketchAdmission::Create(name)=>{
                 let id=reply["sketch"].as_u64()?;
                 if id==0||self.active.is_some()||self.sketches.len()>=MAX_SKETCHES
-                    ||self.owns(id)||reply["name"]!=name
+                    ||self.owns(id)||self.extrusion_features.contains(&id)||reply["name"]!=name
                     ||!reply["projected"].is_null()||!reply["activated"].is_null(){return None;}
                 self.sketches.insert(id,Sketch{name,curves:BTreeSet::new(),profiles:None});
                 self.active=Some(id);
@@ -135,6 +136,14 @@ impl Sketches{
         Some(())
     }
 
+    pub(super) fn accept_extrusion_feature(&mut self,reply:&Value)->Option<()>{
+        let id=reply["feature"].as_u64()?;
+        if id==0||self.owns(id)||self.extrusion_features.contains(&id)
+            ||!reply["component"].is_null()||!reply["finished_sketch"].is_null(){return None;}
+        self.extrusion_features.insert(id);
+        Some(())
+    }
+
     pub(super) fn field(&self,kind:&Value,v:&Value,parameters:&Parameters,refs:&mut BTreeSet<String>)->bool{
         match kind.as_str(){
             Some("identifier")=>v.as_str().is_some_and(valid_name),
@@ -146,6 +155,8 @@ impl Sketches{
                 .is_some_and(|s|v.as_str().is_some_and(|id|s.curves.contains(id))),
             Some("sketch_ref")=>v.as_u64().is_some_and(|id|self.finished(id)),
             Some("direction")=>matches!(v.as_str(),Some("positive"|"negative"|"symmetric")),
+            Some("true")=>v==&Value::Bool(true),
+            Some("angle")=>v.as_f64().is_some_and(|n|n.is_finite()&&n.abs()<90.),
             _=>field(kind,v,parameters,refs),
         }
     }

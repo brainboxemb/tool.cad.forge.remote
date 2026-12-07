@@ -16,7 +16,12 @@ pub(super) struct BodyDelta{
     created:BTreeSet<String>,changed:BTreeSet<String>,removed:BTreeSet<String>,
     references:BTreeSet<String>,
 }
-pub(super) enum Admission{Bodies(BodyDelta),Declare(Declaration),Sketch(SketchAdmission,BTreeSet<String>),Measure}
+pub(super) enum Admission{Bodies(BodyDelta),Declare(Declaration),Sketch(SketchAdmission,BTreeSet<String>),Extrude(Extrusion),Measure}
+pub(super) struct Extrusion{
+    expected_name:Option<String>,
+    targets:BTreeSet<String>,
+    references:BTreeSet<String>,
+}
 
 pub(super) struct StagePolicy{
     commands:Map<String,Value>,
@@ -52,6 +57,9 @@ impl StagePolicy{
             return Ok(Admission::Sketch(admission,refs));
         }
         if self.sketches.active(){return Err(StageFailure::Sequence);}
+        if grant["effect"]=="sketch_extrusion"{
+            return self.admit_extrusion(grant,params).map(Admission::Extrude).ok_or(StageFailure::Policy);
+        }
         if grant["effect"]=="measure"{
             if !params.is_empty()||self.owned.is_empty(){return Err(StageFailure::Policy);}
             return Ok(Admission::Measure);
@@ -73,6 +81,31 @@ impl StagePolicy{
         Ok(Admission::Bodies(delta))
     }
 
+    fn admit_extrusion(&self,grant:&Value,params:&Map<String,Value>)->Option<Extrusion>{
+        let operation=params.get("operation")?.as_str()?;
+        for variant in grant["variants"].as_array()?{
+            if variant["operation"]!=operation{continue;}
+            let fields=variant["fields"].as_object()?;
+            let changing=variant["transition"]=="change";
+            if params.len()!=fields.len()+if changing{2}else{1}{continue;}
+            let mut references=BTreeSet::new();
+            if !fields.iter().all(|(key,kind)|params.get(key).is_some_and(|v|
+                self.sketches.field(kind,v,&self.parameters,&mut references))){continue;}
+            let targets=if changing{
+                let targets=names(params.get("targets")?)?;
+                if targets.len()!=1||!targets.is_subset(&self.owned){continue;}
+                targets
+            }else{
+                if self.owned.len()>=MAX_BODIES{continue;}
+                BTreeSet::new()
+            };
+            let expected_name=params.get("body_name").and_then(Value::as_str).map(str::to_owned);
+            if expected_name.as_ref().is_some_and(|n|self.owned.contains(n)){continue;}
+            return Some(Extrusion{expected_name,targets,references});
+        }
+        None
+    }
+
     /// Check the normalized actual native reply, never a guest claim.
     /// The caller latches every failure before another native request.
     pub(super) fn accept(&mut self,admission:Admission,reply:&Value)->Result<(),StageFailure>{
@@ -83,6 +116,24 @@ impl StagePolicy{
             Admission::Sketch(admission,refs)=>{
                 self.sketches.accept(admission,reply).ok_or(StageFailure::Backend)?;
                 self.parameters.record_references(refs);
+            }
+            Admission::Extrude(extrusion)=>{
+                let created=row.get("created_bodies").and_then(names).ok_or(StageFailure::Backend)?;
+                let changed=row.get("changed_bodies").and_then(names).ok_or(StageFailure::Backend)?;
+                let removed=row.get("removed_bodies").and_then(names).ok_or(StageFailure::Backend)?;
+                let inventory=row.get("bodies").and_then(names).ok_or(StageFailure::Backend)?;
+                if !removed.is_empty()||changed!=extrusion.targets
+                    ||(extrusion.targets.is_empty()&&created.is_empty())
+                    ||(!extrusion.targets.is_empty()&&!created.is_empty())
+                    ||extrusion.expected_name.as_ref().is_some_and(|name|created!=BTreeSet::from([name.clone()])){
+                    return Err(StageFailure::Backend);
+                }
+                let delta=BodyDelta{created,changed,removed,references:extrusion.references};
+                let expected=delta.inventory(&self.owned).ok_or(StageFailure::Backend)?;
+                if expected!=inventory{return Err(StageFailure::Backend);}
+                self.sketches.accept_extrusion_feature(reply).ok_or(StageFailure::Backend)?;
+                self.owned=expected;
+                self.parameters.record_references(delta.references);
             }
             Admission::Bodies(delta)=>{
                 let expected=delta.inventory(&self.owned).ok_or(StageFailure::Policy)?;
@@ -136,6 +187,12 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
                     if variants[..i].contains(variant)||!valid_parameter_variant(variant){return None;}
                 }
             }
+            "sketch_extrusion"=>{
+                if name!="solid.extrude"||variants.is_empty()||variants.len()>8{return None;}
+                for (i,variant) in variants.iter().enumerate(){
+                    if variants[..i].contains(variant)||!valid_extrusion_variant(variant){return None;}
+                }
+            }
             "sketch"=>{
                 if variants.is_empty()||variants.len()>8{return None;}
                 for (i,variant) in variants.iter().enumerate(){
@@ -163,6 +220,23 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
         }
     }
     Some((commands.clone(),measure?))
+}
+
+fn valid_extrusion_variant(v:&Value)->bool{
+    let Some(row)=v.as_object()else{return false;};
+    let Some(fields)=v["fields"].as_object()else{return false;};
+    if row.len()!=3||!matches!((v["transition"].as_str(),v["operation"].as_str()),
+        (Some("create"),Some("new"))|(Some("change"),Some("cut"|"join"|"intersect"))){return false;}
+    if fields.get("sketch").and_then(Value::as_str)!=Some("sketch_ref")
+        ||fields.get("direction").and_then(Value::as_str)!=Some("direction"){return false;}
+    let through=fields.contains_key("through_all");
+    if through==fields.contains_key("distance")
+        ||(through&&v["operation"]!="cut")
+        ||(fields.contains_key("body_name")&&v["transition"]!="create"){return false;}
+    fields.iter().all(|(key,kind)|matches!((key.as_str(),kind.as_str()),
+        ("sketch",Some("sketch_ref"))|("direction",Some("direction"))|
+        ("distance",Some("length"|"length_expr"))|("through_all",Some("true"))|
+        ("body_name",Some("identifier"))|("taper",Some("angle"))))
 }
 
 fn valid_parameter_variant(v:&Value)->bool{

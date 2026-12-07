@@ -93,7 +93,7 @@ impl NamedStage {
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
         let admission=self.policy.admit(name,params)?;
         let terminal=matches!(&admission,Admission::Measure);
-        let direct_reply=matches!(&admission,Admission::Declare(..)|Admission::Sketch(..));
+        let direct_reply=matches!(&admission,Admission::Declare(..)|Admission::Sketch(..)|Admission::Extrude(..));
         let value=exchange(self.session.as_mut().ok_or(StageFailure::Sequence)?,deadline)?;
         let normalized=if terminal{normalize_measurement(&value)}else if direct_reply{Some(value)}else{normalize_creation(&value)}
             .ok_or(StageFailure::Backend)?;
