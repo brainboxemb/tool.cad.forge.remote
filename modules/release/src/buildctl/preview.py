@@ -97,7 +97,7 @@ def package(
 ) -> dict:
     """Package the exact accepted executable, evidence and required documentation."""
     if wasm and not assistant:
-        raise ValueError("Integrated WASM preview requires paired Assistant acceptance")
+        raise ValueError("Integrated WASM preview requires Assistant acceptance")
     evidence = json.loads(
         (root / "native-headless-evidence.json").read_text(encoding="utf-8")
     )
@@ -146,7 +146,7 @@ def package(
             )
         )
         verify_assistant(proof, features, digest, identity, platform.system())
-        validation_manifest, validation_proof = validation_package.verify_pair(
+        validation_manifest, validation_proof = validation_package.verify_linked(
             root, binary, identity
         )
         if (
@@ -213,15 +213,16 @@ def package(
         manifest["status"] = "experimental-assistant-preview"
         manifest["features"] = features
         manifest["assistant_qualification"] = proof["gate"]
-        manifest["validation_worker"] = validation_manifest
+        manifest["validation"] = {
+            "adapter": "linked",
+            "guest": validation_manifest,
+            "no_sibling": validation_proof["no_sibling"],
+        }
         shutil.copy2(
-            binary.parent / validation_package.NAME, output / validation_package.NAME
+            root / "build/validation-guest.json", output / "validation-guest.json"
         )
         shutil.copy2(
-            root / "build/validation-worker.json", output / "validation-worker.json"
-        )
-        shutil.copy2(
-            root / "build/validation-acceptance.json",
+            root / "build/linked-validation-acceptance.json",
             output / "validation-acceptance.json",
         )
         shutil.copy2(
@@ -254,12 +255,8 @@ def package(
     # Recheck the distributed copies, not just the previously tested inputs.
     if package_checksums.digest(output / binary.name) != manifest["binary_sha256"]:
         raise ValueError("Copied Remote binary differs from qualified executable")
-    if (
-        assistant
-        and package_checksums.digest(output / validation_package.NAME)
-        != validation_manifest["executable_sha256"]
-    ):
-        raise ValueError("Copied validation worker differs from qualified executable")
+    if assistant and (output / validation_package.NAME).exists():
+        raise ValueError("Linked preview must not contain a validation worker")
     package_checksums.write(output)
     return manifest
 

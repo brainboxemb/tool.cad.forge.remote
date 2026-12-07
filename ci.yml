@@ -47,7 +47,7 @@ actions:
   wasm-cad-lock: {needs: [prepare-runtime]}
   wasm-cad-test: {needs: [staging-host-adapter, prepare-forge]}
   wasm-cad-private-test: {needs: [staging-host-adapter, prepare-forge]}
-  prepare-wasm-preview: {needs: [prepare-validation, prepare-forge]}
+  prepare-wasm-preview: {needs: [prepare-linked-validation, prepare-forge]}
   wasm-cad-windows-editor-test: {needs: [staging-host-adapter, prepare-forge, desktop-build]}
   native-test: {needs: [worker-build, host]}
   ui-build: {needs: [stub]}
@@ -90,10 +90,10 @@ profiles:
   consumer: {actions: [desktop-e2e], platforms: [linux, windows], secondary_profile: consumer-native, gui: true}
   consumer-native: {actions: [desktop-native], platforms: [linux]}
   preview: {actions: [desktop-e2e, package-preview], platforms: [linux, windows], secondary_profile: platform, gui: true}
-  assistant-preview: {actions: [prepare-validation, assistant-preview-linux, validation-acceptance, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
-  assistant-preview-win: {actions: [prepare-validation, assistant-preview-windows, validation-acceptance, package-assistant-preview], platforms: [linux]}
-  integrated-preview: {actions: [prepare-wasm-preview, assistant-preview-linux, validation-acceptance, wasm-cad-test, package-assistant-preview], platforms: [linux, windows], secondary_profile: integrated-preview-win, gui: true}
-  integrated-preview-win: {actions: [prepare-wasm-preview, assistant-preview-windows, validation-acceptance, wasm-cad-windows-editor-test, package-assistant-preview], platforms: [linux]}
+  assistant-preview: {actions: [stub, prepare-linked-validation, assistant-preview-linux, linked-validation-acceptance, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
+  assistant-preview-win: {actions: [stub, prepare-linked-validation, assistant-preview-windows, linked-validation-acceptance, package-assistant-preview], platforms: [linux]}
+  integrated-preview: {actions: [stub, prepare-wasm-preview, assistant-preview-linux, linked-validation-acceptance, wasm-cad-test, package-assistant-preview], platforms: [linux, windows], secondary_profile: integrated-preview-win, gui: true}
+  integrated-preview-win: {actions: [stub, prepare-wasm-preview, assistant-preview-windows, linked-validation-acceptance, wasm-cad-windows-editor-test, package-assistant-preview], platforms: [linux]}
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:

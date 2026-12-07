@@ -283,6 +283,38 @@ def qualify_linked(root: Path, binary: Path, identity: dict) -> dict:
     return proof
 
 
+def verify_linked(root: Path, binary: Path, identity: dict) -> tuple[dict, dict]:
+    """Require fresh guest bytes and exact no-sibling acceptance for packaging."""
+    manifest = json.loads(
+        (root / "build/validation-guest.json").read_text(encoding="utf-8")
+    )
+    runtime = root / ".deps/forge-runtime"
+    _, expected = verify_guest(
+        runtime / "build",
+        manifest,
+        identity,
+        [digest(runtime / name) for name in LOCKS],
+    )
+    proof = json.loads(
+        (root / "build/linked-validation-acceptance.json").read_text(encoding="utf-8")
+    )
+    if (
+        proof.get("result") != "passed"
+        or proof.get("identity") != expected
+        or set(proof.get("cases", [])) != CASES
+        or len(proof["cases"]) != len(CASES)
+        or proof.get("build_identity") != identity
+        or proof.get("binary_sha256") != digest(binary)
+        or proof.get("binary_bytes") != binary.stat().st_size
+        or proof.get("no_sibling") is not True
+        or "worker_sha256" in proof
+        or "worker_bytes" in proof
+        or embedded_identity(binary) != expected
+    ):
+        raise ValueError("Missing or mismatched linked validation acceptance")
+    return manifest, proof
+
+
 def embedded_identity(binary: Path) -> dict:
     """Read the validation identity embedded in the application."""
     return json.loads(
