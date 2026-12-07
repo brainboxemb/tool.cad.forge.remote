@@ -1,0 +1,30 @@
+# Change 0276 — Integrated CBPF S117 and SolidCraft 0.57.0 preview
+
+Refs #276, Runtime #179/#180, CBPF #611/#614. Preserve the exact qualified S110/0.54.1 preview and its independent evidence. S116 was rejected by the embedded Runtime; S117 is accepted upstream at ff4778db8c7898c5bb766b2ff242d473e50cf3be, tree 696776928fed0e46a848f2fd16cca6c1d962e92b, original build source 230e01352ee5bb603ff06154f0e02edd60b2a18f. Runtime candidate 8677ed2e, run 47831278372, is not yet a qualified MAIN revision. Do not repin Remote until the exact independently qualified MAIN revision exists.
+
+## Reviewed scope and dependency preparation
+
+- Same 160-operation/9-type generated S117 modeling contract and five-gate manifest from the accepted build/dev, with immutable build/source provenance.
+- Exact official SolidCraft 0.57.0 archives/checksums; check actual bytes before launching native code. No new CAD or WASM permissions. Linux font directory authorization stays with the trusted native host; no broad grants to guest or private stage.
+- Compare exact selected native command input/output schemas at the qualified tool.cad.reference commit ccc943d1c0678ccd9431bc8f00ee84a6b420b40e. Preserve existing grant variants and historical geometry/parameter/callback oracles. Six reviewed commands including CSG-only fixtures:
+
+| Command | 0.57.0 blob | Bytes | Change |
+| --- | --- | ---: | --- |
+| solid.box | e10ee913d1286739c2d7809e40e2a7a369446d71 | 11939 | Optional all_bodies_touched input; component/note output |
+| solid.sphere | 59dd206624bd6d90b8278c92173f921c19c3b1ee | 10675 | Same |
+| inspect.measure | ccb89586a9bd751564db27014188ad2e59d6c2da | 32728 | UI state only |
+| parameters.add | 4f1ffdfe544366944e7dd2610e8b94e502733484 | 5769 | Text-expression description, UI state |
+| solid.cylinder | d43c3d2c2ac2b917ba395720add54781aa1aba48 | 14942 | Same as box |
+| solid.combine | 3f255e860c1b02e6281cbaf47aa9a20e3b7f6f25 | 57331 | Optional note output, UI state |
+
+All six add UI state metadata. Do not admit all_bodies_touched, even false; require explicitly owned targets as before. Initial focused Rust regression uses both literal and actual CSG fixture manifests, tests the existing allowed explicit target and rejects added/replacing implicit selector. No production behavior changes in this preparation commit; tests still require CI.
+
+## Legacy qualification dependency (discovered during preparation)
+
+Runtime's compatibility-only NamedTransaction is hard-bound to its 0.54.1 version, registry and manifest; Remote's legacy real named/publication fixture and verify_named_reference still require that old identity. Current product uses public generic Runtime plus consumer-owned NamedStage; it already checks live exact selected schemas and backend version. Merely changing Remote metadata would fail the legacy gate. Keep upstream historical synthetic compatibility evidence; separate a qualified compatibility solution from product policy. Do not lie about backend identity, add new CAD policy to generic Runtime, or delete/relax existing fault, publication, ownership and recovery witnesses. Decide exact migration of the legacy real test route after reviewing how to preserve its independent injected-fault and owner witnesses. The CSG fixture has two further version-bound schemas; do not silently relabel old blobs. Review existing bounded schema-frame totals against the new exact sizes; no guest transport enlargement.
+
+## Acceptance
+
+- Repin qualified Runtime MAIN and both consumer lock/manifests together; check only the intentional dependency identity changed. Preserve ABI 3, guest resource budgets and existing permissions.
+- Acquire exact upstream generated API and selected command schema bytes, validate every identity, strict live schema and unchanged policy variants.
+- Full integrated-preview Linux/Windows (native, Assistant, validation, private WASM, actual publication, actual project GUI). Retain independent geometry oracles and fault/denial witnesses. Build same application executable for each platform's gates and portable package. Verify artifact and per-file hashes; manual Windows acceptance remains separate. No public release.

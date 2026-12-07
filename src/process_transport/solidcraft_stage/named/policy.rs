@@ -289,6 +289,32 @@ mod tests{
         assert!(p.bodies().is_empty());
     }
     #[test]
+    fn native_all_bodies_touched_remains_outside_reviewed_authority(){
+        // SolidCraft 0.57 adds an optional implicit all-body target selector.
+        // Neither the literal grant nor explicit CSG target grant may admit it.
+        let literal=policy();
+        for flag in [true,false]{
+            let mut input=sphere("Round");
+            input["all_bodies_touched"]=json!(flag);
+            assert!(matches!(literal.admit("solid.sphere",&input),Err(StageFailure::Policy)));
+        }
+        let manifest:Value=serde_json::from_str(include_str!("../../../../tests/fixtures/catalog/csg-cube/manifest.json")).unwrap();
+        let mut csg=StagePolicy::new(&manifest).unwrap();
+        let a=csg.admit("solid.sphere",&sphere("Round")).unwrap();
+        csg.accept(a,&creation_reply("Round",&["Round"])).unwrap();
+        let explicit=json!({"operation":"intersect","targets":["Round"],"length":4,
+            "width":4,"height":4,"center":[0,0,0]});
+        assert!(matches!(csg.admit("solid.box",&explicit),Ok(Admission::Bodies(_))));
+        for flag in [true,false]{
+            let mut input=explicit.clone();
+            input["all_bodies_touched"]=json!(flag);
+            assert!(matches!(csg.admit("solid.box",&input),Err(StageFailure::Policy)));
+            input.as_object_mut().unwrap().remove("targets");
+            assert!(matches!(csg.admit("solid.box",&input),Err(StageFailure::Policy)));
+        }
+        assert_eq!(csg.bodies(),&BTreeSet::from(["Round".into()]));
+    }
+    #[test]
     fn native_inventories_cannot_introduce_foreign_or_duplicate_bodies(){
         let mut p=policy();
         for reply in [creation_reply("Round",&["Round","Foreign"]),creation_reply("Round",&["Round","Round"]),
