@@ -19,7 +19,7 @@ toolchain:
       sha256: 88435cb1df0749a213df28efeae0d949cb9ad7c3fc9b931f747a22fb4291bb66
 shared_runtime:
   repository: brainboxemb/lib.rs.cad.forge.runtime
-  revision: 09179e826d81de5a29ed687a77e02e8385f6ce8a
+  revision: dbab968bc8585b8cf6a42dfb6933fabbd8b1f797
 actions:
   validate: {needs: []}
   python-style: {needs: []}
