@@ -6,6 +6,14 @@ Status: current architecture and approved direction, not a claim that the target
 
 Forge Remote is a document application for editing ForgeScript, with optional Assistant and SolidCraft integration. It is not a CAD geometry engine or a second Forge modeling API. Human and Assistant edit the same model representation. Forge DEV owns modeling semantics and backend translation; the shared Runtime owns Python evaluation and sandbox machinery; the consumer owns the CAD session, permissions, transaction and publication.
 
+## Execution architecture and trust boundaries
+
+![Forge CAD Remote — target execution architecture](architecture/runtime-sandbox.svg)
+
+[Open the editable SVG](architecture/runtime-sandbox.svg). This is the requested target, not shipped behavior; the red note identifies deviations still present on DEV. ACP and incoming scoped MCP are Assistant-facing; outgoing MCP is the separate CAD transport. The WASM sandbox contains the authored source, RustPython, CBPF and the in-memory import interface. The host preprocessor collects only authorized source files (including editor overlays) as a typed immutable ProjectSource manifest before entry. The guest imports logical modules from memory, not the host filesystem. This is a source loader, not a general read/write virtual filesystem. Validation uses the same source interface but never receives a CAD handler. The trusted Wasmtime host and Remote consumer adapter are outside the sandbox. The adapter owns generic session authorization, transport limits and transaction/publication control; it must not reimplement CBPF command schemas or modeling semantics.
+
+The dashed host artifact route is a target interface for binary exports and scoped references, not a claim that general in-memory CAD export is already qualified. It is separate from project source imports and grants no ambient file access to the guest. The generic permission contract, export route and legacy retirement remain to be implemented and qualified. The existing limited CAD grant remains enforced until a replacement is proven.
+
 ## Current implementation
 
 ```text
@@ -21,9 +29,10 @@ Main document window (egui)
      └─ injected integration boundaries
         ├─ optional ACP child / local incoming HTTP MCP
         ├─ optional local JSON-RPC control
-        ├─ linked validation service (zero-import WASM, no CAD)
-        └─ trusted native Run child → shared runtime → SolidCraft CLI
-             → private staging → verification → separate-tab publication
+        ├─ linked validation service (shared ABI 4 guest, no CAD handler)
+        ├─ experimental WASM Run → same compiled Runtime → private SolidCraft CLI
+        └─ trusted native Run child (temporary) → private SolidCraft CLI
+             both → verification → owner-controlled separate-tab publication
 ```
 
 | Module(s) | Responsibility |
@@ -56,9 +65,9 @@ The root document window owns Workspace. The Assistant is docked beside the edit
 
 ## Validation versus execution
 
-Syntax check compiles without executing authored code. Explicit model validation evaluates Forge model definitions and IR in the bounded zero-import WASM guest; no native CAD calls, no publication. Results are tied to the exact source revision; stale results cannot update the new revision. Unavailable is distinct from invalid and valid.
+Syntax check compiles without executing authored code. Explicit model validation evaluates Forge model definitions and IR in the bounded shared ABI 4 WASM guest without a CAD handler; no native CAD calls, no publication. Results are tied to the exact source revision; stale results cannot update the new revision. Unavailable is distinct from invalid and valid.
 
-Current Native Run executes only trusted local source via the shared embedded runtime. It is NOT a Python sandbox. AI-origin Run remains denied. An explicit Linux-only experimental editor build uses the same Run owner and Job channel with the public shared Runtime execution facade and consumer-owned Box/Sphere grant, including the reviewed Simple Box parameter declaration and referenced-dimension subset. Connect prepares the compiled trusted guest off the GUI thread, and the same worker stages then publishes only after owner authorization. The X11 fixture must qualify the local Run, denial and recovery. The existing Communication ring receives metadata-only events; Runs retains whitelisted runtime metrics and bounded guest output. No extra worker or CAD implementation. No general WASM execution, Windows WASM package, parameter editing or AI-origin Run is qualified as a production route. Plugin mode is deferred; no silent fallback to native for untrusted source. A valid model/IR is not proof of valid geometry.
+Current Native Run executes only trusted local source via the shared embedded runtime. It is NOT a Python sandbox. AI-origin Run remains denied. The qualified Linux and Windows experimental editor build uses the same Run owner and Job channel with the public shared Runtime execution facade and consumer-owned Box/Sphere grant, including the reviewed Simple Box parameter declaration and referenced-dimension subset. Connect prepares the compiled trusted guest off the GUI thread, and the same worker stages then publishes only after owner authorization. The X11 fixture must qualify the local Run, denial and recovery. The existing Communication ring receives metadata-only events; Runs retains whitelisted runtime metrics and bounded guest output. No extra worker or CAD implementation. The Windows WASM preview is qualified for the same limited scope; general WASM modeling, WASM parameter editing and AI-origin Run are not qualified as production routes. Plugin mode is deferred; no silent fallback to native for untrusted source. A valid model/IR is not proof of valid geometry.
 
 ## Target dependency direction
 
@@ -70,9 +79,9 @@ Presentation and composition root
        → Assistant port → ACP and scoped MCP
 ```
 
-Use ordinary Rust modules; keep core independent of GUI, interpreter, actual provider and CAD wherever possible. One service per responsibility, injected ports for tests. Keep file operations at explicit boundaries. Compile expensive WASM work off the UI owner thread. Reuse shared library rather than reimplement Forge. Prefer one user-facing executable; statically linked library is sufficient for modularity. A separate process requires a concrete containment rationale because WASM does not isolate native host crashes. The maintainer reaffirmed one executable under #157: qualify linked validation in the existing portable profiles without a sibling worker. The guest has fresh bounded stores, no CAD imports and no native fallback; a fatal native engine abort is no longer independently contained. Keep the legacy process route only for explicit comparison until cleanup. The two current WASM guest ABIs differ; unify them upstream with a deny-by-construction validation capability policy, then retire the trusted native route after equivalent CAD acceptance.
+Use ordinary Rust modules; keep core independent of GUI, interpreter, actual provider and CAD wherever possible. One service per responsibility, injected ports for tests. Keep file operations at explicit boundaries. Compile expensive WASM work off the UI owner thread. Reuse shared library rather than reimplement Forge. Prefer one user-facing executable; statically linked library is sufficient for modularity. A separate process requires a concrete containment rationale because WASM does not isolate native host crashes. The maintainer reaffirmed one executable under #157: qualify linked validation in the existing portable profiles without a sibling worker. The unified guest uses fresh bounded stores and validation receives no CAD handler; a fatal native engine abort is no longer independently contained. #282 integrated one ABI 4 module and shared compiled Runtime on DEV. Historical guest variants remain qualification-only. Retire the trusted native route after equivalent CAD acceptance.
 
-The experimental general execution transport calls the existing Forge EmbeddedConnector with a native command name and structured arguments via a bounded WASM interface. Runtime owns the safe interpreter/ABI, Remote owns scoped CAD capabilities, deadlines and private transaction; SolidCraft owns actual geometry. Generic transport is not unrestricted MCP passthrough. Geometry-specific expected values belong in tests, not the application core. No production authorization until actual model/geometry/reopen and rollback gates pass. Same runtime semantics for both human and Assistant; the SolidCraft plugin uses a WIT adapter in its own repository.
+The experimental general execution transport calls the existing Forge EmbeddedConnector with a native command name and structured arguments via a bounded WASM interface. Runtime owns the safe interpreter/ABI, Remote owns scoped CAD capabilities, deadlines and private transaction; SolidCraft owns actual geometry. Generic transport is not unrestricted MCP passthrough. Geometry-specific expected values belong in tests, not the application core. The existing reviewed command grants, schema checks and modeling-specific reply rules are transitional, not a future extension point. The target uses an independently trusted backend capability boundary; moving the existing modeling policy verbatim to Runtime or trusting a manifest supplied by guest Python does not meet that boundary. The current CLI process is launched with --all-tools and a scoped workspace; that alone does not demonstrate containment of every command, external side effect or cross-document action. Do not remove the current restriction or add unrestricted forwarding until denial, cleanup and native isolation are independently proven. No production authorization until actual model/geometry/reopen and rollback gates pass. Same runtime semantics for both human and Assistant; the SolidCraft plugin uses a WIT adapter in its own repository.
 
 ## Verification boundaries
 
