@@ -179,7 +179,7 @@ class PlanTests(unittest.TestCase):
         for profile in ("fast", "mcp-cross", "native"):
             self.assertNotIn("prepare-validation", self.actions(profile))
 
-    def test_linked_validation_profile_isolated_from_native_and_core(self):
+    def test_linked_validation_profile_is_opt_in(self):
         for profile in ("linked-validation-cross", "linked-validation-win"):
             actions = self.actions(profile)
             self.assertLess(
