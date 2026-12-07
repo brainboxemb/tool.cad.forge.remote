@@ -232,9 +232,8 @@ class _WindowsInput(Desktop):
                     self.api.ShowWindow(window, 3)  # SW_MAXIMIZE
                 if self.api.GetForegroundWindow() != window:
                     self.api.SetForegroundWindow(window)
-                if (
-                    self.api.GetForegroundWindow() == window
-                    and self.api.IsZoomed(window)
+                if self.api.GetForegroundWindow() == window and self.api.IsZoomed(
+                    window
                 ):
                     return window, pid
             time.sleep(0.1)
