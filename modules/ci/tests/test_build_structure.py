@@ -208,6 +208,11 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(jobs["result"]["name"], "ci")
         self.assertEqual(jobs["result"]["if"], "always()")
         self.assertEqual(jobs["qualify"]["strategy"]["fail-fast"], False)
+        self.assertEqual(jobs["verify"]["timeout-minutes"], 40)
+        self.assertEqual(
+            jobs["qualify"]["timeout-minutes"],
+            "${{ matrix.os == 'windows-latest' && needs.plan.outputs.secondary_profile == 'integrated-preview-win' && 60 || 40 }}",
+        )
         self.assertEqual(
             workflow["concurrency"],
             {

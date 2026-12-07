@@ -489,7 +489,9 @@ def qualify(
                     rpc("editor.open", {"path": entry.name})
                     assert rpc("editor.get_source")["source"] == entry_bytes.decode()
                 if previous_project is None:
-                    execute("document.activate", {"document_id": original["document_id"]})
+                    execute(
+                        "document.activate", {"document_id": original["document_id"]}
+                    )
                     assert cad("document.revision")["revision"] == original["revision"]
                     assert execute("inspect.measure") == original_geometry
                     connect()
@@ -528,7 +530,8 @@ def qualify(
                 assert current_project["document_id"] != original["document_id"]
                 if previous_project is not None:
                     assert (
-                        current_project["document_id"] != previous_project["document_id"]
+                        current_project["document_id"]
+                        != previous_project["document_id"]
                     )
                     tabs = execute("document.list")
                     expected_ids = {
