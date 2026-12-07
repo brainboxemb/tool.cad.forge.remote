@@ -38,6 +38,7 @@ impl NamedStage {
             .and_then(|n|usize::try_from(n).ok()).ok_or(StageFailure::Policy))
             .collect::<Result<Vec<_>,_>>()?;
         let schema_budget=SchemaBudget::for_records(sizes.iter().copied()).ok_or(StageFailure::Quota)?;
+        crate::communication::record("Private CAD phase: stage session");
         let mut session = Session::start_with_schema(cli,&root,None,deadline,24,48,48*1024,schema_budget)?;
         let actual = session.tool("version",json!({}),Budget::HostOnly,deadline)?;
         let version = actual["version"].as_str().ok_or(StageFailure::Backend)?;
@@ -130,9 +131,12 @@ impl NamedStage {
             let table=session.tool("execute",json!({"command":"parameters.list","params":{"filter":"all"}}),Budget::HostOnly,deadline)?;
             Some(self.policy.parameter_snapshot(&table).ok_or(StageFailure::Backend)?)
         }else{None};
+        crate::communication::record("Private CAD phase: save");
         session.save(&path,deadline)?;
+        crate::communication::record("Private CAD phase: stage cleanup");
         let stage = session.finish()?;
         let before = read_saved(&path).map_err(|_|StageFailure::Backend)?;
+        crate::communication::record("Private CAD phase: reopen");
         let mut reopen = Session::start(&self.cli,&root,Some(&path),deadline)?;
         let measure_name=self.policy.measure_name();
         let raw = reopen.tool("execute",json!({"command":measure_name,"params":{}}),Budget::Callback,deadline)?;

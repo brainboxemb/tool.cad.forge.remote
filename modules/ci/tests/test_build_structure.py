@@ -312,6 +312,41 @@ class StructureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "overlap"):
             runner_plan(Path("."), config, base)
 
+    def test_portable_assistant_profiles_require_linked_validation(self):
+        config = read_config(Path("build.yml"))
+        for profile in (
+            "assistant-preview",
+            "assistant-preview-win",
+            "integrated-preview",
+            "integrated-preview-win",
+        ):
+            with self.subTest(profile=profile):
+                order = resolve(
+                    config["actions"], config["profiles"][profile]["actions"]
+                )
+                self.assertIn("prepare-linked-validation", order)
+                self.assertIn("linked-validation-acceptance", order)
+                self.assertNotIn("prepare-validation", order)
+                self.assertNotIn("validation-acceptance", order)
+                self.assertLess(
+                    order.index("stub"), order.index("prepare-linked-validation")
+                )
+                self.assertLess(
+                    order.index("linked-validation-acceptance"),
+                    order.index("package-assistant-preview"),
+                )
+                if profile.startswith("integrated"):
+                    self.assertLess(
+                        order.index("prepare-linked-validation"),
+                        order.index("prepare-wasm-preview"),
+                    )
+                    self.assertIn(
+                        "wasm-cad-windows-editor-test"
+                        if profile.endswith("-win")
+                        else "wasm-cad-test",
+                        order,
+                    )
+
     def test_rust_cache_lanes_follow_actual_cargo_feature_graph(self):
         config = read_config(Path("build.yml"))
         expected = {

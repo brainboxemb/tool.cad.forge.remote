@@ -295,7 +295,7 @@ class Build:
         self.report["validation_identity"] = self.validation_identity
 
     def prepare_linked_validation(self) -> None:
-        """Build the linked validation worker."""
+        """Prepare the embedded zero-import validation guest."""
         self.validation_identity, self.validation_guest = (
             validation_package.build_guest(
                 ROOT, self.runtime_path, self.identity, self._command
@@ -304,7 +304,7 @@ class Build:
         self.report["validation_identity"] = self.validation_identity
 
     def linked_validation_acceptance(self) -> None:
-        """Exercise acceptance of the linked validation worker."""
+        """Exercise acceptance of the actual linked validator without a sibling."""
         self.report["linked_validation_acceptance"] = validation_package.qualify_linked(
             ROOT, self._executable("forge-cad-remote"), self.identity
         )
@@ -487,8 +487,8 @@ class Build:
 
     def prepare_wasm_preview(self) -> None:
         """Prepare the pinned guest once before building the integrated desktop."""
-        if not getattr(self, "validation_identity", None):
-            raise ValueError("Integrated preview requires paired validation first")
+        if not getattr(self, "validation_guest", None):
+            raise ValueError("Integrated preview requires linked validation first")
         with validation_package.cached_runtime(ROOT, self.runtime_path, self.identity):
             self._prepare_wasm_guests()
         guest, identity, build = wasm_cad.execution_identity()
@@ -680,9 +680,14 @@ class Build:
         )
 
     def _assistant_features(self):
+        if not assistant_desktop(self.actions):
+            return ()
+        if "prepare-linked-validation" not in self.actions:
+            raise ValueError("Assistant packages require linked validation")
+        features = "incoming-mcp,linked-validation"
         if "prepare-wasm-preview" in self.actions:
-            return ("--features", "incoming-mcp,wasm-run-preview")
-        return ("--features", "incoming-mcp") if assistant_desktop(self.actions) else ()
+            features += ",wasm-run-preview"
+        return ("--features", features)
 
     def _assistant_evidence(self, gate, cases):
         binary = self._executable("forge-cad-remote")

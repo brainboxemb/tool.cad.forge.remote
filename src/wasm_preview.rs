@@ -26,7 +26,10 @@ impl PreviewBackend{
         }
         let correlation=request.run_id().to_string();
         communication::record("Shared WASM generic Run");
-        let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(wasm_execution::stage_error)?;
+        let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(|error|{
+            communication::record(&format!("Private CAD phase failed: stage initialization {error:?}"));
+            wasm_execution::stage_error(error)
+        })?;
         let (stage,report)=match prepared.as_ref(){
             Some(project)=>wasm_execution::run_private_project(host,&project.source,&correlation,stage)?,
             None=>wasm_execution::run_private(host,&source,&correlation,stage)?,
@@ -42,7 +45,10 @@ impl PreviewBackend{
                 "runtime_metrics":metrics,"log":log,"stage_discarded":discarded}).to_string());
         }
         let owned=stage.owned_bodies().clone();
-        let mut verified=stage.finish_bound(&owned).map_err(wasm_execution::stage_error)?;
+        let mut verified=stage.finish_bound(&owned).map_err(|error|{
+            communication::record(&format!("Private CAD phase failed: save/reopen {error:?}"));
+            wasm_execution::stage_error(error)
+        })?;
         verified.attach_runtime_report(metrics,log);
         Ok(verified)
     }

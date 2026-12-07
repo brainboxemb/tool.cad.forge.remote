@@ -118,5 +118,40 @@ mod tests{
         assert!(!marker.exists());
         assert!(!client.failed);
         println!("Linked validation passed 11 serial source cases, including recovery and no syntax effects");
+        check_project_cases(&mut client,&write,&marker);
+    }
+
+    // Reuse the same compiled guest to check fresh stores across source and project modes.
+    fn check_project_cases(client:&mut Client,write:&str,marker:&std::path::Path){
+        use forge_wasm_host::project_source::{ProjectModule,ProjectSource};
+        let entry="from Helper import make\nmodel = make()\n";
+        let helper="from cbpf import Box\ndef make(): return Box(1,2,3)\n";
+        let bad_helper=helper.replace("Box(1,","Box(0,");
+        let project=|source:&str,helper:Option<&str>|ProjectSource::new("entry.py".into(),source.into(),
+            helper.into_iter().map(|source|ProjectModule::Module{name:"Helper".into(),source:source.into()}).collect()).unwrap();
+        let valid=project(entry,Some(helper));
+        let evaluate=|client:&mut Client,mode,project:&ProjectSource|
+            client.evaluate(mode,|validator,mode|validate_project(validator,mode,project));
+        assert_eq!(evaluate(client,Mode::Syntax,&project(write,Some(write))),Outcome::SyntaxValid);
+        assert_eq!(evaluate(client,Mode::Model,&valid),Outcome::ModelValid);
+        let Outcome::SyntaxInvalid(helper_diagnostics)=evaluate(client,Mode::Syntax,&project(entry,Some("def broken(\n"))) else{panic!("Helper syntax accepted")};
+        assert_eq!(helper_diagnostics.len(),1);
+        assert!(helper_diagnostics[0].message.starts_with("Helper.py: "));
+        assert_eq!((helper_diagnostics[0].line,helper_diagnostics[0].column),(None,None));
+        let Outcome::SyntaxInvalid(entry_diagnostics)=evaluate(client,Mode::Syntax,&project("def entry_bad(\n",Some(helper))) else{panic!("Entry syntax accepted")};
+        assert_eq!(entry_diagnostics.len(),1);
+        assert_eq!(entry_diagnostics[0].line,Some(1));
+        assert!(entry_diagnostics[0].column.is_some());
+        assert!(matches!(evaluate(client,Mode::Model,&project(entry,None)),Outcome::ModelInvalid(_)));
+        assert!(matches!(evaluate(client,Mode::Model,&project(entry,Some(&bad_helper))),Outcome::ModelInvalid(_)));
+        // No serialized worker request in the linked adapter. Exercise the
+        // shared typed manifest's malformed-wire boundary independently.
+        let mut malformed=valid.encode();
+        malformed.push(b' ');
+        assert!(ProjectSource::decode(&malformed).is_err());
+        assert_eq!(evaluate(client,Mode::Model,&valid),Outcome::ModelValid);
+        assert!(!marker.exists());
+        assert!(!client.failed);
+        println!("Linked validation passed 8 project cases, including typed manifest denial and recovery");
     }
 }

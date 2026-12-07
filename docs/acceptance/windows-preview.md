@@ -76,11 +76,11 @@ Test normal SolidCraft Preferences control enablement and token-file discovery, 
 
 ## Assistant and validation preview (current variant)
 
-Apply these rows to manifest status experimental-assistant-preview or experimental-integrated-preview. Record the actual binary and worker SHA-256, exact Forge/runtime/guest identity and agent adapter/version. This extends the manual template; no row has been marked passed here.
+Apply these rows to manifest status experimental-assistant-preview or experimental-integrated-preview. Record the actual binary SHA-256, exact Forge/runtime/guest identity and agent adapter/version (worker SHA-256 only for an older paired package). This extends the manual template; no row has been marked passed here.
 
 | ID | Action | Expected observation | Result / notes |
 | --- | --- | --- | --- |
-| A01 | Extract the complete package, verify both executable hashes | Matching validation-worker.json and validation-acceptance.json; no system Python needed | |
+| A01 | Extract the complete package, verify executable and guest identity | Linked: one executable, validation-guest.json and validation-acceptance.json match; paired historical: both executable hashes and worker manifest match; no system Python needed | |
 | A02 | Open a trusted source, introduce invalid Python syntax | Problems reports current revision and source location; no CAD tab created | |
 | A03 | Correct syntax but use a nonexistent Forge API, then Validate model | Syntax-valid does not imply model-valid; model diagnostic; no CAD | |
 | A04 | Correct model and validate again | Model valid on exact revision; no automatic Run | |
@@ -89,7 +89,7 @@ Apply these rows to manifest status experimental-assistant-preview or experiment
 | A07 | Connect the installed provider, send a prompt with model authoring | Real provider can discover installed Forge API, edit scoped in-memory source and validate it; no implicit Run or disk write | |
 | A08 | Switch to a private/ungranted document; disconnect Assistant | Scope does not widen; disconnect revokes model access | |
 | A09 | Close Assistant OS window with dirty document | Main window and dirty source remain; grant revoked | |
-| A10 | Start a separate disposable copy without the matching validator | Reports unavailable; no native fallback or misleading success | |
+| A10 | Linked: run with only Remote executable in a clean disposable directory; older paired: remove matching worker in a copy | Linked: validation works with no sibling; paired: unavailable, no native fallback or misleading success | |
 
 Do not infer real Windows/provider usability from Linux GUI, headless validation or Windows subprocess tests. Treat A10 as a negative check in a disposable copy only. Preserve original package bytes for the remaining rows.
 
@@ -97,7 +97,7 @@ Do not infer real Windows/provider usability from Linux GUI, headless validation
 
 Apply these rows only to manifest status `experimental-integrated-preview`, platform Windows. The automated gates and the maintainer's manual acceptance are separate. A qualified package includes real local WASM editor and project publication evidence, not a general grant for arbitrary CAD operations or an acceptance of the actual installed Assistant provider.
 
-Record the CI run/artifact, `manifest.json` binary and validation-worker hashes, `wasm_execution.identity` (Runtime and Forge revisions, ABI and guest SHA-256), SolidCraft version and tester. Check every entry in `SHA256SUMS` before using the package. Keep the original extracted files and perform the following source edits in a disposable copy of the bundled project.
+Record the CI run/artifact, `manifest.json` binary and embedded validation guest hashes (worker hash only for older paired packages), `wasm_execution.identity` (Runtime and Forge revisions, ABI and guest SHA-256), SolidCraft version and tester. Check every entry in `SHA256SUMS` before using the package. Keep the original extracted files and perform the following source edits in a disposable copy of the bundled project.
 
 ### Verify the extracted package
 
@@ -126,12 +126,12 @@ $manifest.wasm_execution.identity
 "Verified $($checks.Count) listed files"
 ~~~
 
-This checks integrity of the listed files, not publisher authenticity or the completeness of an arbitrary ZIP. The release handoff must also identify the exact qualified artifact, full inventory and both executable identities. Do not mix extracted files from different builds. The portable app needs the matching sibling validation worker; use the documented SolidCraft version and Visual C++ x64 Redistributable if Windows reports a missing runtime DLL. No system Python or Rust installation is needed for the portable preview.
+This checks integrity of the listed files, not publisher authenticity or the completeness of an arbitrary ZIP. The release handoff must also identify the exact qualified artifact, full inventory and executable/guest identities. Do not mix extracted files from different builds. Older paired packages need the matching sibling validation worker; linked packages do not; use the documented SolidCraft version and Visual C++ x64 Redistributable if Windows reports a missing runtime DLL. No system Python or Rust installation is needed for the portable preview.
 
 
 | ID | Action | Expected observation | Result / notes |
 | --- | --- | --- | --- |
-| I01 | Verify package contents and identity | Both executables, both manuals, manifest, native/Assistant/validation evidence, wasm-cad-verification.json, wasm-publication-results.json, wasm-editor-results.json, wasm-editor.png and SHA256SUMS; exact binary and guest identity match | Not run |
+| I01 | Verify package contents and identity | Exact executable inventory, both manuals, manifest, native/Assistant/validation evidence, wasm-cad-verification.json, wasm-publication-results.json, wasm-editor-results.json, wasm-editor.png and SHA256SUMS; exact binary and guest identity match | Not run |
 | I02 | Open File > Open Project and select examples/projects/simple_box/cbpf/proj.yml in the copy | model.py opens, Explorer shows Helper.py and proj.yml; Project Settings shows entry model.py and import path .; no automatic CAD run | Not run |
 | I03 | Open Problems and choose Validate project | Valid project; no CAD tab or geometry change | Not run |
 | I04 | Select WASM (experimental) locally, Connect and Run the entry | Separate CAD design tab containing a 1 × 2 × 3 mm closed box (6 mm³); original CAD design preserved | Not run |
