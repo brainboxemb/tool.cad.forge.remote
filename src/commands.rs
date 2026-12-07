@@ -110,6 +110,8 @@ impl Command {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Availability {
     pub execution_busy: bool,
+    /// A shared Runtime is leased by a dispatched validation, not a pending edit.
+    pub shared_runtime_busy: bool,
     pub file_busy: bool,
     pub close_prompt: bool,
     pub close_approved: bool,
@@ -125,9 +127,10 @@ impl Availability {
     pub fn enabled(&self, command: Command) -> bool {
         let idle = !self.execution_busy && !self.file_busy && !self.close_prompt && !self.close_approved && !self.pending_run_confirm;
         match command {
-            Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Connect | Command::Configure | Command::Mode => idle && !self.parameter_draft_dirty,
+            Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Configure | Command::Mode => idle && !self.parameter_draft_dirty,
+            Command::Connect => idle && !self.parameter_draft_dirty && !self.shared_runtime_busy,
             Command::Save | Command::SaveAs => idle,
-            Command::Build => idle && !self.parameter_draft_dirty && self.connected && self.can_build,
+            Command::Build => idle && !self.parameter_draft_dirty && !self.shared_runtime_busy && self.connected && self.can_build,
             Command::Screenshot => !self.capture_busy,
             _ => true,
         }
@@ -138,7 +141,7 @@ impl Availability {
     pub fn local_enabled(&self, command: Command) -> bool {
         if self.pending_run_confirm { return false; }
         if command == Command::Build {
-            !self.execution_busy && !self.file_busy && !self.close_prompt && !self.close_approved && self.connected && self.can_build
+            !self.execution_busy && !self.shared_runtime_busy && !self.file_busy && !self.close_prompt && !self.close_approved && self.connected && self.can_build
         } else {
             self.enabled(command)
         }
@@ -190,6 +193,26 @@ mod tests {
             assert!(!blocked.enabled(Command::Build));
             assert!(!blocked.local_enabled(Command::Build));
         }
+    }
+
+    #[test]
+    fn shared_runtime_validation_blocks_connect_and_run_without_blocking_edits() {
+        let ready = Availability { connected: true, can_build: true, ..Default::default() };
+        let leased = Availability { shared_runtime_busy: true, ..ready };
+        for command in [Command::Connect, Command::Build] {
+            assert!(!leased.enabled(command));
+            assert!(!leased.local_enabled(command));
+        }
+        for command in [Command::Open, Command::New, Command::SetSource, Command::Save,
+            Command::Mode, Command::Configure, Command::Screenshot, Command::Source] {
+            assert!(leased.enabled(command), "{command:?}");
+            assert!(leased.local_enabled(command));
+        }
+        // Dirty-draft confirmation must not bypass the engine reservation.
+        let dirty = Availability { parameter_draft_dirty: true, ..leased };
+        assert!(!dirty.local_enabled(Command::Build));
+        assert!(ready.local_enabled(Command::Build));
+        assert!(ready.enabled(Command::Connect));
     }
 
     #[test]

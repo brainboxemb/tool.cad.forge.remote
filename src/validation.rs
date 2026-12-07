@@ -159,6 +159,9 @@ impl ValidationService {
         let (results, replies) = mpsc::sync_channel::<Completion>(1);
         thread::Builder::new()
             .name("forge-validation".into())
+            // Match the shared Runtime's qualified native stack on the
+            // existing worker thread; no additional worker or process.
+            .stack_size(32 * 1024 * 1024)
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
                     let outcome = validate(job.key.mode, &job.input).bounded(job.key.mode);

@@ -132,6 +132,8 @@ impl Editor {
     fn command_availability(&self) -> forge_cad_remote::commands::Availability {
         forge_cad_remote::commands::Availability {
             execution_busy: self.execution.busy(),
+            // Existing packaged validation and execution still use separate engines.
+            shared_runtime_busy: false,
             file_busy: self.file_pending.is_some() || self.project_busy(),
             close_prompt: self.close_prompt,
             close_approved: self.close_approved,
