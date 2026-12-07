@@ -1044,6 +1044,8 @@ def main() -> None:
                 10,
             )
             assert cad_token not in copied_trace
+            first_design_path = Path(built["result"]["design_path"])
+            first_design_bytes = first_design_path.read_bytes()
             # No manual reconnect or automatic execution on opening another Python model.
             fixture = FIXTURES / "models" / "parameter_box.py"
             (source_workspace / "parameter.py").write_bytes(fixture.read_bytes())
@@ -1057,6 +1059,21 @@ def main() -> None:
             )
             assert second["state"] == "success", second
             assert second["job_id"] == 2
+            second_revision = cad("document.revision")
+            assert second_revision["document_id"] != after["document_id"]
+            assert (
+                second["result"]["connection"]["document_id"]
+                == second_revision["document_id"]
+            )
+            second_tabs = cad(
+                "engine.execute", {"command": "document.list", "params": {}}
+            )
+            assert {
+                initial["document_id"],
+                after["document_id"],
+                second_revision["document_id"],
+            } <= {doc["document_id"] for doc in second_tabs["documents"]}, second_tabs
+            assert first_design_path.read_bytes() == first_design_bytes
             assert rpc("connection.status")["state"] == "connected"
             assert rpc("connection.status")["host_build"] == observed
             rows = rpc("ui.state")["parameters"]
