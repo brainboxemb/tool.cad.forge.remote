@@ -1,7 +1,9 @@
 """Build-controller tests without Rust, CAD or display."""
 
+import copy
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from buildctl.plan import load_config, resolve, select
 
@@ -126,7 +128,7 @@ class PlanTests(unittest.TestCase):
             [
                 "desktop-e2e",
                 "assistant-preview-linux",
-                "validation-acceptance",
+                "linked-validation-acceptance",
                 "package-assistant-preview",
             ],
         )
@@ -135,7 +137,7 @@ class PlanTests(unittest.TestCase):
             [
                 "desktop-native",
                 "assistant-preview-windows",
-                "validation-acceptance",
+                "linked-validation-acceptance",
                 "package-assistant-preview",
             ],
         )
@@ -149,11 +151,11 @@ class PlanTests(unittest.TestCase):
         ):
             actions = self.actions(profile)
             required = (
-                "prepare-validation",
+                "prepare-linked-validation",
                 "prepare-wasm-preview",
                 "desktop-build",
                 "desktop-native",
-                "validation-acceptance",
+                "linked-validation-acceptance",
                 gate,
                 "package-assistant-preview",
             )
@@ -177,7 +179,7 @@ class PlanTests(unittest.TestCase):
         for profile in ("fast", "mcp-cross", "native"):
             self.assertNotIn("prepare-validation", self.actions(profile))
 
-    def test_linked_validation_profile_is_opt_in(self):
+    def test_linked_validation_profile_isolated_from_native_and_core(self):
         for profile in ("linked-validation-cross", "linked-validation-win"):
             actions = self.actions(profile)
             self.assertLess(
@@ -195,10 +197,41 @@ class PlanTests(unittest.TestCase):
             "fast",
             "mcp-cross",
             "validation-cross",
-            "assistant-preview",
             "native",
         ):
             self.assertNotIn("prepare-linked-validation", self.actions(profile))
+
+    def test_packaging_refuses_missing_late_or_paired_validation(self):
+        for selected in (
+            ["assistant-preview-linux", "package-assistant-preview"],
+            [
+                "prepare-linked-validation",
+                "assistant-preview-linux",
+                "package-assistant-preview",
+                "linked-validation-acceptance",
+            ],
+            [
+                "prepare-validation",
+                "assistant-preview-linux",
+                "validation-acceptance",
+                "package-assistant-preview",
+            ],
+            [
+                "prepare-validation",
+                "prepare-linked-validation",
+                "assistant-preview-linux",
+                "linked-validation-acceptance",
+                "package-assistant-preview",
+            ],
+        ):
+            with self.subTest(selected=selected):
+                config = copy.deepcopy(self.config)
+                config["profiles"]["assistant-preview"]["actions"] = selected
+                with (
+                    patch("buildctl.plan.read_config", return_value=config),
+                    self.assertRaises(ValueError),
+                ):
+                    load_config(Path("build.yml"))
 
     def test_validation_comparison_is_explicit_and_isolated(self):
         self.assertEqual(

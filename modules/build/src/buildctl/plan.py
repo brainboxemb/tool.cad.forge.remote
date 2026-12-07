@@ -38,6 +38,16 @@ def load_config(path: Path | str) -> dict:
                 raise ValueError(
                     f"Assistant packaging requires preceding platform gate: {name}"
                 )
+            if (
+                "prepare-linked-validation" not in selected
+                or "linked-validation-acceptance" not in selected
+                or "desktop-build" not in selected
+                or selected.index("linked-validation-acceptance")
+                > selected.index("package-assistant-preview")
+            ):
+                raise ValueError(
+                    f"Assistant packaging requires preceding linked validation: {name}"
+                )
         if "validation-comparison" in selected and (
             name != "validation-comparison"
             or profile["platforms"] != ["linux"]
@@ -69,44 +79,37 @@ def load_config(path: Path | str) -> dict:
                 )
         elif "wasm-cad-windows-editor-test" in selected:
             raise ValueError(f"Windows editor gate requires integrated build: {name}")
-        if "prepare-validation" in selected:
-            builds = [a for a in ("desktop-build", "mcp-ui-build") if a in selected]
+        if "prepare-validation" in selected or "validation-acceptance" in selected:
+            required = ("prepare-validation", "mcp-ui-build", "validation-acceptance")
             if (
-                len(builds) != 1
-                or "validation-acceptance" not in selected
-                or not (
-                    selected.index("prepare-validation")
-                    < selected.index(builds[0])
-                    < selected.index("validation-acceptance")
-                )
+                not all(a in selected for a in required)
+                or [selected.index(a) for a in required]
+                != sorted(selected.index(a) for a in required)
+                or "package-assistant-preview" in selected
+                or "desktop-build" in selected
             ):
                 raise ValueError(
-                    f"Validation worker requires paired application gate: {name}"
-                )
-            if "package-assistant-preview" in selected and selected.index(
-                "validation-acceptance"
-            ) > selected.index("package-assistant-preview"):
-                raise ValueError(
-                    f"Validation acceptance must precede packaging: {name}"
+                    f"Legacy validation worker requires isolated paired gate: {name}"
                 )
         if (
             "prepare-linked-validation" in selected
             or "linked-validation-acceptance" in selected
         ):
-            required = (
-                "prepare-linked-validation",
-                "mcp-ui-build",
-                "linked-validation-acceptance",
-            )
+            builds = [a for a in ("desktop-build", "mcp-ui-build") if a in selected]
             if (
-                not all(a in selected for a in required)
-                or [selected.index(a) for a in required]
-                != sorted(selected.index(a) for a in required)
+                len(builds) != 1
+                or "prepare-linked-validation" not in selected
+                or "linked-validation-acceptance" not in selected
+                or not (
+                    selected.index("prepare-linked-validation")
+                    < selected.index(builds[0])
+                    < selected.index("linked-validation-acceptance")
+                )
                 or "prepare-validation" in selected
-                or "package-assistant-preview" in selected
+                or "validation-acceptance" in selected
             ):
                 raise ValueError(
-                    f"Linked validation requires its independent application gate: {name}"
+                    f"Linked validation requires exact application gate: {name}"
                 )
         platforms = profile["platforms"]
         if (
