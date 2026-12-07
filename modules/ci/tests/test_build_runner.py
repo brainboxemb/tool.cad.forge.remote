@@ -44,10 +44,8 @@ class GuestPreparationTests(unittest.TestCase):
             calls.append((label, args))
             self.assertFalse(report.exists())
             self.assertFalse(retained.exists())
-            self.assertEqual(
-                [env[key] for key in ("BUILD_EXTENDED", "BUILD_TARGET", "BUILD_PROFILE")],
-                ["0", "", ""],
-            )
+            keys = ("BUILD_EXTENDED", "BUILD_TARGET", "BUILD_PROFILE")
+            self.assertEqual([env[key] for key in keys], ["0", "", ""])
             if fault == "missing":
                 return
             if fault == "partial":
@@ -59,9 +57,7 @@ class GuestPreparationTests(unittest.TestCase):
             if fault == "process":
                 raise RuntimeError("guest build failed")
 
-        build = SimpleNamespace(
-            runtime_path=runtime, output=output, _command=command
-        )
+        build = SimpleNamespace(runtime_path=runtime, output=output, _command=command)
         if fault is None:
             Build._prepare_wasm_guests(build)
         elif fault == "missing":
