@@ -332,8 +332,12 @@ def execution_identity(root: Path = ROOT) -> tuple[Path, dict, dict]:
     return guest, identity, build_identity
 
 
-def test(cli: Path, editor: Path | None = None) -> None:
-    """Qualify the real isolated WASM CAD and desktop paths."""
+def test(
+    cli: Path, editor: Path | None = None, *, private_only: bool = False
+) -> None:
+    """Qualify real isolated WASM CAD, then desktop paths unless private-only."""
+    if private_only and editor is not None:
+        raise ValueError("Private qualification cannot replace an integrated editor gate")
     if not cli.is_absolute() or not cli.is_file():
         raise ValueError("Expected qualified native CLI")
     host_graph = verify_lock()
@@ -596,6 +600,38 @@ def test(cli: Path, editor: Path | None = None) -> None:
         or project_rows[-1]["cad_started"] is not False
     ):
         raise ValueError("Incomplete shared project private CAD evidence")
+    if private_only:
+        if digest(LOCK) != before:
+            raise ValueError("Qualification changed experimental lock")
+        (OUTPUT / "wasm-cad-verification.json").write_text(
+            json.dumps(
+                {
+                    "result": "passed",
+                    "scope": "Actual private WASM CAD only",
+                    "platform": platform.system(),
+                    "integrated": False,
+                    "desktop_publication": "not tested",
+                    "build_identity": build_identity,
+                    "shared_guest": proof,
+                    "shared_dynamic_guest": dynamic_proof,
+                    "guest_identity": identity,
+                    "host_graph": host_graph,
+                    "named_reference": named_reference,
+                    "cases": expected,
+                    "named_cases": named_cases,
+                    "consumer_admission_cases": consumer_cases,
+                    "generic_cases": generic_cases,
+                    "catalog_cases": catalog_cases,
+                    "project_cases": project_cases,
+                    "consumer_sha256": digest(binary),
+                    "experimental_lock_sha256": before,
+                    "cli_sha256": digest(cli),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return
     # Integrated previews reuse the exact already built executable, without recompilation.
     integrated = editor is not None
     if not integrated:
@@ -832,9 +868,12 @@ def main() -> None:
         elif len(sys.argv) in (3, 4) and sys.argv[1] == "test":
             editor = Path(sys.argv[3]) if len(sys.argv) == 4 else None
             test(Path(sys.argv[2]), editor)
+        elif len(sys.argv) == 3 and sys.argv[1] == "private":
+            test(Path(sys.argv[2]), private_only=True)
         else:
             raise ValueError(
-                "Expected lock, refresh-lock or test <qualified CLI> [editor]"
+                "Expected lock, refresh-lock, private <qualified CLI> "
+                "or test <qualified CLI> [editor]"
             )
     finally:
         if [digest(p) for p in PROTECTED] != before:
