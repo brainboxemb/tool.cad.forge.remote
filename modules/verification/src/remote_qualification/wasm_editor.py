@@ -90,9 +90,7 @@ def retain_project_failure(rpc: Callable[..., dict], output: Path) -> None:
         print(f"Project state at failure: {observation}", flush=True)
         ticket = rpc("ui.screenshot")
         capture = wait(
-            lambda: rpc(
-                "ui.screenshot_status", {"capture_id": ticket["capture_id"]}
-            ),
+            lambda: rpc("ui.screenshot_status", {"capture_id": ticket["capture_id"]}),
             lambda v: v["state"] != "running",
             25,
             label="project failure screenshot",
@@ -102,7 +100,9 @@ def retain_project_failure(rpc: Callable[..., dict], output: Path) -> None:
                 base64.b64decode(capture["image"]["base64"], validate=True)
             )
     except Exception as error:
-        print(f"Project failure evidence unavailable: {type(error).__name__}", flush=True)
+        print(
+            f"Project failure evidence unavailable: {type(error).__name__}", flush=True
+        )
 
 
 def qualify(
