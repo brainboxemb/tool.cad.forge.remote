@@ -14,7 +14,12 @@ from buildctl.wasm_cad import (
     digest,
     verify_integrated_preview,
 )
-from remote_qualification.desktop_controls import stable_center, wait_for_hover
+from remote_qualification.desktop_controls import (
+    press_and_release,
+    stable_center,
+    wait_for_button_down,
+    wait_for_hover,
+)
 from remote_qualification.wasm_editor import project_observation, wait_for_connection
 
 
@@ -213,6 +218,33 @@ class LocalControlTests(unittest.TestCase):
         with patch("remote_qualification.desktop_controls.time.sleep"):
             wait_for_hover(state, "ui.project_settings", (30, 25), 3)
         self.assertEqual(seen, [3, 4, 5, 6, 7, 8])
+
+    def test_primary_down_requires_a_new_frame_and_observed_press(self):
+        frames = iter(
+            [
+                {"frame": 4, "pointer_down": True},
+                {"frame": 5, "pointer_down": False},
+                {"frame": 6, "pointer_down": True},
+            ]
+        )
+        with patch("remote_qualification.desktop_controls.time.sleep"):
+            wait_for_button_down(lambda _: next(frames), 4)
+        self.assertEqual(list(frames), [])
+
+    def test_physical_press_acknowledgement_precedes_release(self):
+        events = []
+        press_and_release(events.append, lambda: events.append("observed"))
+        self.assertEqual(events, [0x0002, "observed", 0x0004])
+
+    def test_physical_release_even_when_acknowledgement_fails(self):
+        events = []
+
+        def timeout():
+            raise TimeoutError("no press observed")
+
+        with self.assertRaises(TimeoutError):
+            press_and_release(events.append, timeout)
+        self.assertEqual(events, [0x0002, 0x0004])
 
     def test_project_failure_observation_excludes_source_and_payloads(self):
         state = {

@@ -66,6 +66,30 @@ def wait_for_hover(
     raise TimeoutError(f"Pointer did not reach stable enabled control: {name}")
 
 
+def wait_for_button_down(
+    rpc: Callable[..., dict], after_frame: int, timeout: float = 10
+) -> None:
+    """Require the editor to observe the physical press in a newer frame."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = rpc("ui.state")
+        if state["frame"] > after_frame and state["pointer_down"] is True:
+            return
+        time.sleep(0.1)
+    raise TimeoutError("Editor did not observe the primary mouse button down")
+
+
+def press_and_release(
+    button: Callable[[int], None], acknowledge: Callable[[], None]
+) -> None:
+    """Release the real button even when acknowledgement fails."""
+    button(0x0002)
+    try:
+        acknowledge()
+    finally:
+        button(0x0004)
+
+
 def focus_editor(pid: int) -> str | tuple[int, int]:
     """Focus the actual editor process, never an unrelated matching title."""
     if os.name == "nt":
@@ -93,18 +117,28 @@ def click_control(
     window: str | tuple[int, int],
     name: str,
     timeout: float = 10,
-    *,
-    confirm_hover: bool = False,
 ) -> None:
     """Perform exactly one physical click, never an execution RPC."""
     x, y = stable_center(rpc, name, timeout)
     if os.name == "nt":
         desktop = _WindowsInput()
-        if confirm_hover:
-            frame = rpc("ui.state")["frame"]
-            desktop.click(window, x, y, move_only=True)
+        frame = rpc("ui.state")["frame"]
+        pressed_after = frame
+
+        def hover():
+            nonlocal pressed_after
             wait_for_hover(rpc, name, (x, y), frame, timeout)
-        desktop.click(window, x, y)
+            state = rpc("ui.state")
+            assert not state["pointer_down"], "Primary mouse button already held"
+            pressed_after = state["frame"]
+
+        desktop.click(
+            window,
+            x,
+            y,
+            before_press=hover,
+            after_press=lambda: wait_for_button_down(rpc, pressed_after, timeout),
+        )
     else:
         subprocess.run(
             [
@@ -143,6 +177,7 @@ class _WindowsInput(Desktop):
         self.bind("WindowFromPoint", [wintypes.POINT], wintypes.HWND)
         self.bind("GetAncestor", [wintypes.HWND, wintypes.UINT], wintypes.HWND)
         self.bind("SetCursorPos", [ctypes.c_int, ctypes.c_int], wintypes.BOOL)
+        self.bind("GetCursorPos", [ctypes.POINTER(wintypes.POINT)], wintypes.BOOL)
         self.bind(
             "mouse_event",
             [wintypes.DWORD] * 4 + [ctypes.c_size_t],
@@ -159,14 +194,21 @@ class _WindowsInput(Desktop):
                 self.require_owned(window, pid)
                 if self.api.IsIconic(window):
                     self.api.ShowWindow(window, 9)  # SW_RESTORE
-                self.api.SetForegroundWindow(window)
+                if self.api.GetForegroundWindow() != window:
+                    self.api.SetForegroundWindow(window)
                 if self.api.GetForegroundWindow() == window:
                     return window, pid
             time.sleep(0.1)
         raise TimeoutError("Actual Windows editor did not become foreground")
 
     def click(
-        self, target: tuple[int, int], x: float, y: float, *, move_only: bool = False
+        self,
+        target: tuple[int, int],
+        x: float,
+        y: float,
+        *,
+        before_press: Callable[[], None],
+        after_press: Callable[[], None],
     ) -> None:
         """Map egui logical points to physical client pixels, with occlusion guard."""
         window, pid = target
@@ -193,14 +235,20 @@ class _WindowsInput(Desktop):
                 raise RuntimeError("Editor target is occluded")
             if not self.api.SetCursorPos(point.x, point.y):
                 raise OSError("Cannot position actual mouse")
+            before_press()
             self.require_owned(window, pid)
             if self.api.GetForegroundWindow() != window:
                 raise RuntimeError("Editor lost focus before click")
-            if not move_only:
-                self.api.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
-                try:
-                    time.sleep(0.05)
-                finally:
-                    self.api.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
+            current = wintypes.POINT()
+            if not self.api.GetCursorPos(ctypes.byref(current)):
+                raise OSError("Cannot confirm actual mouse position")
+            if (current.x, current.y) != (point.x, point.y):
+                raise RuntimeError("Editor pointer moved before click")
+            if self.api.GetAncestor(self.api.WindowFromPoint(current), 2) != window:
+                raise RuntimeError("Editor target became occluded")
+            press_and_release(
+                lambda flag: self.api.mouse_event(flag, 0, 0, 0, 0),
+                after_press,
+            )
         finally:
             self.api.SetThreadDpiAwarenessContext(previous)

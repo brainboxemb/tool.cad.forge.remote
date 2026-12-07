@@ -204,7 +204,7 @@ impl eframe::App for Editor {
                             let response=ui.selectable_value(&mut mode,candidate,label);
                             if ui.is_rect_visible(response.rect){
                                 self.ui_controls.push(json!({"command":format!("ui.execution_mode.{}",candidate.name()),
-                                    "enabled":response.enabled(),"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
+                                    "enabled":response.enabled(),"hovered":response.hovered(),"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                                     "width":response.rect.width(),"height":response.rect.height()}}));
                             }
                         }
