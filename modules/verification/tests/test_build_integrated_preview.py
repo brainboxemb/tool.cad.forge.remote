@@ -15,6 +15,7 @@ from buildctl.wasm_cad import (
     verify_integrated_preview,
 )
 from remote_qualification.desktop_controls import stable_center
+from remote_qualification.wasm_editor import wait_for_connection
 
 
 class IntegratedPreviewTests(unittest.TestCase):
@@ -131,6 +132,46 @@ class IntegratedPreviewTests(unittest.TestCase):
 
 
 class LocalControlTests(unittest.TestCase):
+    def test_exact_connection_rejects_stale_binding_and_waits_for_editor(self):
+        expected = {"document_id": "original", "revision": "7"}
+        exact = {"state": "connected", "mode": "wasm-preview", "document": expected}
+        states = iter(
+            [
+                dict(exact, document={"document_id": "old", "revision": "7"}),
+                dict(exact, document={"document_id": "original", "revision": "6"}),
+                dict(exact, state="busy", document=None),
+                exact,
+                exact,
+            ]
+        )
+        enabled = iter([False, True])
+        seen = []
+
+        def rpc(method):
+            seen.append(method)
+            if method == "connection.status":
+                return next(states)
+            self.assertEqual(method, "app.commands")
+            return [{"id": "editor.set_source", "enabled": next(enabled)}]
+
+        with patch("remote_qualification.wasm_editor.time.sleep"):
+            self.assertEqual(wait_for_connection(rpc, expected), exact)
+        self.assertEqual(
+            seen,
+            ["connection.status"] * 4
+            + ["app.commands", "connection.status", "app.commands"],
+        )
+
+    def test_exact_connection_rejects_wrong_execution_mode(self):
+        expected = {"document_id": "original", "revision": "7"}
+
+        def rpc(method):
+            self.assertEqual(method, "connection.status")
+            return {"state": "connected", "mode": "native", "document": expected}
+
+        with self.assertRaises(AssertionError):
+            wait_for_connection(rpc, expected)
+
     def test_stable_center_requires_one_enabled_target_on_distinct_frames(self):
         rect = {"x": 10, "y": 20, "width": 40, "height": 10}
         control = {"command": "build.start", "enabled": True, "rect": rect}

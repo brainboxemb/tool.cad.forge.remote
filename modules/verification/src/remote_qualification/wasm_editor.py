@@ -19,7 +19,11 @@ T = TypeVar("T")
 
 
 def wait(
-    action: Callable[[], T], predicate: Callable[[T], bool], seconds: float = 60
+    action: Callable[[], T],
+    predicate: Callable[[T], bool],
+    seconds: float = 60,
+    *,
+    label: str = "editor state",
 ) -> T:
     """Poll a bounded editor operation until the expected condition is met."""
     deadline = time.monotonic() + seconds
@@ -28,7 +32,25 @@ def wait(
         if predicate(value):
             return value
         time.sleep(0.1)
-    raise TimeoutError("Expected editor state not reached")
+    raise TimeoutError(f"Expected {label} not reached")
+
+
+def wait_for_connection(
+    rpc: Callable[..., dict], expected: dict[str, str], seconds: float = 90
+) -> dict:
+    """Wait for the exact desktop binding and a writable editor."""
+
+    def ready():
+        state = rpc("connection.status")
+        if state["state"] != "connected" or state["document"] != expected:
+            return None
+        assert state["mode"] == "wasm-preview", state
+        commands = {v["id"]: v for v in rpc("app.commands")}
+        return state if commands["editor.set_source"]["enabled"] else None
+
+    return wait(
+        ready, bool, seconds, label="exact CAD connection and editor availability"
+    )
 
 
 def qualify(
@@ -128,6 +150,7 @@ def qualify(
                 return focus_editor(process.pid)
 
             def click(name):
+                print(f"WASM editor local click: {name}", flush=True)
                 click_control(rpc, focus(), name, timeout=20)
 
             def source(value):
@@ -142,27 +165,54 @@ def qualify(
                 )["revision"]
 
             def connect():
+                desktop = cad("document.revision")
+                expected = {
+                    "document_id": desktop["document_id"],
+                    "revision": str(desktop["revision"]),
+                }
+                before = rpc("connection.status")
+                # A stale connected observation cannot prove a fresh local Connect.
+                assert (
+                    before["state"] != "connected" or before["document"] != expected
+                ), before
+                started = time.monotonic()
                 click("connection.connect")
-                wait(
-                    lambda: rpc("connection.status"),
-                    lambda v: v["state"] == "connected",
-                    90,
+                wait_for_connection(rpc, expected)
+                print(
+                    f"WASM editor exact connection ready: {time.monotonic() - started:.1f}s",
+                    flush=True,
                 )
 
             def run(expected):
+                started = time.monotonic()
+                print(f"WASM editor Run expecting {expected}", flush=True)
                 click("build.start")
                 busy = wait(
-                    lambda: rpc("build.status"), lambda v: v["state"] == "running", 15
+                    lambda: rpc("build.status"),
+                    lambda v: v["state"] == "running",
+                    15,
+                    label="local Run started",
                 )
                 frame = rpc("ui.state")["frame"]
                 # A subsequent actual frame is observable even during a worker operation.
-                wait(lambda: rpc("ui.state"), lambda v: v["frame"] > frame, 10)
+                wait(
+                    lambda: rpc("ui.state"),
+                    lambda v: v["frame"] > frame,
+                    10,
+                    label="responsive frame during Run",
+                )
                 result = wait(
-                    lambda: rpc("build.status"), lambda v: v["state"] != "running"
+                    lambda: rpc("build.status"),
+                    lambda v: v["state"] != "running",
+                    label="local Run finished",
                 )
                 assert (
                     result["job_id"] == busy["job_id"] and result["state"] == expected
                 ), result
+                print(
+                    f"WASM editor Run {expected}: {time.monotonic() - started:.1f}s",
+                    flush=True,
+                )
                 return rpc("ui.state")
 
             wait(lambda: rpc("ui.state"), lambda v: v["frame"] > 0)
