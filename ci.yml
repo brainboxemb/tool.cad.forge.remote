@@ -53,6 +53,7 @@ actions:
   ui-build: {needs: [stub]}
   ui-test: {needs: [ui-build]}
   desktop-build: {needs: [runtime]}
+  project-ui-preflight: {needs: [desktop-build]}
   desktop-native: {needs: [desktop-build, host]}
   desktop-e2e: {needs: [desktop-native]}
   package-preview: {needs: [desktop-native]}
@@ -93,7 +94,7 @@ profiles:
   assistant-preview: {actions: [prepare-validation, assistant-preview-linux, validation-acceptance, package-assistant-preview], platforms: [linux, windows], secondary_profile: assistant-preview-win, gui: true}
   assistant-preview-win: {actions: [prepare-validation, assistant-preview-windows, validation-acceptance, package-assistant-preview], platforms: [linux]}
   integrated-preview: {actions: [prepare-wasm-preview, assistant-preview-linux, validation-acceptance, wasm-cad-test, package-assistant-preview], platforms: [linux, windows], secondary_profile: integrated-preview-win, gui: true}
-  integrated-preview-win: {actions: [prepare-wasm-preview, assistant-preview-windows, validation-acceptance, wasm-cad-windows-editor-test, package-assistant-preview], platforms: [linux]}
+  integrated-preview-win: {actions: [prepare-wasm-preview, project-ui-preflight, assistant-preview-windows, validation-acceptance, wasm-cad-windows-editor-test, package-assistant-preview], platforms: [linux]}
   qualify: {actions: [desktop-e2e, package-preview], platforms: [linux, windows, macos], secondary_profile: platform, gui: true}
 
 runner:

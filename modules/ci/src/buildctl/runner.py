@@ -561,6 +561,36 @@ class Build:
             self._executable("forge-cad-remote").read_bytes()
         ).hexdigest()
 
+    def project_ui_preflight(self) -> None:
+        """Fail early on actual Windows project controls, without CAD."""
+        if platform.system() != "Windows" or not getattr(self, "wasm_identity", None):
+            raise ValueError("Project preflight requires integrated Windows build")
+        binary = self._executable("forge-cad-remote")
+        expected = self.report["artifact_sha256"]
+        if wasm_cad.digest(binary) != expected:
+            raise ValueError("Project preflight binary differs from desktop build")
+        output = self.output / "project-ui-preflight"
+        (output / "result.json").unlink(missing_ok=True)
+        self._command(
+            "project-ui-preflight",
+            sys.executable,
+            "-m",
+            "remote_qualification.project_ui_preflight",
+            binary.resolve(),
+            output.resolve(),
+        )
+        proof = json.loads((output / "result.json").read_text(encoding="utf-8"))
+        if (
+            proof.get("result") != "passed"
+            or proof.get("binary_sha256") != expected
+            or proof.get("build_identity") != self.identity
+            or proof.get("no_cad") is not True
+            or proof.get("settings_loaded") is not True
+            or proof.get("explorer_loaded") is not True
+            or wasm_cad.digest(binary) != expected
+        ):
+            raise ValueError("Incomplete exact project UI preflight evidence")
+
     def desktop_native(self) -> None:
         """Qualify native desktop CAD behavior."""
         self._native_test(self._executable("forge-cad-remote"))

@@ -114,6 +114,57 @@ def retain_editor_failure(rpc: Callable[..., dict], output: Path, phase: str) ->
         )
 
 
+def create_project_fixture(project_dir: Path) -> tuple[Path, Path, bytes, bytes]:
+    """Create the shared two-file project in the isolated test workspace."""
+    entry = project_dir / "model.py"
+    helper = project_dir / "Helper.py"
+    entry_bytes = b"from Helper import make\nmodel = make()\n"
+    helper_bytes = (
+        b"from cbpf import Box\n"
+        b"def make():\n    return Box(10,20,3,name='ProjectBody')\n"
+    )
+    entry.write_bytes(entry_bytes)
+    helper.write_bytes(helper_bytes)
+    (project_dir / "proj.yml").write_text(
+        "schema: 1\nentry: model.py\nimport_paths: [.]\n",
+        encoding="utf-8",
+    )
+    return entry, helper, entry_bytes, helper_bytes
+
+
+def qualify_project_controls(
+    rpc: Callable[..., dict], click: Callable[[str], None], entry: Path, entry_bytes: bytes
+) -> None:
+    """Exercise actual local settings, Explorer and close controls."""
+    # Test control may open within its explicitly granted fixture
+    # workspace; project Run remains a local UI action.
+    rpc("editor.open", {"path": entry.name})
+    assert rpc("editor.get_source")["source"] == entry_bytes.decode()
+    click("ui.project_settings")
+    wait(
+        lambda: rpc("ui.state")["project"],
+        lambda v: v["visible"]
+        and v["loaded"]
+        and not v["busy"]
+        and not v["dirty"]
+        and not v["error"]
+        and v["path_count"] == 1,
+        label="loaded project settings",
+    )
+    wait(
+        lambda: rpc("ui.state")["explorer"],
+        lambda v: v["visible"] and v["loaded"] and not v["busy"],
+        label="loaded project Explorer",
+    )
+    click("ui.project_close")
+    wait(
+        lambda: rpc("ui.state")["project"],
+        lambda v: not v["visible"],
+        label="closed project settings",
+    )
+    print("Local project settings and Explorer loaded", flush=True)
+
+
 def qualify(
     binary: Path,
     cli: Path,
@@ -416,47 +467,8 @@ def qualify(
             assert catalog_path.read_bytes() == exact
             # Actual project Run: original entry bytes, local import closure, and
             # an unsaved helper overlay. No native fallback or remote Run grant.
-            project_dir = workspace
-            entry = project_dir / "model.py"
-            helper = project_dir / "Helper.py"
-            entry_bytes = b"from Helper import make\nmodel = make()\n"
-            helper_bytes = (
-                b"from cbpf import Box\n"
-                b"def make():\n    return Box(10,20,3,name='ProjectBody')\n"
-            )
-            entry.write_bytes(entry_bytes)
-            helper.write_bytes(helper_bytes)
-            (project_dir / "proj.yml").write_text(
-                "schema: 1\nentry: model.py\nimport_paths: [.]\n",
-                encoding="utf-8",
-            )
-            # Test control may open within its explicitly granted fixture
-            # workspace; project Run remains a local UI action.
-            rpc("editor.open", {"path": entry.name})
-            assert rpc("editor.get_source")["source"] == entry_bytes.decode()
-            click("ui.project_settings")
-            wait(
-                lambda: rpc("ui.state")["project"],
-                lambda v: v["visible"]
-                and v["loaded"]
-                and not v["busy"]
-                and not v["dirty"]
-                and not v["error"]
-                and v["path_count"] == 1,
-                label="loaded project settings",
-            )
-            wait(
-                lambda: rpc("ui.state")["explorer"],
-                lambda v: v["visible"] and v["loaded"] and not v["busy"],
-                label="loaded project Explorer",
-            )
-            click("ui.project_close")
-            wait(
-                lambda: rpc("ui.state")["project"],
-                lambda v: not v["visible"],
-                label="closed project settings",
-            )
-            print("Local project settings and Explorer loaded", flush=True)
+            entry, helper, entry_bytes, helper_bytes = create_project_fixture(workspace)
+            qualify_project_controls(rpc, click, entry, entry_bytes)
             project_ui = {
                 "settings_loaded": True,
                 "explorer_loaded": True,

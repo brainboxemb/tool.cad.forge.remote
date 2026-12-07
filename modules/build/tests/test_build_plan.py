@@ -164,6 +164,20 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("prepare-wasm-preview", self.actions("assistant-preview"))
         self.assertNotIn("prepare-wasm-preview", self.actions("fast"))
 
+    def test_project_ui_preflight_is_early_and_only_in_windows_integrated_gate(self):
+        actions = self.actions("integrated-preview-win")
+        required = (
+            "desktop-build",
+            "project-ui-preflight",
+            "desktop-native",
+            "wasm-cad-windows-editor-test",
+            "package-assistant-preview",
+        )
+        positions = [actions.index(action) for action in required]
+        self.assertEqual(positions, sorted(positions))
+        for profile in ("fast", "integrated-preview", "assistant-preview-win"):
+            self.assertNotIn("project-ui-preflight", self.actions(profile))
+
     def test_validation_profile_avoids_native_geometry(self):
         for profile in ("validation-cross", "validation-win"):
             actions = self.actions(profile)

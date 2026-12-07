@@ -7,7 +7,7 @@ from pathlib import Path
 from .configuration import read_config
 
 ACTIONS = frozenset(
-    "validate python-style release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance validation-comparison prepare-linked-validation linked-validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test wasm-cad-private-test wasm-cad-windows-editor-test prepare-wasm-preview native-test ui-build ui-test desktop-build desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split()
+    "validate python-style release-inventory dependency-licenses prepare-runtime dependencies unit stub prepare-forge prepare-validation validation-acceptance validation-comparison prepare-linked-validation linked-validation-acceptance runtime worker-build host staging-host-observe staging-host-adapter wasm-cad-lock wasm-cad-test wasm-cad-private-test wasm-cad-windows-editor-test prepare-wasm-preview native-test ui-build ui-test desktop-build project-ui-preflight desktop-native desktop-e2e package-preview mcp-dependency-refresh mcp-ui-build mcp-ui-test mcp-windows-test assistant-preview-linux assistant-preview-windows package-assistant-preview".split()
 )
 PLATFORMS = ("linux", "windows", "macos")
 
@@ -69,6 +69,21 @@ def load_config(path: Path | str) -> dict:
                 )
         elif "wasm-cad-windows-editor-test" in selected:
             raise ValueError(f"Windows editor gate requires integrated build: {name}")
+        if "project-ui-preflight" in selected:
+            required = (
+                "prepare-wasm-preview",
+                "desktop-build",
+                "project-ui-preflight",
+                "desktop-native",
+                "wasm-cad-windows-editor-test",
+                "package-assistant-preview",
+            )
+            if (
+                not all(a in selected for a in required)
+                or [selected.index(a) for a in required]
+                != sorted(selected.index(a) for a in required)
+            ):
+                raise ValueError(f"Project preflight must precede real CAD: {name}")
         if "prepare-validation" in selected:
             builds = [a for a in ("desktop-build", "mcp-ui-build") if a in selected]
             if (
