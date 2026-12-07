@@ -216,6 +216,39 @@ class LocalControlTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             qualify_project_controls(rpc, click, Path("model.py"), b"expected")
 
+    def test_project_controls_never_close_failed_project_load(self):
+        controls = []
+
+        def rpc(method, params=None):
+            if method == "editor.open":
+                return {}
+            if method == "editor.get_source":
+                return {"source": "entry"}
+            self.assertEqual(method, "ui.state")
+            return {
+                "project": {
+                    "visible": True,
+                    "loaded": True,
+                    "busy": False,
+                    "dirty": False,
+                    "error": True,
+                    "path_count": 1,
+                }
+            }
+
+        with (
+            patch(
+                "remote_qualification.wasm_editor.time.monotonic",
+                side_effect=[0, 0, 60],
+            ),
+            patch("remote_qualification.wasm_editor.time.sleep"),
+        ):
+            with self.assertRaisesRegex(TimeoutError, "loaded project settings"):
+                qualify_project_controls(
+                    rpc, controls.append, Path("model.py"), b"entry"
+                )
+        self.assertEqual(controls, ["ui.project_settings"])
+
     def test_exact_connection_rejects_stale_binding_and_waits_for_editor(self):
         expected = {"document_id": "original", "revision": "7"}
         exact = {"state": "connected", "mode": "wasm-preview", "document": expected}
