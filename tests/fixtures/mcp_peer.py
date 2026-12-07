@@ -41,7 +41,10 @@ for line in sys.stdin:
                 payload = {"stub": True}
             else:
                 raise AssertionError(command)
-            result = {"isError": scenario == "native-error", "structuredContent": {"result": payload}}
+            if scenario == "native-foreign-active-scope" and command == "document.revision":
+                result = {"isError": True, "structuredContent": {"result": "active design is outside caller folders"}}
+            else:
+                result = {"isError": scenario == "native-error", "structuredContent": {"result": payload}}
         elif args["name"] == "forge-preview.status":
             result = {"structuredContent": {"document_id": "stub-document", "revision": "stub-revision"}}
         elif args["name"] == "forge-preview.build-source":

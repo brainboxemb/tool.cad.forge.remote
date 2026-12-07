@@ -39,11 +39,28 @@ fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&
         }
         if std::time::Instant::now()>=verified.deadline{return Err("Staged Run expired before publication".into());}
     }
-    check_token(&mut desktop, expected)?;
     if let Some(verified)=&verification{
         if !verified_bytes_match(output,verified.bytes){
             return Err("Verified stage bytes changed before publication".into());
         }
+    }
+    // The active design can belong to a different directory from this new stage.
+    // SolidCraft 0.57 scopes document.revision to the active design. Use the
+    // existing trusted desktop observation route for the binding, not the
+    // new-stage-only publisher. Never add the previous design directory to
+    // the publisher's filesystem grant.
+    {
+        let mut observer=Session::desktop(cli,port,None,&["execute"])?;
+        if let Some(verified)=&verification{
+            let observed=observer.app_build().ok_or("Desktop version unavailable before publication")?;
+            if observed.version!=verified.version||expected.host_build.as_ref().is_none_or(|build|
+                build.version!=observed.version||build.commit!=observed.commit){
+                return Err("Desktop build changed before publication".into());
+            }
+        }
+        check_token(&mut observer,expected)?;
+    }
+    if let Some(verified)=&verification{
         if std::time::Instant::now()>=verified.deadline||!(verified.active)(){
             return Err("Staged publication authorization expired or was revoked".into());
         }

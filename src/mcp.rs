@@ -373,6 +373,14 @@ mod tests {
         assert!(rejected.native_call("inspect.measure", json!({})).is_err());
         let mut malformed = open("native-invalid-revision").unwrap();
         assert!(malformed.native_token().is_err());
+        // A newly scoped stage cannot observe a previous saved active tab.
+        // The ordinary trusted desktop observer still checks its exact binding.
+        let mut scoped = open("native-foreign-active-scope").unwrap();
+        assert!(crate::cad_publication::check_token(&mut scoped,&token).is_err());
+        let mut observer = open("native-success").unwrap();
+        assert!(crate::cad_publication::check_token(&mut observer,&token).is_ok());
+        let stale=Token{revision:"8".into(),..token};
+        assert!(crate::cad_publication::check_token(&mut observer,&stale).is_err());
     }
 
 }
