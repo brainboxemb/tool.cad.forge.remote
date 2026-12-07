@@ -112,4 +112,36 @@ Record the CI run/artifact, `manifest.json` binary and validation-worker hashes,
 | I09 | Request Run from the Assistant without using the local Run action | No remote/Assistant Run grant, no CAD publication; source editing/validation remain distinct permissions | Not run |
 | I10 | Repeat with Explorer and Assistant visible, resize and change monitor | Usable layout, consistent document and dirty-state ownership; actual provider acceptance recorded separately | Not run |
 
+### Catalog-shaped workspace (additional manual acceptance)
+
+Create a disposable folder with this layout, using the same two-line entry and Box helper from the bundled simple_box project. Use Helper.py in a and b with widths 1 and 2 respectively (other dimensions 2 and 3). Open the **workspace** folder first, not only the assembly folder, so the two sibling component directories are within the authorized local root.
+
+```text
+workspace/
+  models/
+    assembly/cbpf/model.py
+    assembly/cbpf/proj.yml
+    a/cbpf/Helper.py
+    b/cbpf/Helper.py
+```
+
+Set assembly/cbpf/proj.yml to:
+
+```yaml
+schema: 1
+entry: model.py
+import_paths:
+  - ../../a/cbpf
+  - ../../b/cbpf
+```
+
+| ID | Action | Expected observation | Result / notes |
+| --- | --- | --- | --- |
+| I11 | Validate project and Run the assembly entry with the two ordered paths | First matching Helper module wins; 6 mm³. Neither helper is edited. Validation itself creates no CAD | Not run |
+| I12 | Reverse the two paths in Project Settings, Save, validate and Run | 12 mm³. Reopen proj.yml and verify the saved order; no global configuration change | Not run |
+| I13 | Change paths to the single wildcard `../../**/cbpf`, Save, validate and Run | Deterministic sorted directory expansion; a precedes b, giving 6 mm³. Only the reachable Helper module is collected | Not run |
+| I14 | Set path `../../../../outside` and attempt project validation/Run | Escape is rejected, no CAD publication and no access outside the selected workspace. Restore the original valid descriptor and revalidate | Not run |
+
+These are manual tests of the catalog-style configuration and path ordering, not a claim that the full catalog or unsupported modeling operations work through WASM. The upstream Runtime unit test `exact_order_closure_and_buffers` exercises the wildcard and shadowing contract; the integrated binary fixture exercises a simpler actual two-file project.
+
 Only the reviewed experimental WASM operations are in scope. Use the existing native rows W01–W13 in Native mode and A01–A10 for Assistant/validator acceptance. Do not mix binaries, infer general CBPF modeling support from these fixtures, or mark manual rows passed from CI logs.
