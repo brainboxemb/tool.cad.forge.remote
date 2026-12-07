@@ -9,9 +9,8 @@ impl Drop for Cleanup {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 
 pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
     let bytes=fs::read(module).map_err(super::string)?;
-    let identity:Value=serde_json::from_slice(&fs::read(module.with_file_name("execution-guest.json"))
-        .map_err(super::string)?).map_err(super::string)?;
-    let mut runtime=load_runtime(&bytes,&identity["identity"])?;
+    let identity=super::product_identity(module)?;
+    let mut runtime=load_runtime(&bytes,&identity)?;
     let (grant,schemas)=wasm_contract::editor_reviewed()?;
     let dir=std::env::temp_dir().join(format!("forge project café {}",std::process::id()));
     fs::create_dir(&dir).map_err(super::string)?;

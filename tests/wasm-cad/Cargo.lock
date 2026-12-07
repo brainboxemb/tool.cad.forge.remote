@@ -522,7 +522,7 @@ dependencies = [
 [[package]]
 name = "forge-wasmtime-probe"
 version = "0.1.0"
-source = "git+https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git?rev=09179e826d81de5a29ed687a77e02e8385f6ce8a#09179e826d81de5a29ed687a77e02e8385f6ce8a"
+source = "git+https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git?rev=dbab968bc8585b8cf6a42dfb6933fabbd8b1f797#dbab968bc8585b8cf6a42dfb6933fabbd8b1f797"
 dependencies = [
  "getrandom 0.4.3",
  "glob",

@@ -10,9 +10,8 @@ const PARAMETER_SCHEMA:&str=include_str!("../../fixtures/catalog/simple-box/para
 
 pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
     let bytes=std::fs::read(module).map_err(super::string)?;
-    let identity:Value=serde_json::from_slice(&std::fs::read(module.with_file_name("execution-guest.json"))
-        .map_err(super::string)?).map_err(super::string)?;
-    let mut runtime=load_runtime(&bytes,&identity["identity"])?;
+    let identity=super::product_identity(module)?;
+    let mut runtime=load_runtime(&bytes,&identity)?;
     let (_,mut schemas)=wasm_contract::reviewed()?;
     let grant:Value=serde_json::from_str(GRANT).map_err(super::string)?;
     let mut rows:Vec<Value>=serde_json::from_str(PARAMETER_SCHEMA).map_err(super::string)?;

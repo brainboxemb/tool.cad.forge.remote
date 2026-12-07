@@ -16,6 +16,11 @@ pub fn spawn_packaged()->Result<ValidationService,String>{
     { process::spawn() }
 }
 
+#[cfg(all(feature="linked-validation",feature="wasm-run-preview"))]
+pub fn spawn_packaged_shared(runtime:crate::wasm_preview::PreviewBackend)->Result<ValidationService,String>{
+    linked::spawn_shared(runtime)
+}
+
 pub fn packaged_identity()->Option<Value>{
     option_env!("FORGE_REMOTE_VALIDATION_IDENTITY").and_then(|raw|serde_json::from_str(raw).ok())
 }

@@ -1,19 +1,42 @@
 //! Direct library adapter. No subprocess, IPC, or native Python fallback.
 use super::{packaged_identity,check_identity,decode,unavailable};
 use crate::validation::{Mode,Outcome,ValidationInput,ValidationService};
-use forge_wasm_host::{SourceValidator,ValidationMode,validate_source,validate_project};
+use forge_wasm_host::ValidationMode;
+#[cfg(not(feature="wasm-run-preview"))]
+use forge_wasm_host::{SourceValidator,validate_source,validate_project};
+#[cfg(not(feature="wasm-run-preview"))]
+type Validator=SourceValidator;
+#[cfg(feature="wasm-run-preview")]
+type Validator=forge_wasm_host::Runtime;
+#[cfg(feature="wasm-run-preview")]
+fn validate_source(runtime:&mut Validator,mode:ValidationMode,source:&str)->Value{
+    runtime.validate_source(mode,source)
+}
+#[cfg(feature="wasm-run-preview")]
+fn validate_project(runtime:&mut Validator,mode:ValidationMode,project:&forge_wasm_host::project_source::ProjectSource)->Value{
+    runtime.validate_project(mode,project)
+}
 use serde_json::Value;
 
 // The build controller verifies the exact immutable runtime/Forge identity
 // and guest hash before providing this trusted build input.
+#[cfg(not(feature="wasm-run-preview"))]
 const GUEST:&[u8]=include_bytes!(env!("FORGE_REMOTE_VALIDATION_GUEST"));
 
 pub(super) fn spawn()->Result<ValidationService,String>{
+    spawn_client(Client::default())
+}
+
+#[cfg(feature="wasm-run-preview")]
+pub(super) fn spawn_shared(runtime:crate::wasm_preview::PreviewBackend)->Result<ValidationService,String>{
+    spawn_client(Client{runtime,failed:false})
+}
+
+fn spawn_client(mut client:Client)->Result<ValidationService,String>{
     let identity=packaged_identity().ok_or("Linked validation guest is not packaged")?;
     let raw=option_env!("FORGE_REMOTE_BUILD_IDENTITY").ok_or("Untracked Remote build")?;
     let build:Value=serde_json::from_str(raw).map_err(|_|"Invalid Remote build identity")?;
     check_identity(&identity,&build)?;
-    let mut client=Client::default();
     // Expensive engine compilation is lazy on the scheduler thread, never
     // on the document/UI owner thread. Guest instances remain fresh per call.
     ValidationService::spawn_with_project(move|mode,input|client.validate_input(mode,input))
@@ -21,7 +44,10 @@ pub(super) fn spawn()->Result<ValidationService,String>{
 
 #[derive(Default)]
 struct Client{
+    #[cfg(not(feature="wasm-run-preview"))]
     validator:Option<SourceValidator>,
+    #[cfg(feature="wasm-run-preview")]
+    runtime:crate::wasm_preview::PreviewBackend,
     failed:bool,
 }
 
@@ -44,7 +70,8 @@ impl Client{
         self.evaluate(mode,|validator,mode|validate_source(validator,mode,source))
     }
 
-    fn evaluate(&mut self,mode:Mode,run:impl FnOnce(&mut SourceValidator,ValidationMode)->Value)->Outcome{
+    #[cfg(not(feature="wasm-run-preview"))]
+    fn evaluate(&mut self,mode:Mode,run:impl FnOnce(&mut Validator,ValidationMode)->Value)->Outcome{
         if self.failed{return unavailable("Linked validation unavailable");}
         if self.validator.is_none(){
             match SourceValidator::from_trusted_wasm(GUEST){
@@ -64,6 +91,18 @@ impl Client{
             }
         }
     }
+    #[cfg(feature="wasm-run-preview")]
+    fn evaluate(&mut self,mode:Mode,run:impl FnOnce(&mut Validator,ValidationMode)->Value)->Outcome{
+        if self.failed{return unavailable("Linked validation unavailable");}
+        let runtime_mode=match mode{Mode::Syntax=>ValidationMode::Syntax,Mode::Model=>ValidationMode::Model};
+        // A validation operation receives no CAD handler; the Runtime enforces
+        // deny-only imports and fresh bounded stores.
+        match self.runtime.with_runtime(|runtime|Ok(decode(&run(runtime,runtime_mode),mode))){
+            Ok(Ok(outcome))=>outcome,
+            Ok(Err(_))=>{self.failed=true;unavailable("Linked validation result rejected")}
+            Err(_)=>unavailable("Shared validation Runtime unavailable"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -71,6 +110,11 @@ mod tests{
     use super::*;
     #[test]
     fn actual_linked_guest_retains_serial_validation_cases(){
+        std::thread::Builder::new().stack_size(32*1024*1024)
+            .spawn(check_source_and_project_cases).unwrap().join().unwrap();
+    }
+
+    fn check_source_and_project_cases(){
         let mut client=Client::default();
         let root=tempfile::tempdir().unwrap();
         let marker=root.path().join("unexpected.txt");
@@ -119,6 +163,17 @@ mod tests{
         assert!(!client.failed);
         println!("Linked validation passed 11 serial source cases, including recovery and no syntax effects");
         check_project_cases(&mut client,&write,&marker);
+        #[cfg(feature="wasm-run-preview")]
+        {
+            // Reuse the already compiled validation host; no additional JIT.
+            let clone=client.runtime.clone();
+            let address=client.runtime.with_runtime(|runtime|{
+                assert_eq!(runtime.info().guest.abi,forge_wasm_host::UNIFIED_ABI);
+                assert!(clone.with_runtime(|_|Ok(())).is_err());
+                Ok(runtime as *mut Validator as usize)
+            }).unwrap();
+            assert_eq!(clone.with_runtime(|runtime|Ok(runtime as *mut Validator as usize)).unwrap(),address);
+        }
     }
 
     // Reuse the same compiled guest to check fresh stores across source and project modes.

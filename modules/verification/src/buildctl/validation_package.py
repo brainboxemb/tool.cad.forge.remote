@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import unified_guest
 from .validation_resources import run_self_test
 
 NAME = "forge-validation-worker" + (".exe" if os.name == "nt" else "")
@@ -172,6 +173,35 @@ def build_guest(
         return expected, guest.resolve()
 
 
+def build_unified_guest(
+    root: Path, runtime: Path, identity: dict, command: Callable[..., None]
+) -> tuple[dict, Path]:
+    """Build and qualify the one shared guest from the immutable Runtime."""
+    manifest_path = runtime / "build/unified-guest.json"
+    manifest_path.unlink(missing_ok=True)
+    locks = [digest(runtime / name) for name in LOCKS]
+    verify_linked_lock(root, runtime, identity["runtime"]["revision"])
+    with cached_runtime(root, runtime, identity):
+        env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
+        command(
+            "shared-runtime-unified-guest",
+            sys.executable,
+            runtime / "modules/ci/run.py",
+            "--profile",
+            "unified-runtime-platform",
+            "--action",
+            "unified-runtime-build",
+            env=env,
+        )
+        guest, _, manifest = unified_guest.identity(runtime, identity)
+        if locks != [digest(runtime / name) for name in LOCKS]:
+            raise ValueError("Unified guest build changed pinned locks")
+        (root / "build/validation-guest.json").write_text(
+            json.dumps(manifest, indent=2), encoding="utf-8"
+        )
+        return manifest["identity"], guest.resolve()
+
+
 def verify_guest(
     root: Path, manifest: dict, identity: dict, locks: list[str]
 ) -> tuple[Path, dict]:
@@ -179,10 +209,15 @@ def verify_guest(
     if (
         set(manifest) != {"schema", "guest", "identity", "lock_sha256"}
         or manifest["schema"] != 2
-        or manifest["guest"] != "forge_project_input.wasm"
+        or manifest["guest"] not in {"forge_project_input.wasm", "forge_unified.wasm"}
         or manifest["lock_sha256"] != locks
     ):
         raise ValueError("Unexpected validation guest manifest")
+    if manifest["guest"] == "forge_unified.wasm":
+        guest, _, projected = unified_guest.identity(root.parent, identity)
+        if projected != manifest:
+            raise ValueError("Unified validation manifest differs from execution")
+        return guest, projected["identity"]
     expected = verify_identity(manifest, identity)
     guest = root / manifest["guest"]
     if not guest.is_file() or digest(guest) != expected["guest_sha256"]:

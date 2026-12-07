@@ -2,7 +2,7 @@
 //! One synchronous call on the existing CAD Job thread; Remote owns the private stage.
 use crate::{communication,wasm_stage::{NamedStage,StageFailure}};
 use forge_wasm_host::{Runtime,RuntimeConfig,GuestIdentity,RunRequest,CommandHandler,CommandRequest,
-    CallContext,HandlerError,RunReport,RuntimeEvent,PROJECT_ABI,ProjectRunRequest,TransportLimits};
+    CallContext,HandlerError,RunReport,RuntimeEvent,PROJECT_ABI,UNIFIED_ABI,ProjectRunRequest,TransportLimits};
 use forge_wasm_host::project_source::ProjectSource;
 use serde_json::{Value,json};
 use std::sync::{Arc,Mutex};
@@ -10,7 +10,7 @@ use std::sync::{Arc,Mutex};
 pub fn load_runtime(bytes:&[u8],identity:&Value)->Result<Runtime,String>{
     let field=|key:&str|identity[key].as_str().map(str::to_owned).ok_or_else(||format!("Missing execution identity {key}"));
     let abi=identity["abi"].as_u64().and_then(|n|u32::try_from(n).ok()).ok_or("Missing execution ABI")?;
-    if abi!=PROJECT_ABI{return Err("Unsupported execution ABI".into());}
+    if !matches!(abi,PROJECT_ABI|UNIFIED_ABI){return Err("Unsupported execution ABI".into());}
     let mut config=RuntimeConfig::new(GuestIdentity{
         runtime_revision:field("runtime_revision")?,forge_revision:field("forge_revision")?,
         sha256:field("sha256")?,abi,

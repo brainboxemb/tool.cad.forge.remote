@@ -290,6 +290,26 @@ def qualify(
 
             wait(lambda: rpc("ui.state"), lambda v: v["frame"] > 0)
             assert rpc("connection.status")["mode"] == "native"
+            box = "from cbpf import Box\nprint('generic-editor-output')\nmodel = Box(60,40,10,name='FixtureBody')\n"
+            shared_runtime_reused = False
+            if integrated:
+                # The actual editor must compile and validate while disconnected.
+                # Connect must then reuse that very same compiled Runtime.
+                tabs = execute("document.list")
+                before_validation = execute("inspect.measure")
+                revision = source(box)
+                phase = "offline shared Runtime validation"
+                wait(
+                    lambda: rpc("ui.state")["validation"],
+                    lambda v: v["status"] == "valid"
+                    and v["stage"] == "syntax"
+                    and v["cad_executed"] is False,
+                    90,
+                    label="offline syntax validation",
+                )
+                assert rpc("connection.status")["state"] == "disconnected"
+                assert execute("document.list") == tabs
+                assert execute("inspect.measure") == before_validation
             rpc("execution.set_mode", {"mode": "wasm-preview"}, error=-32000)
             click("execution.set_mode")
             click("ui.execution_mode.wasm-preview")
@@ -299,13 +319,23 @@ def qualify(
                 label="local WASM mode selection",
             )
             connect()
-            box = "from cbpf import Box\nprint('generic-editor-output')\nmodel = Box(60,40,10,name='FixtureBody')\n"
-            revision = source(box)
-            commands = {v["id"]: v for v in rpc("app.commands")}
-            assert (
-                commands["build.start"]["enabled"]
-                and not commands["build.start"]["remote"]
+            if integrated:
+                assert (
+                    "Compiling qualified public WASM Runtime"
+                    not in rpc("ui.state")["communication"]
+                )
+                shared_runtime_reused = True
+            else:
+                revision = source(box)
+            command = wait(
+                lambda: next(
+                    v for v in rpc("app.commands") if v["id"] == "build.start"
+                ),
+                lambda v: v["enabled"],
+                30,
+                label="local Run available after validation",
             )
+            assert not command["remote"]
             before = execute("document.list")
             rpc("build.start", error=-32000)
             assert execute("document.list") == before
@@ -615,6 +645,7 @@ def qualify(
                         "catalog": catalog_results,
                         "projects": project_results,
                         "project_ui": project_ui,
+                        "shared_runtime_reused": shared_runtime_reused,
                         "source_revision": revision,
                         "original_geometry": original_geometry,
                         "published_geometry": geometry,
