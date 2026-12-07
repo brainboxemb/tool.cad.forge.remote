@@ -41,6 +41,8 @@ NATIVE_CASES = (
     "assembly_decorator",
     "tapered_box",
     "native_boss",
+    "text2d_raised",
+    "text2d_recessed",
 )
 
 
@@ -111,6 +113,8 @@ class PreviewTests(unittest.TestCase):
                 },
                 dict(complete, component_enum_sharp={"result": "failed"}),
                 {k: v for k, v in complete.items() if k != "native_boss"},
+                {k: v for k, v in complete.items() if k != "text2d_raised"},
+                dict(complete, text2d_recessed={"result": "failed"}),
                 dict(complete, syntax_error={"result": "failed"}),
                 dict(complete, unexpected={"result": "passed"}),
             ):

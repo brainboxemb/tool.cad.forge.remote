@@ -37,6 +37,8 @@ REQUIRED_NATIVE_CASES = frozenset(
         "assembly_decorator",
         "tapered_box",
         "native_boss",
+        "text2d_raised",
+        "text2d_recessed",
     }
 )
 

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from buildctl.solidcraft_host import executable
 
-from . import enum_geometry, flange_geometry, s103_geometry
+from . import enum_geometry, flange_geometry, s103_geometry, text_geometry
 from .native_schedule import run_cases
 from .paths import FIXTURES
 
@@ -528,6 +528,16 @@ def positive_case(
             entry["staged_boss_edit"] = s103_geometry.verify_boss_edit(
                 native_commands, parameter_stage, remote, cli, root, design
             )
+        if name in ("text2d_raised", "text2d_recessed"):
+            entry["staged_text_edit"] = text_geometry.verify_staged_edit(
+                native_commands,
+                parameter_stage,
+                remote,
+                cli,
+                root,
+                design,
+                cut=name == "text2d_recessed",
+            )
         entry["result"] = "passed"
     except Exception as exc:
         entry["error"] = str(exc)
@@ -654,6 +664,14 @@ def main() -> None:
                 (fixtures / "native_boss.py").read_text(encoding="utf-8"),
                 [s103_geometry.boss_volume(8)],
             ),
+            "text2d_raised": (
+                (fixtures / "text2d_raised.py").read_text(encoding="utf-8"),
+                [text_geometry.volume(6, cut=False)],
+            ),
+            "text2d_recessed": (
+                (fixtures / "text2d_recessed.py").read_text(encoding="utf-8"),
+                [text_geometry.volume(6, cut=True)],
+            ),
         }
     )
     negative = {
@@ -702,6 +720,8 @@ def main() -> None:
                 "consumer_bracket",
                 "consumer_plate",
                 "parametric_box",
+                "text2d_raised",
+                "text2d_recessed",
             )
             order = [*heavy, *(name for name in tasks if name not in heavy)]
             started = time.monotonic()
