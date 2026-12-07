@@ -6,6 +6,12 @@ Status: current architecture and approved direction, not a claim that the target
 
 Forge Remote is a document application for editing ForgeScript, with optional Assistant and SolidCraft integration. It is not a CAD geometry engine or a second Forge modeling API. Human and Assistant edit the same model representation. Forge DEV owns modeling semantics and backend translation; the shared Runtime owns Python evaluation and sandbox machinery; the consumer owns the CAD session, permissions, transaction and publication.
 
+## Execution architecture and trust boundaries
+
+![Forge CAD Remote — candidate and target execution architecture](architecture/runtime-sandbox.svg)
+
+[Open the editable SVG](architecture/runtime-sandbox.svg). The upper panel is a logical projection of the unmerged #282/#284 candidates, not the qualified DEV baseline or an exact process inventory. The lower panel is the requested target, not shipped behavior. ACP and incoming scoped MCP are Assistant-facing; outgoing MCP is the separate CAD transport. The WASM sandbox contains the authored source, RustPython and CBPF; the Wasmtime host, Remote, external agent and SolidCraft are outside it. Validation has no CAD handler. The consumer adapter is outside the shared Runtime library and owns generic session authorization, transport limits and transaction/publication control; it must not reimplement CBPF command schemas, modeling semantics or CAD-specific parameter interpretation. The precise generic permission contract and legacy retirement remain to be implemented and qualified.
+
 ## Current implementation
 
 ```text
