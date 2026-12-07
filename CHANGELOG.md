@@ -53,6 +53,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Use the existing linked validation library in new portable Assistant and integrated previews, with a single executable and zero-import validation guest. No separate validation worker, no CAD permission or default Run expansion (#157; qualification pending).
 - Separate current documentation, historical evidence and application design; clarify independent developer test profiles and current preview limitations (#165).
 - Conversation-first Assistant dialog with readable user bubbles, selectable replies, elapsed time, activity groups, compact settings and bottom composer (#128).
 - Assistant Connect automatically establishes scoped ForgeScript model access and supplies grant-aware CAD context; read-only and chat-only are advanced alternatives (#127).
