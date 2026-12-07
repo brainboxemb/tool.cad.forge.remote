@@ -4,7 +4,7 @@ use super::{StageFailure,measured_names};
 use serde_json::{Map,Value};
 use std::collections::BTreeSet;
 mod parameters;
-use parameters::Parameters;
+use parameters::{Parameters,Declaration};
 
 const MAX_BODIES:usize=8;
 const MAX_DIM:f64=1000.0;
@@ -14,7 +14,7 @@ pub(super) struct BodyDelta{
     created:BTreeSet<String>,changed:BTreeSet<String>,removed:BTreeSet<String>,
     references:BTreeSet<String>,
 }
-pub(super) enum Admission{Bodies(BodyDelta),Declare(String,f64),Measure}
+pub(super) enum Admission{Bodies(BodyDelta),Declare(Declaration),Measure}
 
 pub(super) struct StagePolicy{
     commands:Map<String,Value>,
@@ -50,8 +50,9 @@ impl StagePolicy{
         }
         if grant["effect"]=="create_parameter"{
             if !self.owned.is_empty(){return Err(StageFailure::Sequence);}
-            let (name,value)=self.parameters.declaration(params).ok_or(StageFailure::Policy)?;
-            return Ok(Admission::Declare(name,value));
+            let variants=grant["variants"].as_array().ok_or(StageFailure::Policy)?;
+            let declaration=self.parameters.declaration(params,variants).ok_or(StageFailure::Policy)?;
+            return Ok(Admission::Declare(declaration));
         }
         let delta=if grant["effect"]=="body_mutation"{
             mutation(grant,params,&self.parameters,&self.owned).ok_or(StageFailure::Policy)?
@@ -70,7 +71,7 @@ impl StagePolicy{
         if self.measured{return Err(StageFailure::Sequence);}
         let row=reply.as_object().ok_or(StageFailure::Backend)?;
         match admission{
-            Admission::Declare(name,value)=>{self.parameters.confirm(name,value,reply).ok_or(StageFailure::Backend)?;}
+            Admission::Declare(declaration)=>{self.parameters.confirm(declaration,reply).ok_or(StageFailure::Backend)?;}
             Admission::Bodies(delta)=>{
                 let expected=delta.inventory(&self.owned).ok_or(StageFailure::Policy)?;
                 if row.len()!=4||row.get("bodies").and_then(names).as_ref()!=Some(&expected)
@@ -118,7 +119,10 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
                 measure=Some(name.clone());
             }
             "create_parameter"=>{
-                if name!="parameters.add"||variants.len()!=1||variants[0]!=serde_json::json!({"name":"identifier","expression":"length","unit":"mm"}){return None;}
+                if name!="parameters.add"||variants.is_empty()||variants.len()>3{return None;}
+                for (i,variant) in variants.iter().enumerate(){
+                    if variants[..i].contains(variant)||!valid_parameter_variant(variant){return None;}
+                }
             }
             "body_mutation"=>{
                 if variants.is_empty()||variants.len()>8{return None;}
@@ -133,7 +137,7 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
                     if fields.is_empty()||fields.len()>8||variants[..i].contains(variant){return None;}
                     for (field,kind) in fields{
                         if !valid_name(field)||matches!(field.as_str(),"operation"|"body_name")
-                            ||!matches!(kind.as_str(),Some("length"|"point"|"length_ref"|"point_expr")){return None;}
+                            ||!matches!(kind.as_str(),Some("length"|"point"|"length_ref"|"point_expr"|"length_expr")){return None;}
                     }
                 }
             }
@@ -141,6 +145,12 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
         }
     }
     Some((commands.clone(),measure?))
+}
+
+fn valid_parameter_variant(v:&Value)->bool{
+    v.as_object().is_some_and(|row|row.len()==3)&&v["name"]=="identifier"&&matches!(
+        (v["expression"].as_str(),v["unit"].as_str()),
+        (Some("length"|"length_expr"),Some("mm"))|(Some("ratio"),Some("")))
 }
 
 impl BodyDelta{
