@@ -320,9 +320,10 @@ def qualify(
             )
             connect()
             if integrated:
-                assert "Compiling qualified public WASM Runtime" not in rpc(
-                    "ui.state"
-                )["communication"]
+                assert (
+                    "Compiling qualified public WASM Runtime"
+                    not in rpc("ui.state")["communication"]
+                )
                 shared_runtime_reused = True
             else:
                 revision = source(box)
