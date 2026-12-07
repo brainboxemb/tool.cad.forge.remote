@@ -459,7 +459,13 @@ def test(
     )
     try:
         command(
-            binary, module, dynamic, cli, report, timeout=PRIVATE_CAD_TIMEOUT_SECONDS
+            binary,
+            module,
+            dynamic,
+            cli,
+            report,
+            *(["--native-parity"] if private_only else []),
+            timeout=PRIVATE_CAD_TIMEOUT_SECONDS,
         )
     finally:
         print(
@@ -609,6 +615,20 @@ def test(
     ):
         raise ValueError("Incomplete shared project private CAD evidence")
     if private_only:
+        parity = actual.get("native_parity_cases", [])
+        if (
+            [r["name"] for r in parity]
+            != ["native-parametric-box", "native-parametric-width-variant"]
+            or [r["volume_mm3"] for r in parity] != [30780, 56980]
+            or any(
+                r["metrics"]["status"] != "completed"
+                or r["metrics"]["delivered"] != 6
+                or r["native"]["saved_file_unchanged"] is not True
+                or r["native"]["published"] is not False
+                for r in parity
+            )
+        ):
+            raise ValueError("Incomplete actual native parity evidence")
         if digest(LOCK) != before:
             raise ValueError("Qualification changed experimental lock")
         write_private_proof(
@@ -624,6 +644,7 @@ def test(
                 "project_cases": project_cases,
                 "host_graph": host_graph,
                 "guest_identity": identity,
+                "native_parity_cases": parity,
                 "consumer_sha256": digest(binary),
                 "experimental_lock_sha256": before,
                 "cli_sha256": digest(cli),

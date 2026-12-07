@@ -2,6 +2,7 @@
 mod named;
 mod catalog;
 mod project;
+mod native_parity;
 use forge_cad_remote::wasm_stage::{BoxInput,BoxStage,StageFailure};
 use forge_wasmtime_probe::{staging::{FixedPythonHost,SourcePythonHost,StagePeer},staged_box::{DesktopBinding,Failure,ReopenedBox,StageCommand}};
 use serde_json::{Value,json};
@@ -44,11 +45,13 @@ fn main(){
         if let Err(error)=result{eprintln!("{error}");std::process::exit(1);}
         return;
     }
-    assert_eq!(args.len(),4,"fixed module, dynamic module, CLI, evidence path");
+    let parity=args.get(4).and_then(|v|v.to_str())==Some("--native-parity");
+    assert!(args.len()==4||args.len()==5&&parity,"fixed module, dynamic module, CLI, evidence path [--native-parity]");
     let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
         let mut report=json!({"result":"failed","scope":"real shared fixed, dynamic and named WASM guests and private CAD staging; no desktop publication","cases":[]});
         let result=qualify(Path::new(&args[0]),Path::new(&args[2]),&mut report)
-            .and_then(|_|qualify_source(Path::new(&args[1]),Path::new(&args[2]),&mut report));
+            .and_then(|_|qualify_source(Path::new(&args[1]),Path::new(&args[2]),&mut report))
+            .and_then(|_|if parity{native_parity::qualify(Path::new(&args[1]),Path::new(&args[2]),&mut report)}else{Ok(())});
         if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
         fs::write(Path::new(&args[3]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
         result
