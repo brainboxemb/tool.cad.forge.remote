@@ -6,6 +6,7 @@ import sys
 import time
 
 scenario = sys.argv[1]
+published_path = None
 if scenario == "stderr-exit":
     print("Fixture connection refused; token=" + "a" * 64, file=sys.stderr, flush=True)
     sys.exit(1)
@@ -28,20 +29,36 @@ for line in sys.stdin:
         args = message["params"]
         if args["name"] == "version":
             assert args["arguments"] == {}
-            result = {"structuredContent": {"result": {
-                "version": None if scenario == "native-bad-version" else "0.53.0-fixture",
-                "commit":"fixture-commit",
-                "mode":"headless" if scenario == "native-headless-version" else "app"}}}
+            if scenario.startswith("native-publication-") and published_path is None:
+                result = {"isError": True, "structuredContent": {
+                    "result": "active design is outside caller folders"}}
+            else:
+                result = {"structuredContent": {"result": {
+                    "version": None if scenario == "native-bad-version" else "0.53.0-fixture",
+                    "commit": "changed-commit" if scenario == "native-publication-changed-build" else "fixture-commit",
+                    "mode": "headless" if scenario == "native-headless-version" else "app"}}}
+        elif args["name"] == "open" and scenario.startswith("native-publication-"):
+            assert published_path is None
+            assert args["arguments"]["new_tab"] is True
+            published_path = args["arguments"]["path"]
+            assert Path(published_path).read_bytes() == b"verified"
+            result = {"structuredContent": {"result": {"opened": True}}}
         elif args["name"] == "execute":
             command = args["arguments"]["command"]
             if command == "document.revision":
-                payload = {"document_id": "stub-native",
-                           "revision": "bad" if scenario == "native-invalid-revision" else 7}
+                payload = {"document_id": "stub-published" if published_path else "stub-native",
+                           "revision": "bad" if scenario == "native-invalid-revision" else (8 if published_path else 7)}
+            elif command == "document.list" and published_path:
+                payload = {"active_document_id": "stub-published", "documents": [
+                    {"document_id": "stub-published", "active": True, "path": published_path}]}
+            elif command == "parameters.list" and published_path:
+                payload = {"parameters": []}
             elif command == "inspect.measure":
                 payload = {"stub": True}
             else:
                 raise AssertionError(command)
-            if scenario == "native-foreign-active-scope" and command == "document.revision":
+            if (scenario == "native-foreign-active-scope" and command == "document.revision"
+                    or scenario.startswith("native-publication-") and published_path is None):
                 result = {"isError": True, "structuredContent": {"result": "active design is outside caller folders"}}
             else:
                 result = {"isError": scenario == "native-error", "structuredContent": {"result": payload}}

@@ -381,6 +381,7 @@ mod tests {
         assert!(crate::cad_publication::check_token(&mut observer,&token).is_ok());
         let stale=Token{revision:"8".into(),..token};
         assert!(crate::cad_publication::check_token(&mut observer,&stale).is_err());
+        crate::cad_publication::qualify_publication(|scenario| open(scenario).unwrap());
     }
 
 }

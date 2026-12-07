@@ -1,5 +1,5 @@
 //! Host-owned staged design publication. No Forge interpreter or guest dependency.
-use crate::{execution::BuildOutput, mcp::{Session, Token}};
+use crate::{execution::BuildOutput, mcp::{HostBuild, Session, Token}};
 use serde_json::{Value, json};
 use std::{io::Read, path::{Path, PathBuf}, sync::Arc};
 
@@ -25,31 +25,31 @@ struct Verification<'a>{bytes:&'a [u8],version:&'a str,deadline:std::time::Insta
 fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&Path,
     output:&Path,result:Value,operation:&str,verification:Option<Verification<'_>>)
     ->Result<BuildOutput,String>{
+    publish_with_sessions(expected,stage,workspace,output,result,operation,verification,
+        |root,required| Session::desktop(cli,port,root,required))
+}
+
+fn publish_with_sessions(expected:&Token,stage:tempfile::TempDir,workspace:&Path,
+    output:&Path,result:Value,operation:&str,verification:Option<Verification<'_>>,
+    mut connect:impl FnMut(Option<&Path>,&[&str])->Result<Session,String>)
+    ->Result<BuildOutput,String>{
     // Capture before the desktop opens the file; never use a mutable path for a later edit.
     if verification.as_ref().is_some_and(|verified|!(verified.active)()){
         return Err("Staged publication authorization expired or was revoked".into());
     }
     let snapshot = if verification.is_none(){capture_snapshot(output)}else{None};
-    let mut desktop = Session::desktop(cli, port, Some(workspace), &["execute", "open", "documents"])?;
-    if let Some(verified)=&verification{
-        let observed=desktop.app_build().ok_or("Desktop version unavailable before publication")?;
-        if observed.version!=verified.version||expected.host_build.as_ref().is_none_or(|build|
-            build.version!=observed.version||build.commit!=observed.commit){
-            return Err("Desktop build changed before publication".into());
-        }
-        if std::time::Instant::now()>=verified.deadline{return Err("Staged Run expired before publication".into());}
-    }
-    // The active design can belong to a different directory from this new stage.
-    // SolidCraft 0.57 scopes document.revision to the active design. Use the
-    // existing trusted desktop observation route for the binding, not the
-    // new-stage-only publisher. Never add the previous design directory to
-    // the publisher's filesystem grant.
+    let mut desktop = connect(Some(workspace), &["execute", "open", "documents"])?;
+    // SolidCraft 0.57 confines both document.revision and version (ui.help)
+    // to the active design. The publisher may open its own file in a new tab,
+    // but cannot read metadata until that tab is active. Observe the existing
+    // design and exact app build through the established trusted read route.
+    // Never add the previous design directory to the publisher's grant.
     {
-        let mut observer=Session::desktop(cli,port,None,&["execute"])?;
+        let required:&[&str]=if verification.is_some(){&["execute","version"]}else{&["execute"]};
+        let mut observer=connect(None,required)?;
         if let Some(verified)=&verification{
-            let observed=observer.app_build().ok_or("Desktop version unavailable before publication")?;
-            if observed.version!=verified.version||expected.host_build.as_ref().is_none_or(|build|
-                build.version!=observed.version||build.commit!=observed.commit){
+            let observed=observer.app_build().ok_or("Desktop version unavailable from observer before publication")?;
+            if !verified_build_matches(&observed,expected,verified.version){
                 return Err("Desktop build changed before publication".into());
             }
         }
@@ -78,9 +78,13 @@ fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&
             // Measure only the exact published design, never a later active-document fallback.
             let measurement = if operation=="build"{desktop.native_call("inspect.measure",json!({})).ok()
                 .and_then(|value|crate::forge_run::normalize_measurement(&value))}else{None};
-            let host_build = desktop.app_build().map(|value| value.as_json());
+            let observed_build = desktop.app_build();
+            let build_matches = verification.as_ref().is_none_or(|verified|
+                observed_build.as_ref().is_some_and(|observed|
+                    verified_build_matches(observed,expected,verified.version)));
+            let host_build = observed_build.map(|value| value.as_json());
             match desktop.native_token() {
-                Ok(confirmed) if confirmed.document_id == current.document_id && confirmed.revision == current.revision => {
+                Ok(confirmed) if build_matches && confirmed.document_id == current.document_id && confirmed.revision == current.revision => {
                     reply["connection"] = json!({"document_id": confirmed.document_id,
                         "revision": confirmed.revision.parse::<u64>().expect("native revision is numeric"),
                         "host_build": host_build});
@@ -104,6 +108,11 @@ fn publish(cli:&str,port:u16,expected:&Token,stage:tempfile::TempDir,workspace:&
     // Named WASM publication does not grant native parameter editing.
     let snapshot = if verification.is_none() && reply["connection"].is_object() && reply["parameters"].is_array() { snapshot } else { None };
     Ok(BuildOutput { result: reply, snapshot })
+}
+
+fn verified_build_matches(observed:&HostBuild,expected:&Token,version:&str)->bool{
+    observed.version==version && expected.host_build.as_ref().is_some_and(|build|
+        build.version==observed.version && build.commit==observed.commit)
 }
 
 fn verified_bytes_match(path:&Path,bytes:&[u8])->bool{
@@ -170,6 +179,63 @@ pub(crate) fn check_token(session: &mut Session, expected: &Token) -> Result<(),
 
 fn binding_matches(actual: &Token, expected: &Token) -> bool {
     actual.document_id == expected.document_id && actual.revision == expected.revision
+}
+
+// Exercise the actual publisher through two deterministic stdio sessions.
+// This is a control/permission regression, not evidence of CAD geometry.
+#[cfg(test)]
+pub(crate) fn qualify_publication(open:impl Fn(&str)->Session){
+    let expected=Token{document_id:"stub-native".into(),revision:"7".into(),
+        host_build:Some(HostBuild{version:"0.53.0-fixture".into(),commit:Some("fixture-commit".into())})};
+    for (scenario,observer,revision,bytes,active,error) in [
+        ("native-publication-scoped","native-success","7",b"verified".as_slice(),true,None),
+        ("native-publication-scoped","native-success","8",b"verified".as_slice(),true,Some("Desktop design changed")),
+        ("native-publication-scoped","native-bad-version","7",b"verified".as_slice(),true,Some("Desktop version unavailable")),
+        ("native-publication-scoped","native-success","7",b"changed".as_slice(),true,Some("Verified stage bytes changed")),
+        ("native-publication-scoped","native-success","7",b"verified".as_slice(),false,Some("authorization expired")),
+        ("native-publication-changed-build","native-success","7",b"verified".as_slice(),true,None),
+    ] {
+        let stage=tempfile::tempdir().unwrap();
+        let workspace=stage.path().to_path_buf();
+        let output=workspace.join("model.sc");
+        std::fs::write(&output,b"verified").unwrap();
+        let expected=Token{revision:revision.into(),..expected.clone()};
+        let mut calls=0;
+        let result=publish_with_sessions(&expected,stage,&workspace,&output,json!({}),"build",
+            Some(Verification{bytes,version:"0.53.0-fixture",
+                deadline:std::time::Instant::now()+std::time::Duration::from_secs(30),active:&||active}),
+            |root,required|{
+                calls+=1;
+                if calls==1 {
+                    assert_eq!(root,Some(workspace.as_path()));
+                    assert_eq!(required,&["execute","open","documents"]);
+                    Ok(open(scenario))
+                }else{
+                    assert_eq!(calls,2);
+                    assert!(root.is_none());
+                    assert_eq!(required,&["execute","version"]);
+                    Ok(open(observer))
+                }
+            });
+        if let Some(error)=error{
+            assert!(result.err().expect("publication must fail").contains(error));
+            assert!(!workspace.exists(),"denied stage must not be retained");
+            assert_eq!(calls,if active{2}else{0});
+        }else{
+            let reply=result.expect("publication must succeed").result;
+            assert_eq!(calls,2);
+            assert_eq!(reply["desktop_open"]["opened"],true);
+            if scenario=="native-publication-changed-build"{
+                assert!(reply["connection"].is_null());
+                assert!(reply["connection_warning"].is_string());
+            }else{
+                assert_eq!(reply["connection"]["document_id"],"stub-published");
+                assert_eq!(reply["connection"]["host_build"]["commit"],"fixture-commit");
+            }
+            assert_eq!(std::fs::read(&output).unwrap(),b"verified");
+            std::fs::remove_dir_all(&workspace).unwrap();
+        }
+    }
 }
 
 #[cfg(test)]
