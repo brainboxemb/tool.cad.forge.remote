@@ -5,6 +5,8 @@ use serde_json::{Map,Value};
 use std::collections::BTreeSet;
 mod parameters;
 use parameters::{Parameters,Declaration};
+mod sketches;
+use sketches::{Sketches,SketchAdmission};
 
 const MAX_BODIES:usize=8;
 const MAX_DIM:f64=1000.0;
@@ -14,7 +16,7 @@ pub(super) struct BodyDelta{
     created:BTreeSet<String>,changed:BTreeSet<String>,removed:BTreeSet<String>,
     references:BTreeSet<String>,
 }
-pub(super) enum Admission{Bodies(BodyDelta),Declare(Declaration),Measure}
+pub(super) enum Admission{Bodies(BodyDelta),Declare(Declaration),Sketch(SketchAdmission,BTreeSet<String>),Measure}
 
 pub(super) struct StagePolicy{
     commands:Map<String,Value>,
@@ -22,18 +24,19 @@ pub(super) struct StagePolicy{
     owned:BTreeSet<String>,
     measured:bool,
     parameters:Parameters,
+    sketches:Sketches,
 }
 
 impl StagePolicy{
     /// Only trusted, reviewed build data can construct this policy.
     pub(super) fn new(contract:&Value)->Result<Self,StageFailure>{
         let (commands,measure)=reviewed_commands(contract).ok_or(StageFailure::Policy)?;
-        Ok(Self{commands,measure,owned:BTreeSet::new(),measured:false,parameters:Parameters::default()})
+        Ok(Self{commands,measure,owned:BTreeSet::new(),measured:false,parameters:Parameters::default(),sketches:Sketches::default()})
     }
 
     pub(super) fn measure_name(&self)->&str{&self.measure}
     pub(super) fn bodies(&self)->&BTreeSet<String>{&self.owned}
-    pub(super) fn finished(&self)->bool{self.measured&&!self.owned.is_empty()}
+    pub(super) fn finished(&self)->bool{self.measured&&!self.owned.is_empty()&&!self.sketches.active()}
 
     pub(super) fn has_parameters(&self)->bool{!self.parameters.empty()}
     pub(super) fn parameter_snapshot(&self,table:&Value)->Option<Value>{self.parameters.snapshot(table)}
@@ -44,6 +47,11 @@ impl StagePolicy{
         if self.measured{return Err(StageFailure::Sequence);}
         let grant=self.commands.get(name).ok_or(StageFailure::Policy)?;
         let params=params.as_object().ok_or(StageFailure::Policy)?;
+        if grant["effect"]=="sketch"{
+            let (admission,refs)=self.sketches.admit(grant,params,&self.parameters).ok_or(StageFailure::Policy)?;
+            return Ok(Admission::Sketch(admission,refs));
+        }
+        if self.sketches.active(){return Err(StageFailure::Sequence);}
         if grant["effect"]=="measure"{
             if !params.is_empty()||self.owned.is_empty(){return Err(StageFailure::Policy);}
             return Ok(Admission::Measure);
@@ -72,6 +80,10 @@ impl StagePolicy{
         let row=reply.as_object().ok_or(StageFailure::Backend)?;
         match admission{
             Admission::Declare(declaration)=>{self.parameters.confirm(declaration,reply).ok_or(StageFailure::Backend)?;}
+            Admission::Sketch(admission,refs)=>{
+                self.sketches.accept(admission,reply).ok_or(StageFailure::Backend)?;
+                self.parameters.record_references(refs);
+            }
             Admission::Bodies(delta)=>{
                 let expected=delta.inventory(&self.owned).ok_or(StageFailure::Policy)?;
                 if row.len()!=4||row.get("bodies").and_then(names).as_ref()!=Some(&expected)
@@ -122,6 +134,12 @@ fn reviewed_commands(contract:&Value)->Option<(Map<String,Value>,String)>{
                 if name!="parameters.add"||variants.is_empty()||variants.len()>3{return None;}
                 for (i,variant) in variants.iter().enumerate(){
                     if variants[..i].contains(variant)||!valid_parameter_variant(variant){return None;}
+                }
+            }
+            "sketch"=>{
+                if variants.is_empty()||variants.len()>8{return None;}
+                for (i,variant) in variants.iter().enumerate(){
+                    if variants[..i].contains(variant)||!sketches::valid_variant(name,variant){return None;}
                 }
             }
             "body_mutation"=>{
