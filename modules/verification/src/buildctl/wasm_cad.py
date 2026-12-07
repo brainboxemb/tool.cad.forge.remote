@@ -256,11 +256,6 @@ def verify_named_reference() -> dict:
     }
 
 
-def _git_blob(raw: bytes) -> str:
-    """Hash exact bytes using the Git blob framing."""
-    return hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest()
-
-
 def verify_named_results(actual: dict) -> list[str]:
     """Verify the independent expected named CAD qualification results."""
     expected = [
@@ -812,6 +807,11 @@ def main() -> None:
     finally:
         if [digest(p) for p in PROTECTED] != before:
             raise ValueError("Experimental action changed a protected lock")
+
+
+def _git_blob(raw: bytes) -> str:
+    """Hash exact bytes using the Git blob framing."""
+    return hashlib.sha1(f"blob {len(raw)}".encode("ascii") + bytes(1) + raw).hexdigest()
 
 
 if __name__ == "__main__":
