@@ -224,7 +224,10 @@ def verify_named_reference() -> dict:
     """Verify consumer-owned grants and exact independent SolidCraft reference records."""
     folder = CONTRACTS
     source_path = folder / "describe-source.json"
-    if _git_blob(source_path.read_bytes()) != "3a85cb137fbfac32f99cc0eeb283254160b2c15f":
+    if (
+        _git_blob(source_path.read_bytes())
+        != "3a85cb137fbfac32f99cc0eeb283254160b2c15f"
+    ):
         raise ValueError("Reviewed schema capture provenance differs")
     source = json.loads(source_path.read_bytes())
     manifest_path = folder / "manifest.json"
@@ -287,7 +290,9 @@ def verify_named_results(actual: dict) -> list[str]:
         ("handler_failed", 1, 0, 0),
         ("completed", 2, 2, 2),
     ]
-    for row, (status, dispatched, delivered, native_calls) in zip(rows, outcomes, strict=True):
+    for row, (status, dispatched, delivered, native_calls) in zip(
+        rows, outcomes, strict=True
+    ):
         native = row["native"]
         if (
             row["metrics"]["status"] != status
