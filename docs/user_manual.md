@@ -81,7 +81,7 @@ Rapporteer een minimale reproductie, platform, exacte manifestidentiteit en verw
 Klik bij een diagnose met een geldige bronregel op **Go to line**. De editor selecteert de volledige regel in de actieve bronrevisie en scrolt ernaartoe. Verouderde diagnoses of diagnoses zonder een geldige regel bieden geen navigatie. De kolom wordt getoond zoals gerapporteerd; de selectie gebruikt geen aanname over kolomeenheden. Dit verandert geen broncode en voert geen CAD-model uit.
 
 
-## CBPF Step0110
+## CBPF Step0117
 
 De actuele S117-kandidaat gebruikt de Python-package `cbpf`: schrijf bijvoorbeeld `from cbpf import Box`. Bestaande scripts met `from forge import ...` moeten de import aanpassen. De API-referentie volgt de exacte upstream snapshot. Nieuwe drawing- en importpadfuncties zijn niet automatisch als Remote-functionaliteit gekwalificeerd. Raadpleeg de manifestidentiteit van het daadwerkelijke pakket.
 

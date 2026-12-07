@@ -23,7 +23,7 @@ Prepare a temporary folder, save existing work in SolidCraft, and use only trust
 | W01 | Extract the ZIP and verify the hash | Executable, both manuals, manifest, native evidence, examples and license notices present | |
 | W02 | Start Remote with no control token | Native editor opens; no installer or system Python required; Remote Control disabled | |
 | W03 | Open examples/box.py and edit/save a copy | Local file round trip; no automatic CAD build | |
-| W04 | Start SolidCraft 0.54.1 with control and connect | Correct desktop connected; Run available | |
+| W04 | Start the SolidCraft version from manifest.json with control and connect | Correct desktop connected; Run available | |
 | W05 | Run box.py | New design tab, one closed 20×10×5 mm box (1000 mm³); previous design preserved | |
 | W06 | Run parameter_box.py | Parametric body; change width_mm to 80 and rebuild, or change native parameter in the generated design | |
 | W07 | Run parameter_plate.py | Plate with sketch-based feature, visually valid | |
@@ -136,7 +136,7 @@ This checks integrity of the listed files, not publisher authenticity or the com
 | I03 | Open Problems and choose Validate project | Valid project; no CAD tab or geometry change | Not run |
 | I04 | Select WASM (experimental) locally, Connect and Run the entry | Separate CAD design tab containing a 1 × 2 × 3 mm closed box (6 mm³); original CAD design preserved | Not run |
 | I05 | Open Helper.py, change Box(1,2,3) to Box(2,2,3) without saving; return to model.py and Validate project | Valid project uses the unsaved helper overlay; no CAD change on validation; Helper.py remains dirty | Not run |
-| I06 | Run model.py again using the unsaved helper | Separate design tab, 2 × 2 × 3 mm box (12 mm³); original files unchanged; Run history identifies the entry revision and retains measurements | Not run |
+| I06 | Run model.py again using the unsaved helper, without reconnecting or switching away from the first generated CAD tab | Separate design tab, 2 × 2 × 3 mm box (12 mm³); first generated tab and original design remain open and unchanged; original source files unchanged; Run history identifies the entry revision and retains measurements | Not run |
 | I07 | In the entry editor, replace Helper with MissingHelper without saving; Run | Missing-import diagnostic; no new CAD tab, no native fallback, existing geometry preserved | Not run |
 | I08 | Restore the entry and helper buffers, reconnect if required, then Run | Original 6 mm³ geometry can be generated again; no hidden disk writes | Not run |
 | I09 | Request Run from the Assistant without using the local Run action | No remote/Assistant Run grant, no CAD publication; source editing/validation remain distinct permissions | Not run |
