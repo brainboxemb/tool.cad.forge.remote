@@ -23,7 +23,12 @@ from remote_qualification.desktop_controls import (
     wait_for_button_down,
     wait_for_hover,
 )
-from remote_qualification.wasm_editor import project_observation, wait_for_connection
+from remote_qualification.wasm_editor import (
+    create_project_fixture,
+    project_observation,
+    qualify_project_controls,
+    wait_for_connection,
+)
 
 
 class IntegratedPreviewTests(unittest.TestCase):
@@ -140,6 +145,77 @@ class IntegratedPreviewTests(unittest.TestCase):
 
 
 class LocalControlTests(unittest.TestCase):
+    def test_shared_project_fixture_and_local_control_sequence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            entry, helper, entry_bytes, helper_bytes = create_project_fixture(root)
+            self.assertEqual(entry.read_bytes(), entry_bytes)
+            self.assertEqual(helper.read_bytes(), helper_bytes)
+            self.assertEqual(
+                (root / "proj.yml").read_text(encoding="utf-8"),
+                "schema: 1\nentry: model.py\nimport_paths: [.]\n",
+            )
+            state = {
+                "project": {
+                    "visible": False,
+                    "loaded": False,
+                    "busy": False,
+                    "dirty": False,
+                    "error": False,
+                    "path_count": 1,
+                },
+                "explorer": {"visible": False, "loaded": False, "busy": False},
+            }
+            events = []
+
+            def rpc(method, params=None):
+                events.append(method)
+                if method == "editor.open":
+                    self.assertEqual(params, {"path": "model.py"})
+                    return {}
+                if method == "editor.get_source":
+                    return {"source": entry_bytes.decode()}
+                self.assertEqual(method, "ui.state")
+                return state
+
+            def click(name):
+                events.append(name)
+                if name == "ui.project_settings":
+                    state["project"].update(visible=True, loaded=True)
+                    state["explorer"].update(visible=True, loaded=True)
+                else:
+                    self.assertEqual(name, "ui.project_close")
+                    state["project"]["visible"] = False
+
+            qualify_project_controls(rpc, click, entry, entry_bytes)
+            self.assertEqual(
+                events,
+                [
+                    "editor.open",
+                    "editor.get_source",
+                    "ui.project_settings",
+                    "ui.state",
+                    "ui.state",
+                    "ui.project_close",
+                    "ui.state",
+                ],
+            )
+            self.assertEqual(entry.read_bytes(), entry_bytes)
+            self.assertEqual(helper.read_bytes(), helper_bytes)
+
+    def test_project_controls_reject_wrong_entry_before_click(self):
+        def rpc(method, params=None):
+            if method == "editor.open":
+                return {}
+            self.assertEqual(method, "editor.get_source")
+            return {"source": "wrong entry"}
+
+        def click(name):
+            self.fail(f"Unexpected physical click: {name}")
+
+        with self.assertRaises(AssertionError):
+            qualify_project_controls(rpc, click, Path("model.py"), b"expected")
+
     def test_exact_connection_rejects_stale_binding_and_waits_for_editor(self):
         expected = {"document_id": "original", "revision": "7"}
         exact = {"state": "connected", "mode": "wasm-preview", "document": expected}

@@ -106,6 +106,14 @@ def main() -> None:
                 info = rpc("app.info")
                 assert info["instance"] == process.pid
                 assert info["build_identity"] == identity
+                assert rpc("connection.status")["mode"] == "native"
+                click("execution.set_mode")
+                click("ui.execution_mode.wasm-preview")
+                wait(
+                    lambda: rpc("connection.status"),
+                    lambda v: v["mode"] == "wasm-preview",
+                    label="local WASM mode selection",
+                )
                 before_connection = rpc("connection.status")
                 assert before_connection["state"] == "disconnected"
                 before_build = rpc("build.status")
