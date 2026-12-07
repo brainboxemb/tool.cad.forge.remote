@@ -1,0 +1,18 @@
+# Change 0280 — One runtime for validation and CAD
+
+Issue #280; follows #157/#279 and Runtime Change 0084.
+
+The linked preview removes the executable but still embeds two guests and compiles two engines. The unified Runtime has a single ABI 4 guest with separate validation and execution entry points. Use a single lazy Runtime instance; never grant a validation request a CAD handler. Keep offline validation and compile on a worker thread. Serialize access because the epoch watchdog is engine-wide.
+
+## Independent preparation
+
+Keep ValidationService revision handling, debounce, project priority, worker channel and outcomes. Add owner-controlled dispatch to its existing poll method. Even while dispatch is disabled, reconcile workspace revisions and consume completions. Expose actual in-flight work separately from pending work; pending validation does not own the engine. Existing poll delegates with dispatch enabled. Two deterministic channel tests cover stale source, explicit model requests, project invalidation and priority, and unsuccessful completion. This preparation changes no active consumer or permission.
+
+## Consumer acceptance
+
+- Adopt only an independently qualified permanent Runtime pin, with unchanged CBPF S117 and dependency graph.
+- Reuse the same lazily compiled instance for both services. Do not start a deadline-bound CAD Run behind validation; drain completion, then permit Run regardless of validation outcome. Suspend new validation dispatch during CAD work. Keep UI responsive.
+- Product execution and validation evidence must identify the same ABI 4 digest. Keep ABI 3 legacy fixture regression test-only. Verify one embedded module in the actual artifact; retain all native, private CAD, publication, editor and Assistant acceptance.
+- Measure compressed artifact, compile/startup and CI time; no speculative deadline, quota or security changes. Retire trusted native path only after separately proven actual CAD parity.
+
+No consumer switch in this preparation. Fast qualification pending.

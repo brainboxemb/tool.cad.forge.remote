@@ -292,13 +292,19 @@ impl ValidationService {
     /// Poll completion and dispatch at most one due request. Never block on
     /// the worker. Always reconcile revisions before accepting its response.
     pub fn poll(&mut self, workspace: &Workspace, now: Instant) {
+        self.poll_with_dispatch(workspace, now, true);
+    }
+
+    /// The owner may reserve a shared runtime for CAD. Continue observing edits
+    /// and draining results, but do not enqueue validation until it is released.
+    pub fn poll_with_dispatch(&mut self, workspace: &Workspace, now: Instant, allow_dispatch: bool) {
         self.synchronize(workspace, now);
         match self.replies.try_recv() {
             Ok(reply) => self.complete(reply),
             Err(TryRecvError::Disconnected) => self.disconnect(),
             Err(TryRecvError::Empty) => {}
         }
-        if !self.available || self.in_flight.is_some() { return; }
+        if !allow_dispatch || !self.available || self.in_flight.is_some() { return; }
         if self.dispatch_project() { return; }
         let active = workspace.active_model().summary.id;
         let next = self.entries.iter()
@@ -343,6 +349,10 @@ impl ValidationService {
             State::Unavailable
         })
     }
+
+    /// Only dispatched work owns the runtime; pending/debounced work does not.
+    /// This is deliberately independent of the validation outcome.
+    pub fn is_in_flight(&self) -> bool { self.in_flight.is_some() }
 
     /// Keep the owner awake only while work is pending or in flight.
     pub fn busy(&self) -> bool {
@@ -482,6 +492,85 @@ mod tests {
         service.poll(&workspace, now);
         assert_eq!(service.project_state(&workspace), Some(State::Finished(&Outcome::ModelValid)));
         assert!(!service.observation(model.id, model.revision).to_string().contains("private old helper"));
+    }
+
+    #[test]
+    fn paused_dispatch_reconciles_edits_and_reaps_completion_without_starting_work() {
+        let (mut service, jobs, results) = harness();
+        let mut workspace = Workspace::default();
+        let now = Instant::now();
+        let model = workspace.active_model().summary.id;
+        workspace.set_source("first", workspace.revision(), true).unwrap();
+        let first = workspace.active_model().summary.revision;
+        service.poll_with_dispatch(&workspace, now, false);
+        service.poll_with_dispatch(&workspace, now + DEBOUNCE, false);
+        assert!(service.busy());
+        assert!(!service.is_in_flight());
+        assert!(jobs.try_recv().is_err());
+        service.poll(&workspace, now + DEBOUNCE);
+        let job = jobs.try_recv().unwrap();
+        assert_eq!(job.key.revision, first);
+        assert!(service.is_in_flight());
+
+        workspace.set_source("second", workspace.revision(), true).unwrap();
+        let second = workspace.active_model().summary.revision;
+        results.send(Completion { key: job.key, outcome: Outcome::SyntaxValid }).unwrap();
+        service.poll_with_dispatch(&workspace, now + DEBOUNCE, false);
+        assert_eq!(service.state(model, first), None);
+        assert_eq!(service.state(model, second), Some(State::Pending(Mode::Syntax)));
+        assert!(!service.is_in_flight());
+        service.request_model(&workspace, model, second, now + DEBOUNCE).unwrap();
+        service.poll_with_dispatch(&workspace, now + DEBOUNCE, false);
+        assert!(jobs.try_recv().is_err());
+        service.poll(&workspace, now + DEBOUNCE);
+        let job = jobs.try_recv().unwrap();
+        assert_eq!(job.key.mode, Mode::Model);
+        results.send(Completion { key: job.key, outcome: Outcome::ModelUnavailable("bounded".into()) }).unwrap();
+        service.poll_with_dispatch(&workspace, now + DEBOUNCE, false);
+        assert!(!service.is_in_flight());
+        assert!(!service.busy());
+        assert_eq!(service.observation(model, second)["status"], "unavailable");
+    }
+
+    #[test]
+    fn paused_dispatch_preserves_project_priority_and_invalidation() {
+        let (mut service, jobs, results) = harness();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let entry = root.join("model.py");
+        std::fs::write(&entry, "value = 1\n").unwrap();
+        std::fs::write(root.join("proj.yml"), "schema: 1\nentry: model.py\nimport_paths: [.]\n").unwrap();
+        let mut workspace = Workspace::default();
+        workspace.open(entry).unwrap();
+        let model = workspace.active_summary();
+        let now = Instant::now();
+        let capture = |workspace: &Workspace| ProjectInputs::capture(workspace, Some(&root)).unwrap().unwrap();
+        service.request_project(&workspace, capture(&workspace), now).unwrap();
+        service.poll_with_dispatch(&workspace, now + DEBOUNCE, false);
+        assert_eq!(service.project_state(&workspace), Some(State::Pending(Mode::Model)));
+        assert!(!service.is_in_flight());
+        assert!(jobs.try_recv().is_err());
+        service.poll(&workspace, now + DEBOUNCE);
+        let first = jobs.try_recv().unwrap();
+        assert!(first.key.project.is_some());
+        assert!(service.is_in_flight());
+        service.invalidate_project();
+        service.request_project(&workspace, capture(&workspace), now + DEBOUNCE).unwrap();
+        results.send(Completion { key: first.key, outcome: Outcome::ModelValid }).unwrap();
+        service.poll_with_dispatch(&workspace, now + DEBOUNCE, false);
+        assert!(!service.is_in_flight());
+        assert_eq!(service.project_state(&workspace), Some(State::Pending(Mode::Model)));
+        assert!(jobs.try_recv().is_err());
+        service.poll(&workspace, now + DEBOUNCE);
+        let second = jobs.try_recv().unwrap();
+        assert_ne!(first.key.project, second.key.project);
+        results.send(Completion { key: second.key, outcome: Outcome::ModelValid }).unwrap();
+        service.poll_with_dispatch(&workspace, now + DEBOUNCE, false);
+        assert_eq!(service.project_state(&workspace), Some(State::Finished(&Outcome::ModelValid)));
+        assert_eq!(service.state(model.id, model.revision), Some(State::Pending(Mode::Syntax)));
+        assert!(!service.is_in_flight());
+        service.poll(&workspace, now + DEBOUNCE);
+        assert!(jobs.try_recv().unwrap().key.project.is_none());
     }
 
     #[test]
