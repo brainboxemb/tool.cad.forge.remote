@@ -13,6 +13,7 @@ pub struct NamedStage {
     workspace: tempfile::TempDir,
     cli: PathBuf,
     policy: StagePolicy,
+    schema_checks: SchemaChecks,
     failure: Option<StageFailure>,
     version: String,
     reference_registry: String,
@@ -45,13 +46,9 @@ impl NamedStage {
         if actual["mode"] != "headless" || contract["backend_version"] != version {
             return Err(StageFailure::Policy);
         }
-        for ((name,expected),bytes) in schemas.iter().zip(sizes) {
-            let frame=SchemaBudget::record(bytes).ok_or(StageFailure::Quota)?;
-            let actual = session.tool("execute",json!({"command":"engine.describe",
-                "params":{"command":name}}),Budget::Schema(frame),deadline)?;
-            if !matches_schema(name,&actual,expected) { return Err(StageFailure::Policy); }
-        }
-        Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),policy,failure:None,version:version.to_owned(),
+        let schema_checks=SchemaChecks::new(schemas,sizes)?;
+        Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),policy,schema_checks,
+            failure:None,version:version.to_owned(),
             reference_registry:contract["registry_sha256"].as_str().ok_or(StageFailure::Policy)?.to_owned(),
             first:None,request:None})
     }
@@ -94,7 +91,15 @@ impl NamedStage {
         let admission=self.policy.admit(name,params)?;
         let terminal=matches!(&admission,Admission::Measure);
         let direct_reply=matches!(&admission,Admission::Declare(..)|Admission::Sketch(..)|Admission::Extrude(..));
-        let value=exchange(self.session.as_mut().ok_or(StageFailure::Sequence)?,deadline)?;
+        let session=self.session.as_mut().ok_or(StageFailure::Sequence)?;
+        // A denied command never reaches the backend. A newly admitted command
+        // must match its exact live input/output schema before its first effect.
+        // Schema traffic and the effect share the caller's existing deadline.
+        self.schema_checks.ensure(name,|frame|{
+            session.tool("execute",json!({"command":"engine.describe",
+                "params":{"command":name}}),Budget::Schema(frame),deadline).map_err(StageFailure::from)
+        })?;
+        let value=exchange(session,deadline)?;
         let normalized=if terminal{normalize_measurement(&value)}else if direct_reply{Some(value)}else{normalize_creation(&value)}
             .ok_or(StageFailure::Backend)?;
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
@@ -153,7 +158,8 @@ impl NamedStage {
         let mut evidence=json!({"stage":stage,"reopen":reopened,"staged_geometry":first,"geometry":second,
             "saved_bytes":before.len(),"saved_file_unchanged":true,"published":false,
             "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
-                "live_selected_schemas_matched":true}});
+                "live_selected_schemas_matched":!self.schema_checks.failed,
+                "live_verified_commands":self.schema_checks.verified}});
         if let Some(parameters)=parameters{evidence["verified_user_parameters"]=parameters;}
         Ok(SavedStage{workspace:self.workspace,path,bytes:before,evidence,
             version:self.version,request:self.request})
@@ -164,7 +170,8 @@ impl NamedStage {
         if self.workspace.path().join("named-model.sc").exists() { return Err(StageFailure::Backend); }
         Ok(json!({"stage":stage,"saved":false,"published":false,
             "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
-                "live_selected_schemas_matched":true}}))
+                "live_selected_schemas_matched":!self.schema_checks.failed,
+                "live_verified_commands":self.schema_checks.verified}}))
     }
 }
 
@@ -199,6 +206,40 @@ impl VerifiedNamedStage {
                 workspace,&root,&path,evidence,&bytes,&version,request.deadline(),&||request.publication_active())
         })();
         request.finish_publication();
+        result
+    }
+}
+
+/// Session-local verification of trusted reference schemas. The transport
+/// enforces the cumulative actual schema byte limit, independently of effects.
+struct SchemaChecks{
+    records:BTreeMap<String,(usize,Value)>,
+    verified:BTreeSet<String>,
+    failed:bool,
+}
+
+impl SchemaChecks{
+    fn new(schemas:&BTreeMap<String,Value>,sizes:Vec<usize>)->Result<Self,StageFailure>{
+        if schemas.len()!=sizes.len(){return Err(StageFailure::Policy);}
+        let records=schemas.iter().zip(sizes).map(|((name,expected),bytes)|{
+            let frame=SchemaBudget::record(bytes).ok_or(StageFailure::Quota)?;
+            Ok((name.clone(),(frame,expected.clone())))
+        }).collect::<Result<BTreeMap<_,_>,StageFailure>>()?;
+        Ok(Self{records,verified:BTreeSet::new(),failed:false})
+    }
+
+    fn ensure(&mut self,name:&str,describe:impl FnOnce(usize)->Result<Value,StageFailure>)
+        ->Result<(),StageFailure>{
+        if self.failed{return Err(StageFailure::Policy);}
+        if self.verified.contains(name){return Ok(());}
+        let result=(||{
+            let (frame,expected)=self.records.get(name).ok_or(StageFailure::Policy)?;
+            let actual=describe(*frame)?;
+            if !matches_schema(name,&actual,expected){return Err(StageFailure::Policy);}
+            Ok(())
+        })();
+        if result.is_ok(){self.verified.insert(name.to_owned());}
+        else{self.failed=true;}
         result
     }
 }
@@ -273,6 +314,28 @@ fn same_measurements(a:&Value,b:&Value)->bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn verify_only_used_schemas_once_and_latch_mismatch(){
+        let a=json!({"id":"solid.box","input":{},"output":{}});
+        let b=json!({"id":"inspect.measure","input":{},"output":{}});
+        let schemas=BTreeMap::from([("solid.box".to_owned(),a.clone()),
+            ("inspect.measure".to_owned(),b)]);
+        let mut checks=SchemaChecks::new(&schemas,vec![12000,12000]).unwrap();
+        assert!(checks.verified.is_empty());
+        checks.ensure("solid.box",|frame|{
+            assert_eq!(frame,SchemaBudget::record(12000).unwrap());
+            Ok(a)
+        }).unwrap();
+        checks.ensure("solid.box",|_|panic!("repeated schema request")).unwrap();
+        assert_eq!(checks.verified,BTreeSet::from(["solid.box".to_owned()]));
+        assert_eq!(checks.ensure("inspect.measure",|_|Ok(json!({"id":"wrong"}))),
+            Err(StageFailure::Policy));
+        assert!(checks.failed);
+        assert_eq!(checks.verified.len(),1);
+        assert_eq!(checks.ensure("solid.box",|_|panic!("request after mismatch")),
+            Err(StageFailure::Policy));
+    }
+
     #[test]
     fn actual_projection_rejects_bad_geometry_and_compares_by_name() {
         let body=|name:&str,volume:f64|json!({"name":name,"closed":true,"volume_mm3":volume,

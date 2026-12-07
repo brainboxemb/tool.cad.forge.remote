@@ -59,8 +59,9 @@ impl SchemaBudget{
         for n in bytes{
             let frame=Self::record(n)?;
             budget.frame=budget.frame.max(frame);
-            budget.total=budget.total.checked_add(frame)?;
-            if budget.total>SCHEMA_MAX_TOTAL{return None;}
+            // This is a ceiling for actual first-use schema exchanges, not an
+            // eager reservation of every schema in the reviewed command set.
+            budget.total=budget.total.saturating_add(frame).min(SCHEMA_MAX_TOTAL);
         }
         Some(budget)
     }
@@ -446,7 +447,10 @@ fn reviewed_schema_budget_is_separate_from_callback_limits(){
     let budget=SchemaBudget::for_records([57063,14131,32660,11128,9864,5625]).unwrap();
     assert!(budget.frame>CALLBACK_FRAME&&budget.total>HANDSHAKE_TOTAL);
     assert!(SchemaBudget::for_records([usize::MAX]).is_none());
-    assert!(SchemaBudget::for_records([57063;4]).is_none());
+    let broad=SchemaBudget::for_records([57063;4]).unwrap();
+    assert_eq!(broad.total,SCHEMA_MAX_TOTAL);
+    assert_eq!(broad.frame,SchemaBudget::record(57063).unwrap());
+    assert!(SchemaBudget::for_records([100000]).is_none());
     let mut nested=json!({"description":"x".repeat(40000)});
     for _ in 0..24{nested=json!({"nested":nested});}
     let payload=json!({"result":nested});

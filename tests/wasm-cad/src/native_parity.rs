@@ -42,6 +42,8 @@ pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),Strin
         let body=&geom["bodies"][0];
         let close=|v:&Value,n:f64|v.as_f64().is_some_and(|x|(x-n).abs()<0.00001);
         if saved["saved_file_unchanged"]!=true||saved["published"]!=false||
+            saved["backend"]["live_selected_schemas_matched"]!=true||
+            saved["backend"]["live_verified_commands"]!=json!(["inspect.measure","parameters.add","solid.box"])||
             geom["body_count"]!=1||body["name"]!="Box"||body["closed"]!=true||
             !close(&body["volume_mm3"],volume)||
             ["min","max"].iter().zip([bbox.map(|n|-n),bbox]).any(|(key,coords)|
