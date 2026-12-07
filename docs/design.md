@@ -8,9 +8,11 @@ Forge Remote is a document application for editing ForgeScript, with optional As
 
 ## Execution architecture and trust boundaries
 
-![Forge CAD Remote — candidate and target execution architecture](architecture/runtime-sandbox.svg)
+![Forge CAD Remote — target execution architecture](architecture/runtime-sandbox.svg)
 
-[Open the editable SVG](architecture/runtime-sandbox.svg). The upper panel is a logical projection of the unmerged #282/#284 candidates, not the qualified DEV baseline or an exact process inventory. The lower panel is the requested target, not shipped behavior. ACP and incoming scoped MCP are Assistant-facing; outgoing MCP is the separate CAD transport. The WASM sandbox contains the authored source, RustPython and CBPF; the Wasmtime host, Remote, external agent and SolidCraft are outside it. Validation has no CAD handler. The consumer adapter is outside the shared Runtime library and owns generic session authorization, transport limits and transaction/publication control; it must not reimplement CBPF command schemas, modeling semantics or CAD-specific parameter interpretation. The precise generic permission contract and legacy retirement remain to be implemented and qualified.
+[Open the editable SVG](architecture/runtime-sandbox.svg). This is the requested target, not shipped behavior; the red note identifies current candidate deviations. ACP and incoming scoped MCP are Assistant-facing; outgoing MCP is the separate CAD transport. The WASM sandbox contains the authored source, RustPython, CBPF and the in-memory import interface. The host preprocessor collects only authorized source files (including editor overlays) as a typed immutable ProjectSource manifest before entry. The guest imports logical modules from memory, not the host filesystem. This is a source loader, not a general read/write virtual filesystem. Validation uses the same source interface but never receives a CAD handler. The trusted Wasmtime host and Remote consumer adapter are outside the sandbox. The adapter owns generic session authorization, transport limits and transaction/publication control; it must not reimplement CBPF command schemas or modeling semantics.
+
+The dashed host artifact route is a target interface for binary exports and scoped references, not a claim that general in-memory CAD export is already qualified. It is separate from project source imports and grants no ambient file access to the guest. The precise generic permission contract, export route and legacy retirement remain to be implemented and qualified.
 
 ## Current implementation
 

@@ -1,144 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1016" viewBox="0 0 1440 1016" role="img" aria-labelledby="title description">
-<title id="title">Forge CAD Remote — execution architecture and sandbox boundary</title>
-<desc id="description">Comparison of the unqualified shared-runtime candidate and the target. The WebAssembly sandbox encloses user ForgeScript, RustPython and CBPF. The trusted Wasmtime host and Remote consumer adapter are outside the sandbox. An external Assistant uses ACP and scoped MCP. CAD runs use a generic ABI host callback then outgoing MCP to SolidCraft; validation has no CAD handler. The target removes the legacy native Python execution route and CAD-specific consumer policy.</desc>
-<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0 0 L7 3.5 L0 7Z" fill="#334155"/></marker><marker id="red-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#b91c1c"/></marker></defs>
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="920" viewBox="0 0 1500 920" role="img" aria-labelledby="title desc">
+<title id="title">Forge CAD Remote — target execution and file interfaces</title>
+<desc id="desc">The external Assistant interacts with Remote over ACP and scoped MCP. Remote supplies authorized project sources to the Runtime preprocessor, which copies a bounded immutable project into WASM memory. Python imports are resolved by an in-memory loader. CBPF translates modeling operations into backend commands. Generic ABI callbacks pass through the trusted Runtime host to the Remote MCP adapter and SolidCraft. Results return along the same path. Host-managed artifacts are a separate proposed output interface. Validation has no CAD handler.</desc>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="#334155"/></marker></defs>
 <style>
-text{font-family:Arial,Helvetica,sans-serif;fill:#17283f}.title{font-size:30px;font-weight:700}.subtitle{font-size:14px;fill:#475569}.panel-title{font-size:20px;font-weight:700}.label{font-size:15px;font-weight:700}.box-title{font-size:15px;font-weight:700}.body{font-size:12px}.small{font-size:12px;fill:#334155}.tiny{font-size:10px;fill:#334155}.sandbox-title{font-size:13px;font-weight:700;fill:#08766d}.red-text{font-size:13px;font-weight:700;fill:#b91c1c}.panel{fill:#fff;stroke:#cbd5e1;stroke-width:1.4}.host{fill:#eff6ff;stroke:#6488b1;stroke-width:1.7}.runtime{fill:#e2edfb;stroke:#4e739e;stroke-width:1.5}.sandbox{fill:#e6faf6;stroke:#0e9384;stroke-width:2.2;stroke-dasharray:7 4}.card{fill:#fff;stroke:#6488b1;stroke-width:1.3}.guest{fill:#fff;stroke:#51a99f;stroke-width:1.1}.external{fill:#f4f0ff;stroke:#8972b6;stroke-width:1.4}.engine{fill:#effbf0;stroke:#569665;stroke-width:1.4}.problem{fill:#fff1f2;stroke:#b91c1c;stroke-width:1.8}.legend-bg{fill:#fff;stroke:none}.arrow{fill:none;stroke:#334155;stroke-width:1.8;stroke-linejoin:round}.legacy-arrow{fill:none;stroke:#b91c1c;stroke-width:2;stroke-dasharray:7 4;stroke-linejoin:round}
+text{font-family:Arial,Helvetica,sans-serif;fill:#17283f;font-size:15px}.title{font-size:30px;font-weight:700}.sub{fill:#475569;font-size:15px}.head{font-size:19px;font-weight:700}.label{font-size:16px;font-weight:700}.small{font-size:13px;fill:#475569}.edge{font-size:12px;fill:#334155}.green{fill:#08766d;font-weight:700}.red{fill:#a32929;font-weight:700}.host{fill:#f0f6ff;stroke:#6685aa;stroke-width:1.6}.runtime{fill:#e2edfa;stroke:#5076a2;stroke-width:1.5}.sandbox{fill:#e5f9f4;stroke:#0e9384;stroke-width:2.5;stroke-dasharray:8 5}.box{fill:#fff;stroke:#8ca3bc;stroke-width:1.3}.guest{fill:#fff;stroke:#4fa69a;stroke-width:1.3}.ext{fill:#f4f0ff;stroke:#927bbb;stroke-width:1.4}.engine{fill:#edf9ee;stroke:#61956b;stroke-width:1.4}.proposed{fill:#fff;stroke:#718096;stroke-width:1.5;stroke-dasharray:6 4}.arrow{fill:none;stroke:#334155;stroke-width:1.9;marker-end:url(#a)}.both{fill:none;stroke:#334155;stroke-width:1.9;marker-start:url(#a);marker-end:url(#a)}.future{fill:none;stroke:#64748b;stroke-width:1.7;stroke-dasharray:6 4;marker-end:url(#a)}
 </style>
-<rect width="1440" height="1016" fill="#f1f5f9"/>
-<text x="36" y="43" class="title" text-anchor="start">Forge CAD Remote — execution architecture</text>
-<text x="36" y="67" class="subtitle" text-anchor="start">Control and data flows · trust boundaries · candidate versus target</text>
-<rect x="24" y="83" width="1392" height="425" rx="15" class="panel"/>
-<text x="44" y="115" class="panel-title" text-anchor="start">01  Current candidate — PR #282 / #284, not fully qualified</text>
-<rect x="214" y="135" width="978" height="335" rx="14" class="host"/>
-<text x="234" y="159" class="label" text-anchor="start">Remote.exe  /  trusted native process</text>
-<rect x="38" y="225" width="153" height="100" rx="10" class="external"/>
-<text x="51" y="250" class="box-title" text-anchor="start">Assistant</text>
-<text x="51" y="272" class="body" text-anchor="start">External agent</text>
-<text x="51" y="290" class="body" text-anchor="start">Own OS permissions</text>
-<rect x="234" y="179" width="205" height="93" rx="10" class="card"/>
-<text x="247" y="204" class="box-title" text-anchor="start">Editor / Workspace</text>
-<text x="247" y="226" class="body" text-anchor="start">ForgeScript + project</text>
-<text x="247" y="244" class="body" text-anchor="start">Revision / model state</text>
-<rect x="234" y="320" width="205" height="98" rx="10" class="card"/>
-<text x="247" y="345" class="box-title" text-anchor="start">Run / Validate</text>
-<text x="247" y="367" class="body" text-anchor="start">Owner authorization</text>
-<text x="247" y="385" class="body" text-anchor="start">Source + mode selection</text>
-<path d="M191 254 H234" class="arrow" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-<text x="213" y="238" class="tiny" text-anchor="middle">ACP / MCP</text>
-<path d="M336 272 V237" class="arrow"  marker-end="url(#arrow)"/>
-<text x="348" y="300" class="tiny" text-anchor="start">source</text>
-<rect x="468" y="179" width="438" height="238" rx="12" class="runtime"/>
-<text x="482" y="203" class="label" text-anchor="start">Forge Runtime  /  Wasmtime host</text>
-<rect x="482" y="222" width="410" height="142" rx="12" class="sandbox"/>
-<text x="496" y="244" class="sandbox-title" text-anchor="start">WASM SANDBOX  ·  fresh bounded store</text>
-<rect x="496" y="258" width="116" height="76" rx="10" class="guest"/>
-<text x="509" y="283" class="box-title" text-anchor="start">ForgeScript</text>
-<text x="509" y="305" class="body" text-anchor="start">User code</text>
-<rect x="629" y="258" width="114" height="76" rx="10" class="guest"/>
-<text x="642" y="283" class="box-title" text-anchor="start">RustPython</text>
-<text x="642" y="305" class="body" text-anchor="start">Interpreter</text>
-<rect x="760" y="258" width="118" height="76" rx="10" class="guest"/>
-<text x="773" y="283" class="box-title" text-anchor="start">CBPF</text>
-<text x="773" y="305" class="body" text-anchor="start">Backend</text>
-<text x="773" y="323" class="body" text-anchor="start">translation</text>
-<path d="M612 294 H629" class="arrow"  marker-end="url(#arrow)"/>
-<path d="M743 294 H760" class="arrow"  marker-end="url(#arrow)"/>
-<text x="687" y="352" class="tiny" text-anchor="middle">No ambient file or network access</text>
-<text x="482" y="386" class="small" text-anchor="start">Validation: no CAD handler; no CAD execution</text>
-<text x="482" y="403" class="small" text-anchor="start">Host: memory, encoding, deadlines, capabilities</text>
-<path d="M439 343 H454 V208 H482" class="arrow"  marker-end="url(#arrow)"/>
-<text x="450" y="279" class="tiny" text-anchor="middle">source</text>
-<path d="M468 398 H439" class="arrow"  marker-end="url(#arrow)"/>
-<text x="454" y="432" class="tiny" text-anchor="middle">diagnostics</text>
-<rect x="949" y="235" width="225" height="129" rx="10" class="problem"/>
-<text x="962" y="260" class="box-title" text-anchor="start">CAD-specific policy</text>
-<text x="962" y="282" class="body" text-anchor="start">Command-specific schemas</text>
-<text x="962" y="300" class="body" text-anchor="start">Parameter / expression rules</text>
-<text x="962" y="318" class="body" text-anchor="start">Sketch and body ownership</text>
-<text x="962" y="336" class="body" text-anchor="start">Target for removal</text>
-<path d="M892 295 H949" class="arrow" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-<text x="921" y="264" class="tiny" text-anchor="middle">ABI</text>
-<text x="921" y="277" class="tiny" text-anchor="middle">JSON</text>
-<rect x="1230" y="235" width="166" height="129" rx="10" class="engine"/>
-<text x="1243" y="260" class="box-title" text-anchor="start">SolidCraft CLI</text>
-<text x="1243" y="282" class="body" text-anchor="start">MCP endpoint</text>
-<text x="1243" y="300" class="body" text-anchor="start">Validates commands</text>
-<text x="1243" y="318" class="body" text-anchor="start">Computes geometry</text>
-<text x="1243" y="336" class="body" text-anchor="start">Private CAD session</text>
-<path d="M1174 294 H1230" class="arrow" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-<text x="1202" y="279" class="tiny" text-anchor="middle">MCP</text>
-<path d="M336 418 V362 H1313 V281" class="legacy-arrow"  marker-end="url(#red-arrow)"/>
-<text x="820" y="438" class="red-text" text-anchor="middle">Trusted native Run (legacy, no WASM sandbox)</text>
-<path d="M1350 364 V489 H380 V418" class="arrow"  marker-end="url(#arrow)"/>
-<rect x="630" y="474" width="475" height="26" rx="4" class="legend-bg"/>
-<text x="867" y="492" class="small" text-anchor="middle">Verified CAD result / controlled publication to selected desktop</text>
-<rect x="24" y="520" width="1392" height="425" rx="15" class="panel"/>
-<text x="44" y="552" class="panel-title" text-anchor="start">02  Target architecture — not yet implemented</text>
-<rect x="214" y="572" width="978" height="335" rx="14" class="host"/>
-<text x="234" y="596" class="label" text-anchor="start">Remote.exe  /  trusted native process</text>
-<rect x="38" y="662" width="153" height="100" rx="10" class="external"/>
-<text x="51" y="687" class="box-title" text-anchor="start">Assistant</text>
-<text x="51" y="709" class="body" text-anchor="start">External agent</text>
-<text x="51" y="727" class="body" text-anchor="start">Own OS permissions</text>
-<rect x="234" y="616" width="205" height="93" rx="10" class="card"/>
-<text x="247" y="641" class="box-title" text-anchor="start">Editor / Workspace</text>
-<text x="247" y="663" class="body" text-anchor="start">ForgeScript + project</text>
-<text x="247" y="681" class="body" text-anchor="start">Revision / model state</text>
-<rect x="234" y="757" width="205" height="98" rx="10" class="card"/>
-<text x="247" y="782" class="box-title" text-anchor="start">Run / Validate</text>
-<text x="247" y="804" class="body" text-anchor="start">Owner authorization</text>
-<text x="247" y="822" class="body" text-anchor="start">Source + mode selection</text>
-<path d="M191 691 H234" class="arrow" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-<text x="213" y="675" class="tiny" text-anchor="middle">ACP / MCP</text>
-<path d="M336 709 V237" class="arrow"  marker-end="url(#arrow)"/>
-<text x="348" y="737" class="tiny" text-anchor="start">source</text>
-<rect x="468" y="616" width="438" height="238" rx="12" class="runtime"/>
-<text x="482" y="640" class="label" text-anchor="start">Forge Runtime  /  Wasmtime host</text>
-<rect x="482" y="659" width="410" height="142" rx="12" class="sandbox"/>
-<text x="496" y="681" class="sandbox-title" text-anchor="start">WASM SANDBOX  ·  fresh bounded store</text>
-<rect x="496" y="695" width="116" height="76" rx="10" class="guest"/>
-<text x="509" y="720" class="box-title" text-anchor="start">ForgeScript</text>
-<text x="509" y="742" class="body" text-anchor="start">User code</text>
-<rect x="629" y="695" width="114" height="76" rx="10" class="guest"/>
-<text x="642" y="720" class="box-title" text-anchor="start">RustPython</text>
-<text x="642" y="742" class="body" text-anchor="start">Interpreter</text>
-<rect x="760" y="695" width="118" height="76" rx="10" class="guest"/>
-<text x="773" y="720" class="box-title" text-anchor="start">CBPF</text>
-<text x="773" y="742" class="body" text-anchor="start">Backend</text>
-<text x="773" y="760" class="body" text-anchor="start">translation</text>
-<path d="M612 731 H629" class="arrow"  marker-end="url(#arrow)"/>
-<path d="M743 731 H760" class="arrow"  marker-end="url(#arrow)"/>
-<text x="687" y="789" class="tiny" text-anchor="middle">No ambient file or network access</text>
-<text x="482" y="823" class="small" text-anchor="start">Validation: no CAD handler; no CAD execution</text>
-<text x="482" y="840" class="small" text-anchor="start">Host: memory, encoding, deadlines, capabilities</text>
-<path d="M439 780 H454 V208 H482" class="arrow"  marker-end="url(#arrow)"/>
-<text x="450" y="716" class="tiny" text-anchor="middle">source</text>
-<path d="M468 835 H439" class="arrow"  marker-end="url(#arrow)"/>
-<text x="454" y="869" class="tiny" text-anchor="middle">diagnostics</text>
-<rect x="949" y="672" width="225" height="129" rx="10" class="card"/>
-<text x="962" y="697" class="box-title" text-anchor="start">Generic MCP adapter</text>
-<text x="962" y="719" class="body" text-anchor="start">Session scope and grants</text>
-<text x="962" y="737" class="body" text-anchor="start">Transport / quotas</text>
-<text x="962" y="755" class="body" text-anchor="start">Transaction ownership</text>
-<text x="962" y="773" class="body" text-anchor="start">No CAD command schemas</text>
-<path d="M892 732 H949" class="arrow" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-<text x="921" y="701" class="tiny" text-anchor="middle">ABI</text>
-<text x="921" y="714" class="tiny" text-anchor="middle">JSON</text>
-<rect x="1230" y="672" width="166" height="129" rx="10" class="engine"/>
-<text x="1243" y="697" class="box-title" text-anchor="start">SolidCraft CLI</text>
-<text x="1243" y="719" class="body" text-anchor="start">MCP endpoint</text>
-<text x="1243" y="737" class="body" text-anchor="start">Validates commands</text>
-<text x="1243" y="755" class="body" text-anchor="start">Computes geometry</text>
-<text x="1243" y="773" class="body" text-anchor="start">Private CAD session</text>
-<path d="M1174 731 H1230" class="arrow" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-<text x="1202" y="716" class="tiny" text-anchor="middle">MCP</text>
-<text x="820" y="873" class="small" text-anchor="middle">One shared runtime; no native Python fallback</text>
-<path d="M1350 801 V926 H380 V855" class="arrow"  marker-end="url(#arrow)"/>
-<rect x="630" y="911" width="475" height="26" rx="4" class="legend-bg"/>
-<text x="867" y="929" class="small" text-anchor="middle">Verified CAD result / controlled publication to selected desktop</text>
-<rect x="36" y="963" width="34" height="18" rx="3" class="sandbox"/><text x="80" y="977" class="small" text-anchor="start">WASM sandbox</text>
-<rect x="258" y="963" width="34" height="18" rx="3" class="host"/><text x="302" y="977" class="small" text-anchor="start">Trusted host (outside sandbox)</text>
-<rect x="562" y="963" width="34" height="18" rx="3" class="problem"/><text x="606" y="977" class="small" text-anchor="start">Legacy / misplaced CAD semantics</text>
-<text x="36" y="1000" class="subtitle" text-anchor="start">Scope: logical architecture, not a process inventory or security certification. Assistant and native CAD retain their own OS permissions.</text>
+<rect width="1500" height="920" fill="#fff"/>
+<text x="30" y="46" class="title">Forge CAD Remote — target architecture</text>
+<text x="30" y="73" class="sub">One executable · one shared Runtime · one WASM module · explicit source, command and artifact boundaries</text>
+<!-- Process and library boundaries -->
+<rect x="225" y="105" width="1010" height="665" rx="14" class="host"/>
+<text x="245" y="136" class="head">Remote.exe — trusted native process</text>
+<rect x="485" y="155" width="730" height="470" rx="12" class="runtime"/>
+<text x="505" y="182" class="head">Forge Runtime — trusted Wasmtime host / shared library</text>
+<rect x="505" y="300" width="690" height="230" rx="12" class="sandbox"/>
+<text x="525" y="329" class="label green">WASM SANDBOX — fresh bounded store per request</text>
+<!-- Authoring and source input -->
+<rect x="25" y="223" width="158" height="112" rx="10" class="ext"/>
+<text x="41" y="250" class="label">Assistant</text><text x="41" y="274">External agent</text><text x="41" y="296" class="small">Own OS permissions</text><text x="41" y="315" class="small">Scoped model access</text>
+<rect x="245" y="208" width="203" height="142" rx="10" class="box"/>
+<text x="260" y="235" class="label">Editor / Workspace</text><text x="260" y="259">Open files / overlays</text><text x="260" y="280">Project roots / grants</text><text x="260" y="301">Run / Validate</text><text x="260" y="328" class="small">Explicit owner authorization</text>
+<path d="M183 279H245" class="both"/><text x="214" y="255" text-anchor="middle" class="edge">ACP</text><text x="214" y="268" text-anchor="middle" class="edge">MCP</text>
+<rect x="525" y="208" width="390" height="62" rx="9" class="box"/>
+<text x="540" y="232" class="label">Project preprocessor (host)</text><text x="540" y="252" class="small">Resolve authorized imports; preserve separate source files</text>
+<path d="M448 239H525" class="arrow"/><text x="486" y="224" text-anchor="middle" class="edge">source</text>
+<rect x="525" y="364" width="190" height="125" rx="9" class="guest"/>
+<text x="539" y="389" class="label">Memory file interface</text><text x="539" y="412">Entry + modules</text><text x="539" y="434">In-memory import loader</text><text x="539" y="457" class="small">Read-only source bundle</text><text x="539" y="476" class="small">No ambient filesystem</text>
+<path d="M620 270V364" class="arrow"/><rect x="629" y="279" width="213" height="17" rx="3" fill="#e2edfa"/><text x="634" y="292" class="edge">ProjectSource · canonical manifest</text>
+<rect x="750" y="364" width="185" height="125" rx="9" class="guest"/>
+<text x="764" y="389" class="label">RustPython</text><text x="764" y="412">Execute ForgeScript</text><text x="764" y="434">Resolve imports</text><text x="764" y="457" class="small">Syntax / model validation</text><text x="764" y="476" class="small">or CAD Run</text>
+<path d="M715 426H750" class="arrow"/>
+<rect x="970" y="364" width="205" height="125" rx="9" class="guest"/>
+<text x="984" y="389" class="label">CBPF</text><text x="984" y="412">Model semantics / IR</text><text x="984" y="434">Backend translation</text><text x="984" y="457" class="small">EmbeddedConnector</text><text x="984" y="476" class="small">Owns CAD command knowledge</text>
+<path d="M935 426H970" class="both"/>
+<text x="525" y="515" class="small">No direct OS, network or CAD access. Validation has no CAD handler.</text>
+<!-- Diagnostics: distinct from CAD callbacks -->
+<rect x="245" y="505" width="203" height="89" rx="9" class="box"/>
+<text x="260" y="531" class="label">Problems / Output</text><text x="260" y="554">Diagnostics / logs</text><text x="260" y="575" class="small">Revision-bound results</text>
+<path d="M485 550H448" class="arrow"/>
+<!-- Generic command bridge -->
+<rect x="957" y="555" width="225" height="54" rx="8" class="box"/>
+<text x="970" y="577" class="label">Generic ABI / hostcall</text><text x="970" y="597" class="small">Name + JSON ↔ result</text>
+<path d="M1072 489V555" class="both"/><text x="1083" y="546" class="edge">Run only</text>
+<rect x="957" y="664" width="225" height="83" rx="9" class="box"/>
+<text x="970" y="686" class="label">Remote MCP adapter</text><text x="970" y="707" class="small">Session / rights / limits</text><text x="970" y="727" class="small">Transaction / rollback</text>
+<path d="M1072 609V664" class="both"/><text x="1083" y="644" class="edge">CommandHandler</text>
+<rect x="1290" y="664" width="185" height="83" rx="9" class="engine"/>
+<text x="1304" y="686" class="label">SolidCraft</text><text x="1304" y="707" class="small">MCP / CAD session</text><text x="1304" y="727" class="small">Validate + compute</text>
+<path d="M1182 706H1290" class="both"/><text x="1236" y="692" text-anchor="middle" class="edge">MCP</text>
+<!-- Artifact path: host only, not a guest filesystem -->
+<rect x="525" y="664" width="350" height="83" rx="9" class="proposed"/>
+<text x="539" y="686" class="label">Host artifact interface — target</text><text x="539" y="707" class="small">Binary data / scoped refs, MIME, size, hash</text><text x="539" y="727" class="small">STEP / STL / PNG / PDF; private storage</text>
+<path d="M957 706H875" class="future"/><text x="916" y="691" text-anchor="middle" class="edge">export</text>
+<rect x="245" y="664" width="203" height="83" rx="9" class="box"/>
+<text x="260" y="686" class="label">Result / publication</text><text x="260" y="707" class="small">Owner-controlled delivery</text><text x="260" y="727" class="small">Separate CAD document</text>
+<path d="M525 706H448" class="future"/>
+<!-- Differences and legend -->
+<rect x="25" y="795" width="1450" height="76" rx="10" fill="#fff4f4" stroke="#dcaaaa"/>
+<text x="42" y="819" class="label red">Current deviations — unmerged candidates #282 / #284</text>
+<text x="42" y="843">Native trusted-only execution still exists. Remote contains CAD-specific command grants, schema checks and parameter / geometry identity rules.</text>
+<text x="42" y="862" class="small">Target removes that duplication; the generic permission contract and unified export/artifact route still require implementation and qualification.</text>
+<path d="M30 895H62" class="both"/><text x="73" y="900" class="small">Request / reply</text><path d="M235 895H267" class="arrow"/><text x="278" y="900" class="small">One-way data</text><path d="M425 895H457" class="future"/><text x="468" y="900" class="small">Proposed artifact flow</text><rect x="680" y="885" width="32" height="18" rx="3" class="sandbox"/><text x="722" y="900" class="small">Sandbox boundary; all native host code is outside it</text>
 </svg>
