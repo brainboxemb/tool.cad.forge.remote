@@ -170,6 +170,10 @@
       "additionalProperties": false,
       "description": "Add a cylinder primitive. `base` and `axis` are in world coordinates, also while a moved\ncomponent is active: the cylinder goes into that component.",
       "properties": {
+        "all_bodies_touched": {
+          "description": "True with no `targets`: a Join, Cut or Intersect takes every body it touches each time\nthe model rebuilds, hidden or not, without a default of its own: the window's All.",
+          "type": "boolean"
+        },
         "axis": {
           "$ref": "#/$defs/AxisDirExpr",
           "description": "The direction from the bottom to the top: X, Y, Z or `[x, y, z]`, each a number or an\nexpression with no unit (`[\"0\", \"-sin(t)\", \"-cos(t)\"]`), which the cylinder follows as\nthe parameters change. A parameter added as a plain number is a length: divide it by its\nunit (`\"n / 1 mm\"`). Default: Z."
@@ -354,6 +358,15 @@
           },
           "type": "array"
         },
+        "component": {
+          "description": "The component an extrude made with `operation: new_component`. Left out otherwise.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "created_bodies": {
           "description": "The bodies the feature made.",
           "items": {
@@ -382,6 +395,13 @@
         "name": {
           "description": "The new feature's name.",
           "type": "string"
+        },
+        "note": {
+          "description": "An informational message when a hole's start moved to the first face.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "notice": {
           "anyOf": [
@@ -429,6 +449,10 @@
       "title": "FeatureResult",
       "type": "object"
     },
-    "params": "radius | diameter, height: expr; base?: [x,y,z] (centre of the bottom: numbers in mm or length expressions; default: the origin); axis?: X|Y|Z|[x,y,z] (default Z); references?: [{edge: [x,y,z] on a straight edge of the face it stands on, distance: expr}] (at most two, as solid.hole's: the base centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric base only), or [{circle: [x,y,z], offset?: [x,y]}] (as solid.hole's: on the centre of a circle or arc edge square to the axis); operation?, touching?, targets?: [body], name?, body_name?"
+    "params": "radius | diameter, height: expr; base?: [x,y,z] (centre of the bottom: numbers in mm or length expressions; default: the origin); axis?: X|Y|Z|[x,y,z] (default Z); references?: [{edge: [x,y,z] on a straight edge of the face it stands on, distance: expr}] (at most two, as solid.hole's: the base centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric base only), or [{circle: [x,y,z], offset?: [x,y]}] (as solid.hole's: on the centre of a circle or arc edge square to the axis); operation?, touching?, targets?: [body], name?, body_name?",
+    "state": {
+      "checked": null,
+      "pressed": false
+    }
   }
 ]

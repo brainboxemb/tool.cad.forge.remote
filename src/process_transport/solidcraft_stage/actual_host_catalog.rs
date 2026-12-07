@@ -87,13 +87,8 @@ fn parameter_rows(session:&mut Session,deadline:Instant,expected:[(&str,f64);3])
 }
 
 fn parameter_contract()->(Value,std::collections::BTreeMap<String,Value>){
-    let mut contract:Value=serde_json::from_str(include_str!("../../wasm_contract/manifest.json")).unwrap();
-    // Qualification-only grant. Application still loads the literal manifest.
-    contract["commands"]["parameters.add"]=json!({"effect":"create_parameter",
-        "blob":"57fb73276271b4ad2b8a129955b69d163c917780","bytes":5625,
-        "variants":[{"name":"identifier","expression":"length","unit":"mm"}]});
-    contract["commands"]["solid.box"]["variants"].as_array_mut().unwrap().push(
-        json!({"length":"length_ref","width":"length_ref","height":"length_ref","center":"point_expr"}));
+    // Same independently reviewed grant as the authored catalog fixture.
+    let contract:Value=serde_json::from_str(include_str!("../../../tests/fixtures/catalog/simple-box/manifest.json")).unwrap();
     let schemas=[
         ("solid.box",include_str!("../../wasm_contract/solid.box.json")),
         ("solid.sphere",include_str!("../../wasm_contract/solid.sphere.json")),

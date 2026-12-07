@@ -66,7 +66,7 @@
         },
         "unit": {
           "default": null,
-          "description": "The unit: a unit expressions know (`mm`, `in`, `deg`, `kg`, `mm\u00b3`, `m\u00b2`\u2026; each is listed in\ndocs/book/src/guide/parameters.md), `\"\"` (no unit) or `text` (a text parameter, whose\nexpression is its text). Default: the expression's own unit, a length in the design's units.",
+          "description": "The unit: a unit expressions know (`mm`, `in`, `deg`, `kg`, `mm\u00b3`, `m\u00b2`\u2026; each is listed in\ndocs/book/src/guide/parameters.md), `\"\"` (no unit) or `text` (a text parameter, whose\nexpression is its text, or a words expression it is built from, such as\n`'STRIP-' + number(k, 0)`). Default: the expression's own unit, a length in the design's units.",
           "type": [
             "string",
             "null"
@@ -185,6 +185,10 @@
       "title": "ParamAdded",
       "type": "object"
     },
-    "params": "name, expression, unit?: as parameters.change (text: a text parameter, its expression the text), comment?, favorite?: bool"
+    "params": "name, expression, unit?: as parameters.change (text: a text parameter, its expression the text), comment?, favorite?: bool",
+    "state": {
+      "checked": null,
+      "pressed": false
+    }
   }
 ]

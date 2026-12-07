@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "backend_version": "0.54.1",
-  "registry_sha256": "1883398767850a3cfd8c38bae09bff0e0b8bc5ab0efea8e1d418f2f71f79ea57",
-  "reference_revision": "b5633d4c4b6efdb476801b701d3f27d3c0b98a69",
+  "backend_version": "0.57.0",
+  "registry_sha256": "a992001ad914f9ea473809f5992594675bad5b1c607563719c0d65d92a6f1ded",
+  "reference_revision": "ccc943d1c0678ccd9431bc8f00ee84a6b420b40e",
   "commands": {
     "solid.box": {
       "effect": "create_body",
-      "blob": "af699cd6ac0cc3cf664edb8a381c2165845ac59b",
-      "bytes": 11128,
+      "blob": "e10ee913d1286739c2d7809e40e2a7a369446d71",
+      "bytes": 11939,
       "variants": [
         {
           "length": "length",
@@ -31,8 +31,8 @@
     },
     "solid.sphere": {
       "effect": "create_body",
-      "blob": "4f157579a9807d4678c353994e52024f17dd3fed",
-      "bytes": 9864,
+      "blob": "59dd206624bd6d90b8278c92173f921c19c3b1ee",
+      "bytes": 10675,
       "variants": [
         {
           "radius": "length",
@@ -42,16 +42,16 @@
     },
     "inspect.measure": {
       "effect": "measure",
-      "blob": "7c28fdfb2c42ae532b48917ca89549a6362745a3",
-      "bytes": 32660,
+      "blob": "ccb89586a9bd751564db27014188ad2e59d6c2da",
+      "bytes": 32728,
       "variants": [
         {}
       ]
     },
     "parameters.add": {
       "effect": "create_parameter",
-      "blob": "57fb73276271b4ad2b8a129955b69d163c917780",
-      "bytes": 5625,
+      "blob": "4f1ffdfe544366944e7dd2610e8b94e502733484",
+      "bytes": 5769,
       "variants": [
         {
           "name": "identifier",
