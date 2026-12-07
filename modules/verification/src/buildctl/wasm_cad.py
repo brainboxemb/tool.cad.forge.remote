@@ -705,6 +705,7 @@ def test(cli: Path, editor: Path | None = None) -> None:
     if (
         editor_evidence["result"] != "passed"
         or editor_evidence["cases"] != EDITOR_CASES
+        or editor_evidence.get("shared_runtime_reused") is not integrated
         or editor_evidence.get("project_ui")
         != {
             "settings_loaded": True,
@@ -785,6 +786,7 @@ def verify_integrated_preview(
         or not all(r["original_preserved"] is True for r in publication["cases"])
         or editor.get("result") != "passed"
         or editor.get("cases") != EDITOR_CASES
+        or editor.get("shared_runtime_reused") is not True
         or editor.get("project_ui")
         != {
             "settings_loaded": True,

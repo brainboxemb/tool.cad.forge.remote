@@ -110,6 +110,11 @@ mod tests{
     use super::*;
     #[test]
     fn actual_linked_guest_retains_serial_validation_cases(){
+        std::thread::Builder::new().stack_size(32*1024*1024)
+            .spawn(check_source_and_project_cases).unwrap().join().unwrap();
+    }
+
+    fn check_source_and_project_cases(){
         let mut client=Client::default();
         let root=tempfile::tempdir().unwrap();
         let marker=root.path().join("unexpected.txt");
@@ -158,6 +163,17 @@ mod tests{
         assert!(!client.failed);
         println!("Linked validation passed 11 serial source cases, including recovery and no syntax effects");
         check_project_cases(&mut client,&write,&marker);
+        #[cfg(feature="wasm-run-preview")]
+        {
+            // Reuse the already compiled validation host; no additional JIT.
+            let clone=client.runtime.clone();
+            let address=client.runtime.with_runtime(|runtime|{
+                assert_eq!(runtime.info().guest.abi,forge_wasm_host::UNIFIED_ABI);
+                assert!(clone.with_runtime(|_|Ok(())).is_err());
+                Ok(runtime as *mut Validator as usize)
+            }).unwrap();
+            assert_eq!(clone.with_runtime(|runtime|Ok(runtime as *mut Validator as usize)).unwrap(),address);
+        }
     }
 
     // Reuse the same compiled guest to check fresh stores across source and project modes.

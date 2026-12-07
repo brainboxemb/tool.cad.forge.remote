@@ -100,6 +100,7 @@ class IntegratedPreviewTests(unittest.TestCase):
                     {
                         "result": "passed",
                         "cases": EDITOR_CASES,
+                        "shared_runtime_reused": True,
                         "project_ui": {
                             "settings_loaded": True,
                             "explorer_loaded": True,

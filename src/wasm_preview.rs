@@ -130,15 +130,12 @@ fn verify_packaged_identity()->Result<Value,String>{
 mod tests{
     use super::*;
     #[test]
-    fn clones_reuse_one_compiled_runtime_and_reject_overlapping_access(){
+    fn clones_share_one_owner_and_reject_overlapping_access_without_compilation(){
         let backend=PreviewBackend::default();
         let clone=backend.clone();
         assert!(Arc::ptr_eq(&backend.0,&clone.0));
-        let address=backend.with_runtime(|runtime|{
-            assert_eq!(runtime.info().guest.abi,forge_wasm_host::UNIFIED_ABI);
-            assert!(clone.with_runtime(|_|Ok(())).is_err());
-            Ok(runtime as *mut Runtime as usize)
-        }).unwrap();
-        assert_eq!(clone.with_runtime(|runtime|Ok(runtime as *mut Runtime as usize)).unwrap(),address);
+        let guard=backend.0.try_lock().unwrap();
+        assert!(guard.is_none());
+        assert!(clone.with_runtime(|_|Ok(())).is_err());
     }
 }
