@@ -784,7 +784,10 @@ def test(
 
 def write_private_proof(path: Path, evidence: dict) -> None:
     """Record actual private evidence without fabricating desktop acceptance."""
-    if any(key in evidence for key in ("editor_sha256", "editor_identity", "publication_cases")):
+    if any(
+        key in evidence
+        for key in ("editor_sha256", "editor_identity", "publication_cases")
+    ):
         raise ValueError("Private qualification cannot claim desktop evidence")
     path.write_text(
         json.dumps(

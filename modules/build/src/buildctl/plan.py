@@ -26,6 +26,22 @@ def load_config(path: Path | str) -> dict:
         raise ValueError("Unknown default profile")
     for name, profile in profiles.items():
         selected = resolve(actions, profile["actions"])
+        if "wasm-cad-private-test" in selected and (
+            profile.get("gui")
+            or any(
+                a in selected
+                for a in (
+                    "desktop-build",
+                    "mcp-ui-build",
+                    "ui-build",
+                    "wasm-cad-test",
+                    "wasm-cad-windows-editor-test",
+                    "package-preview",
+                    "package-assistant-preview",
+                )
+            )
+        ):
+            raise ValueError(f"Private CAD profile must not build the editor: {name}")
         if "package-assistant-preview" in selected:
             gates = [
                 a

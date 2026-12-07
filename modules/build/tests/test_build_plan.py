@@ -166,6 +166,21 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("prepare-wasm-preview", self.actions("assistant-preview"))
         self.assertNotIn("prepare-wasm-preview", self.actions("fast"))
 
+    def test_private_wasm_cad_profile_never_builds_editor(self):
+        actions = self.actions("wasm-cad-private")
+        self.assertIn("wasm-cad-private-test", actions)
+        self.assertNotIn("desktop-build", actions)
+        self.assertNotIn("ui-build", actions)
+        self.assertNotIn("package-preview", actions)
+        self.assertNotIn("package-assistant-preview", actions)
+        broken = copy.deepcopy(self.config)
+        broken["profiles"]["integrated-preview"]["actions"].append(
+            "wasm-cad-private-test"
+        )
+        with patch("buildctl.plan.read_config", return_value=broken):
+            with self.assertRaisesRegex(ValueError, "must not build the editor"):
+                load_config(Path("build.yml"))
+
     def test_validation_profile_avoids_native_geometry(self):
         for profile in ("validation-cross", "validation-win"):
             actions = self.actions(profile)

@@ -16,6 +16,11 @@ struct Parameter{
     expression:String,
     uses:BTreeSet<String>,
 }
+impl Parameter{
+    fn matches(&self,value:&Value)->bool{
+        if self.uses.is_empty(){value.as_f64()==Some(self.scalar.value)}else{self.scalar.matches(value)}
+    }
+}
 pub(in crate::process_transport::solidcraft_stage::named) struct Declaration{
     name:String,
     parameter:Parameter,
@@ -49,7 +54,7 @@ impl Parameters{
         let Declaration{name,parameter}=declaration;
         if self.values.len()>=MAX_PARAMS||self.values.contains_key(&name)||reply.as_object()?.len()!=4
             ||reply["name"]!=name||reply["unit"]!=parameter.scalar.unit()
-            ||!parameter.scalar.matches(&reply["value"])||!parameter.scalar.matches(&reply["display_value"]){return None;}
+            ||!parameter.matches(&reply["value"])||!parameter.matches(&reply["display_value"]){return None;}
         self.values.insert(name,parameter);
         Some(())
     }
@@ -100,7 +105,7 @@ impl Parameters{
             let actual_expression=row["expression"].as_str()?;
             let actual_uses=identifiers(&row["uses"])?;
             if row["unit"]!=scalar.unit()||row.get("error")? != &Value::Null
-                ||!scalar.matches(&row["value"])||!scalar.matches(&row["display_value"])
+                ||!parameter.matches(&row["value"])||!parameter.matches(&row["display_value"])
                 ||actual_uses!=parameter.uses{return None;}
             if parameter.uses.is_empty(){
                 if actual_expression.parse::<f64>().ok()!=Some(scalar.value){return None;}
@@ -112,7 +117,7 @@ impl Parameters{
             let ids=identifiers(&row["used_by"])?;
             if self.referenced.contains(name)&&ids.is_empty(){return None;}
             if self.values.iter().any(|(dependent,p)|p.uses.contains(name)&&!ids.contains(dependent)){return None;}
-            let mut observed=json!({"name":name,"value":scalar.value,"unit":scalar.unit(),
+            let mut observed=json!({"name":name,"value":row["value"],"unit":scalar.unit(),
                 "expression":row["expression"],"used_by":ids});
             if !actual_uses.is_empty(){observed["uses"]=json!(actual_uses);}
             if rows.insert(name.to_owned(),observed).is_some(){return None;}
@@ -289,6 +294,8 @@ mod tests{
         assert!(p.length_ref(&json!("height_mm"),&mut BTreeSet::new()).is_none());
         let d=declare(&p);
         assert!(p.confirm(d,&json!({"name":"height_mm","unit":"mm","value":11.,"display_value":10.})).is_none());
+        let d=declare(&p);
+        assert!(p.confirm(d,&json!({"name":"height_mm","unit":"mm","value":10.00000000001,"display_value":10.})).is_none());
         let d=declare(&p);
         p.confirm(d,&json!({"name":"height_mm","unit":"mm","value":10.,"display_value":10.})).unwrap();
         assert!(p.declaration(args.as_object().unwrap(),&literal_grant()).is_none());
