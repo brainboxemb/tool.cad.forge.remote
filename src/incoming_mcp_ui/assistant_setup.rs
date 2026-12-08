@@ -32,6 +32,7 @@ enum Placement { #[default] Docked, Native }
 pub(super) struct Setup {
     pub(super) open:bool,
     placement:Placement,
+    native_input:Value,
     rows:Option<Vec<Candidate>>,
     pending:Option<Receiver<Vec<Candidate>>>,
     failed:bool,
@@ -51,6 +52,9 @@ impl super::Incoming {
 }
 
 impl Setup {
+    pub(super) fn native_input(&self)->&Value{&self.native_input}
+    pub(super) fn clear_native_input(&mut self){self.native_input=Value::Null;}
+
     pub(super) fn status(&self)->Value {
         let mut result=json!({"open":self.open,"docked":self.placement==Placement::Docked,"scanning":self.pending.is_some(),
             "scanned":self.rows.is_some(),"failed":self.failed,
@@ -127,6 +131,7 @@ impl Setup {
         let mut next_placement=placement;
         let was_native=placement==Placement::Native;
         let native_controls_start=controls.len();
+        let mut native_input=Value::Null;
         // The same Setup and Chat state render in exactly one container.
         let mut body=|ui:&mut egui::Ui|{
             ui.horizontal(|ui|{
@@ -222,6 +227,7 @@ impl Setup {
                 egui::ViewportBuilder::default().with_title("ForgeScript Assistant")
                     .with_inner_size([560.0,580.0]).with_min_inner_size([360.0,400.0]),
                 |ui,_class|{
+                    native_input=crate::frame_input(ui.ctx());
                     if ui.input(|input|input.viewport().close_requested()){
                         open=false;
                         return;
@@ -233,6 +239,7 @@ impl Setup {
                 });
         }
         drop(body);
+        self.native_input=native_input;
         if was_native{
             for control in &mut controls[native_controls_start..]{
                 control["viewport"]=json!("assistant-native");

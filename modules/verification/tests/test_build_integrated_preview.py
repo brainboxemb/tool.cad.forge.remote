@@ -544,6 +544,49 @@ class LocalControlTests(unittest.TestCase):
             ],
         )
 
+    def test_native_viewport_press_does_not_use_root_pointer(self):
+        frames = iter(
+            [
+                {"frame": 4, "assistant_native_input": {"pointer_down": True}},
+                {
+                    "frame": 5,
+                    "pointer_down": True,
+                    "assistant_native_input": {"pointer_down": False},
+                },
+                {"frame": 6, "pointer_down": True, "assistant_native_input": None},
+                {
+                    "frame": 7,
+                    "pointer_down": False,
+                    "assistant_native_input": {"pointer_down": True},
+                },
+            ]
+        )
+        with patch("remote_qualification.desktop_controls.time.sleep"):
+            wait_for_button_down(lambda _: next(frames), 4, native=True)
+        self.assertEqual(list(frames), [])
+
+    def test_native_hover_requires_the_actual_native_viewport(self):
+        control = {
+            "command": "ui.assistant_send",
+            "enabled": True,
+            "hovered": True,
+            "rect": {"x": 10, "y": 20, "width": 40, "height": 10},
+        }
+        frames = iter(
+            [
+                {"frame": 2, "controls": [control]},
+                {
+                    "frame": 3,
+                    "controls": [dict(control, viewport="assistant-native")],
+                },
+            ]
+        )
+        with patch("remote_qualification.desktop_controls.time.sleep"):
+            wait_for_hover(
+                lambda _: next(frames), "ui.assistant_send", (30, 25), 1, native=True
+            )
+        self.assertEqual(list(frames), [])
+
     def test_primary_down_requires_a_new_frame_and_observed_press(self):
         frames = iter(
             [

@@ -159,9 +159,8 @@ def main() -> None:
                 ),
                 bool,
             )
-            click_stable_control(
-                rpc, focus(target.get("viewport") == "assistant-native"), name
-            )
+            native = target.get("viewport") == "assistant-native"
+            click_stable_control(rpc, focus(native), name, native=native)
 
         def status():
             return rpc("ui.state")["incoming_mcp"]
@@ -423,12 +422,20 @@ def main() -> None:
         assert status()["assistant"]["selected"] == "profile:1"
         click("ui.assistant_add")
         wait(status, lambda v: v["assistant"]["add_open"])
+        before_endpoint = rpc("ui.state")["frame"]
         click("ui.assistant_kind.endpoint")
-        assert not next(
-            c
-            for c in rpc("ui.state")["controls"]
-            if c["command"] == "ui.assistant_add_save"
-        )["enabled"]
+
+        def endpoint_form_disabled(state):
+            controls = [
+                c for c in state["controls"] if c["command"] == "ui.assistant_add_save"
+            ]
+            return (
+                state["frame"] > before_endpoint
+                and len(controls) == 1
+                and controls[0]["enabled"] is False
+            )
+
+        wait(lambda: rpc("ui.state"), endpoint_form_disabled)
         click("ui.assistant_add_cancel")
         wait(status, lambda v: not v["assistant"]["add_open"])
         click("ui.assistant_remove.1")

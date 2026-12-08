@@ -45,6 +45,8 @@ impl eframe::App for Editor {
         let ctx = root.ctx().clone();
         self.rendered_frames += 1;
         self.ui_controls.clear();
+        #[cfg(feature="incoming-mcp")]
+        self.incoming.clear_native_input();
         let host = self.execution.host_build();
         let mut close_about = false;
         let controls = &mut self.ui_controls;
@@ -379,5 +381,6 @@ impl eframe::App for Editor {
         }
         self.show_pending_run(&ctx);
         self.show_close_prompt(&ctx);
+        self.rendered_input = super::frame_input(&ctx);
     }
 }

@@ -68,6 +68,7 @@ struct Editor {
     workspace: Option<PathBuf>,
     capture: capture::Capture,
     rendered_frames: u64,
+    rendered_input: Value,
     #[cfg(feature="incoming-mcp")]
     incoming: incoming_mcp_ui::Incoming,
 }
@@ -120,13 +121,28 @@ impl Default for Editor {
             workspace: None,
             capture: capture::Capture::default(),
             rendered_frames: 0,
+            rendered_input: json!({"pointer_down":false,"pointer_pos":null,"pixels_per_point":1.0}),
             #[cfg(feature="incoming-mcp")]
             incoming: incoming_mcp_ui::Incoming::default(),
         }
     }
 }
 
+// Input and control rectangles must describe the same completed UI frame.
+fn frame_input(ctx: &egui::Context) -> Value {
+    json!({"pointer_down":ctx.input(|i|i.pointer.primary_down()),
+        "pointer_pos":ctx.input(|i|i.pointer.hover_pos().map(|p|[p.x,p.y])),
+        "pixels_per_point":ctx.pixels_per_point()})
+}
+
 impl Editor {
+    fn assistant_native_input(&self) -> Value {
+        #[cfg(feature="incoming-mcp")]
+        { self.incoming.native_input().clone() }
+        #[cfg(not(feature="incoming-mcp"))]
+        { Value::Null }
+    }
+
     fn draft_dirty(&self) -> bool {
         self.parameter_state.dirty()
     }
@@ -241,7 +257,7 @@ impl Editor {
                 self.clear_parameters();
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"pointer_down":ctx.input(|i|i.pointer.primary_down()),"pointer_pos":ctx.input(|i|i.pointer.hover_pos().map(|p|[p.x,p.y])),"pixels_per_point":ctx.pixels_per_point(),"dark":self.dark,"file_busy":self.file_pending.is_some(),
+            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"pointer_down":self.rendered_input["pointer_down"],"pointer_pos":self.rendered_input["pointer_pos"],"pixels_per_point":self.rendered_input["pixels_per_point"],"assistant_native_input":self.assistant_native_input(),"dark":self.dark,"file_busy":self.file_pending.is_some(),
                 "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameter_state.rows(),"parameter_table":self.parameter_state.table(),
                 "parameter_pending":self.parameter_state.draft().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
                 "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,

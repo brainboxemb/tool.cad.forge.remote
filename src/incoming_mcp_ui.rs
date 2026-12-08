@@ -29,6 +29,9 @@ pub struct Incoming{
 }
 
 impl Incoming{
+    pub(super) fn native_input(&self)->&Value{self.assistant.native_input()}
+    pub(super) fn clear_native_input(&mut self){self.assistant.clear_native_input();}
+
     pub fn status(&self)->Value{
         json!({"assistant":self.assistant.status(),"enabled":self.server.as_ref().is_some_and(Server::ready),"lifecycle":self.lifecycle(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
             "assistant_grant":self.assistant_grant,"model_mode":self.model_mode,

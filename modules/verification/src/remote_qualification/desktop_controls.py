@@ -58,13 +58,19 @@ def wait_for_hover(
     center: tuple[float, float],
     after_frame: int,
     timeout: float = 10,
+    *,
+    native: bool = False,
 ) -> None:
     """Require the moved pointer to reach the intended enabled egui response."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         state = rpc("ui.state")
         matches = [
-            c for c in state["controls"] if c["command"] == name and c["enabled"]
+            c
+            for c in state["controls"]
+            if c["command"] == name
+            and c["enabled"]
+            and (c.get("viewport") == "assistant-native") == native
         ]
         if state["frame"] > after_frame and len(matches) == 1:
             control = matches[0]
@@ -81,14 +87,28 @@ def wait_for_hover(
     raise TimeoutError(f"Pointer did not reach stable enabled control: {name}")
 
 
+def input_observation(state: dict, native: bool) -> dict:
+    """Read the input of the viewport that owns the actual control."""
+    if not native:
+        return state
+    return state.get("assistant_native_input") or {}
+
+
 def wait_for_button_down(
-    rpc: Callable[..., dict], after_frame: int, timeout: float = 10
+    rpc: Callable[..., dict],
+    after_frame: int,
+    timeout: float = 10,
+    *,
+    native: bool = False,
 ) -> None:
-    """Require the editor to observe the physical press in a newer frame."""
+    """Require the target viewport to observe the physical press in a newer frame."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         state = rpc("ui.state")
-        if state["frame"] > after_frame and state["pointer_down"] is True:
+        if (
+            state["frame"] > after_frame
+            and input_observation(state, native).get("pointer_down") is True
+        ):
             return
         time.sleep(0.1)
     raise TimeoutError("Editor did not observe the primary mouse button down")
@@ -132,10 +152,14 @@ def click_control(
     window: str | tuple[int, int],
     name: str,
     timeout: float = 10,
+    *,
+    native: bool = False,
 ) -> None:
     """Perform exactly one physical click, never an execution RPC."""
     x, y = stable_center(rpc, name, timeout)
     if os.name == "nt":
+        if native:
+            raise ValueError("Native Assistant viewport input is an X11 fixture")
         desktop = _WindowsInput()
         state = rpc("ui.state")
         frame = state["frame"]
@@ -158,7 +182,7 @@ def click_control(
             after_press=lambda: wait_for_button_down(rpc, pressed_after, timeout),
         )
     else:
-        click_x11(rpc, str(window), name, (x, y), timeout)
+        click_x11(rpc, str(window), name, (x, y), timeout, native=native)
 
 
 def click_x11(
@@ -167,19 +191,22 @@ def click_x11(
     name: str,
     center: tuple[float, float],
     timeout: float,
+    *,
+    native: bool = False,
 ) -> None:
     """Observe actual X11 hover and press in distinct frames before release."""
     state = rpc("ui.state")
     frame = state["frame"]
-    scale = state["pixels_per_point"]
+    scale = input_observation(state, native)["pixels_per_point"]
     x, y = physical_point(*center, scale)
     subprocess.run(
         ["xdotool", "mousemove", "--window", window, str(x), str(y)], check=True
     )
-    wait_for_hover(rpc, name, center, frame, timeout)
+    wait_for_hover(rpc, name, center, frame, timeout, native=native)
     state = rpc("ui.state")
-    assert not state["pointer_down"], "Primary mouse button already held"
-    assert state["pixels_per_point"] == scale, "Editor scale changed before press"
+    observed = input_observation(state, native)
+    assert observed["pointer_down"] is False, "Primary mouse button already held"
+    assert observed["pixels_per_point"] == scale, "Editor scale changed before press"
     assert (
         subprocess.check_output(["xdotool", "getwindowfocus"], text=True).strip()
         == window
@@ -190,7 +217,9 @@ def click_x11(
         action = "mousedown" if flag == 0x0002 else "mouseup"
         subprocess.run(["xdotool", action, "1"], check=True)
 
-    press_and_release(button, lambda: wait_for_button_down(rpc, pressed_after, timeout))
+    press_and_release(
+        button, lambda: wait_for_button_down(rpc, pressed_after, timeout, native=native)
+    )
 
 
 class _MonitorInfo(ctypes.Structure):
