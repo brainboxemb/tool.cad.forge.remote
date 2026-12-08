@@ -262,6 +262,7 @@ impl Editor {
                 "parameter_pending":self.parameter_state.draft().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
                 "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
+                "validation_busy":self.validation.as_ref().is_some_and(|service|service.busy()),
                 "run_history":run_history_ui::snapshot(&self.document, &self.execution, self.selected_run),
                 "reference_browser":self.reference.snapshot(),
                 "project":self.project_ui_state(),

@@ -32,6 +32,7 @@ from remote_qualification.wasm_editor import (
     project_observation,
     read_only_refresh_trace,
     wait_for_connection,
+    wait_for_run_ready,
 )
 
 
@@ -339,6 +340,32 @@ class IntegratedPreviewTests(unittest.TestCase):
 
 
 class LocalControlTests(unittest.TestCase):
+    def test_run_waits_for_pending_validation_and_an_enabled_unique_control(self):
+        control = {"command": "build.start", "enabled": True}
+        frames = iter(
+            [
+                {"validation_busy": True, "controls": [control]},
+                {
+                    "validation_busy": True,
+                    "controls": [dict(control, enabled=False)],
+                },
+                {"validation_busy": False, "controls": [control, control]},
+                {
+                    "validation_busy": False,
+                    "controls": [dict(control, enabled=False)],
+                },
+                {
+                    "validation_busy": False,
+                    "validation": {"status": "invalid"},
+                    "controls": [control],
+                },
+            ]
+        )
+        with patch("remote_qualification.wasm_editor.time.sleep"):
+            observed = wait_for_run_ready(lambda _: next(frames))
+        self.assertEqual(observed["validation"]["status"], "invalid")
+        self.assertEqual(list(frames), [])
+
     def test_read_only_refresh_trace_rejects_stale_incomplete_or_mutating_trace(self):
         operations = [
             "initialize",

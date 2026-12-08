@@ -53,6 +53,31 @@ def wait_for_connection(
     )
 
 
+def wait_for_run_ready(rpc: Callable[..., dict], seconds: float = 30) -> dict:
+    """Observe quiescent validation before one deliberate local Run click.
+
+    Pending validation may become in-flight between press and release; the
+    shared Runtime owner correctly disables Run during that dispatch. Do not
+    race the debounce or retry a missed click. Include pending work on other
+    open tabs, and do not require a successful validation outcome.
+    """
+
+    def ready(state):
+        controls = [
+            c
+            for c in state["controls"]
+            if c["command"] == "build.start" and c["enabled"] is True
+        ]
+        return state["validation_busy"] is False and len(controls) == 1
+
+    return wait(
+        lambda: rpc("ui.state"),
+        ready,
+        seconds,
+        label="local Run ready with validation quiescent",
+    )
+
+
 def read_only_refresh_trace(state: dict) -> bool:
     """Require one completed desktop inspection, not a preceding CAD Run."""
     trace = state["communication_timeline"]
@@ -102,6 +127,11 @@ def project_observation(state: dict) -> dict:
         "project": state["project"],
         "explorer": state["explorer"],
         "file_busy": state["file_busy"],
+        "validation_busy": state.get("validation_busy"),
+        "validation": {
+            key: state.get("validation", {}).get(key)
+            for key in ("status", "stage", "revision")
+        },
         "output_tab": state["output_tab"],
         "controls": [
             {
@@ -294,6 +324,12 @@ def qualify(
                 assert before["state"] != "running", before
                 print(
                     f"Run before click: job_id={before['job_id']} state={before['state']}",
+                    flush=True,
+                )
+                ready = wait_for_run_ready(rpc)
+                print(
+                    f"Run readiness: frame={ready['frame']} "
+                    f"validation_busy={ready['validation_busy']}",
                     flush=True,
                 )
                 click("build.start")
