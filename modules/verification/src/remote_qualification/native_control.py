@@ -1123,15 +1123,46 @@ def main() -> None:
             source_before = rpc("editor.get_source")
             original_design = cad("document.revision")
 
-            def enter_width():
-                click_control("ui.parameter.width_mm")
-                subprocess.run(["xdotool", "key", "ctrl+a", "type", "80"], check=True)
-                subprocess.run(["xdotool", "key", "Return"], check=True)
+            def enter_width(value=80):
+                # Require the real click and a newer released-pointer frame before
+                # entering text. A missed input remains a hard fixture failure.
+                click_stable_control(rpc, focus_editor(), "ui.parameter.width_mm")
+                frame = rpc("ui.state")["frame"]
                 wait_for(
                     lambda: rpc("ui.state"),
-                    lambda v: v["parameter_pending"] == {"width_mm": 80},
+                    lambda v: v["frame"] > frame and not v["pointer_down"],
                     10,
                 )
+                subprocess.run(["xdotool", "key", "ctrl+a"], check=True)
+                subprocess.run(
+                    ["xdotool", "type", "--delay", "100", str(value)], check=True
+                )
+                subprocess.run(["xdotool", "key", "Return"], check=True)
+                try:
+                    wait_for(
+                        lambda: rpc("ui.state"),
+                        lambda v: v["parameter_pending"] == {"width_mm": value},
+                        10,
+                    )
+                except TimeoutError:
+                    state = rpc("ui.state")
+                    print(
+                        "Parameter entry failed:",
+                        json.dumps(
+                            {
+                                "pending": state["parameter_pending"],
+                                "block_reason": state["editor_block_reason"],
+                                "controls": [
+                                    c
+                                    for c in state["controls"]
+                                    if c["command"].startswith("ui.parameter")
+                                ],
+                            }
+                        ),
+                        flush=True,
+                    )
+                    screenshot("native-parameter-entry-failure.png")
+                    raise
 
             enter_width()
             assert cad("document.revision") == original_design
@@ -1250,15 +1281,14 @@ def main() -> None:
                 },
             )
             assert rpc("ui.state")["parameter_pending"] == {}
-            # Discard-and-Run is verified against the unchanged Python input (width 60).
-            click_control("ui.parameter.width_mm")
-            subprocess.run(["xdotool", "key", "ctrl+a", "type", "90"], check=True)
-            subprocess.run(["xdotool", "key", "Return"], check=True)
+            # Apply now exposes progress/output. Explicitly return to Parameters.
+            assert rpc("ui.state")["output_tab"] == "output"
+            click_stable_control(rpc, focus_editor(), "ui.parameters_tab")
             wait_for(
-                lambda: rpc("ui.state"),
-                lambda v: v["parameter_pending"] == {"width_mm": 90},
-                10,
+                lambda: rpc("ui.state"), lambda v: v["output_tab"] == "parameters", 10
             )
+            # Discard-and-Run is verified against the unchanged Python input (width 60).
+            enter_width(90)
             click_control("build.start")
             wait_for(lambda: rpc("ui.state"), lambda v: v["pending_run_confirm"], 10)
             click_control("ui.pending_run_discard")
