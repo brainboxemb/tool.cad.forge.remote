@@ -7,3 +7,7 @@ Use the existing shared input path and Actions key output. Distinguish the ABI4 
 Qualification: actual existing Linux wasm-cad-private, 44/44 regression IDs at unchanged DEV baseline; compare cold/warm on same PR ref, retain actual command timing and exact evidence. No merge or performance claim until measured. Keep #297 integrated retry independent.
 
 Initial run 48050872067 failed only Ruff formatting of the new assertion; applied exact formatter line-wrap diff. Retain the failed gate.
+
+## Cold qualification — 2026-12-08
+
+Run 48051129664 passed actual Linux private CAD (44/44 cases, no desktop/publication claim). Artifact 16163662329 independently downloaded; ZIP SHA-256 `12ff1dfbe820fee398fe285db05555d74eb92b5988b59ab0e8bbc6198e77183f`. Plan and runner emitted unified key `b39799cd1d084c7f734eda04aac80ce253540bf7a1a6a5c59098003f1ce5f2f0`; actual cache miss followed by save under exactly that key. Pinned Runtime, CBPF and SolidCraft unchanged. Cold shared-runtime-unified-guest command 336.099 s; wasm-cad command 195.941 s; private action 532.123 s; summed controller actions 578.368 s. Host graph 185/188 and exact 44-case inventory retained. This documentation-only commit requests the same private profile on the same PR merge-ref, to measure warm restoration without changing the build implementation. Warm result must be observed before claiming speedup or merging.
