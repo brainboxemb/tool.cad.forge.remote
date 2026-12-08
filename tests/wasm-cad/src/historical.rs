@@ -1,11 +1,11 @@
 //! Migrate the historical fixed/dynamic private CAD regressions to the exact
 //! product guest and existing owner/NamedStage. No new production policy.
 use forge_cad_remote::{communication,execution::{Execution,Reply},mcp::Token,
-    workspace::Workspace,wasm_contract,wasm_execution::{load_runtime,run_private,metrics_json},
+    workspace::Workspace,wasm_contract,wasm_execution::{run_private,metrics_json},
     wasm_stage::NamedStage};
 use forge_wasmtime_probe::{GuestIdentity,Runtime,RuntimeConfig,RunStatus,TransportLimits};
 use serde_json::{Value,json};
-use std::path::Path;
+use std::{path::Path,time::Instant};
 
 const FIRST:&str="from cbpf import Box\nmodel = Box(60,40,10,name='FixtureBody')\n";
 const SECOND:&str="from cbpf import Box\nmodel = Box(17,21,3,name='OtherBody')\n";
@@ -24,10 +24,7 @@ except RuntimeError:
 raise AssertionError('quota unexpectedly allowed')
 "#;
 
-pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
-    let bytes=std::fs::read(module).map_err(super::string)?;
-    let identity=super::product_identity(module)?;
-    let mut runtime=load_runtime(&bytes,&identity)?;
+pub(super) fn qualify(runtime:&mut Runtime,bytes:&[u8],identity:&Value,cli:&Path,report:&mut Value)->Result<(),String>{
     // The historical quota fixture deliberately admits exactly two callbacks.
     // Only the test's limit changes; the guest bytes and transport stay exact.
     let mut config=RuntimeConfig::new(GuestIdentity{
@@ -38,8 +35,12 @@ pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),Strin
     });
     config.limits.max_calls=2;
     config.limits.max_exchange_bytes=128*1024;
-    let mut quota=Runtime::load_with_transport_limits(&bytes,config,
+    let started=Instant::now();
+    let mut quota=Runtime::load_with_transport_limits(bytes,config,
         TransportLimits{max_request_bytes:4096,max_reply_bytes:65536}).map_err(super::string)?;
+    let seconds=started.elapsed().as_secs_f64();
+    report["runtime_setup_seconds"]["quota"]=json!(seconds);
+    println!("Private quota Runtime setup: {seconds:.3}s");
     let (contract,schemas)=wasm_contract::reviewed()?;
     report["historical_cases_abi"]=json!(4);
     for (name,source,body,dims,status,dispatched,delivered,stale) in [
@@ -69,7 +70,7 @@ pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),Strin
         let (id,request)=owner.begin_staged_model_run(&model)?;
         let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(super::debug)?;
         communication::begin();
-        let host=if name=="caught-excess"{&mut quota}else{&mut runtime};
+        let host=if name=="caught-excess"{&mut quota}else{&mut *runtime};
         let (stage,run)=run_private(host,source,name,stage)?;
         let trace=communication::finish_snapshot();
         if run.status!=status||run.metrics.dispatched!=dispatched||run.metrics.delivered!=delivered

@@ -3,8 +3,9 @@ mod named;
 mod catalog;
 mod project;
 mod historical;
+use forge_cad_remote::wasm_execution::load_runtime;
 use serde_json::{Value,json};
-use std::{fs,path::Path};
+use std::{fs,path::Path,time::Instant};
 
 fn main(){
     let args:Vec<_>=std::env::args_os().skip(1).collect();
@@ -30,8 +31,7 @@ fn main(){
             let module=Path::new(&args[1]);
             let cli=Path::new(&args[2]);
             let mut report=json!({"result":"failed","scope":"unified ABI4 private CAD; no desktop publication","cases":[]});
-            let result=historical::qualify(module,cli,&mut report)
-                .and_then(|_|qualify_product(module,cli,&mut report));
+            let result=qualify_private(module,cli,&mut report);
             if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
             fs::write(Path::new(&args[3]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
             result
@@ -42,16 +42,30 @@ fn main(){
     panic!("Expected --unified-private or --publication");
 }
 
-fn qualify_product(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+fn qualify_private(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+    let bytes=fs::read(module).map_err(string)?;
+    let identity=product_identity(module)?;
+    let mut wrong=identity.clone();wrong["sha256"]=json!("0".repeat(64));
+    if load_runtime(&bytes,&wrong).is_ok(){return Err("Wrong execution guest hash accepted".into());}
+    let mut wrong=identity.clone();wrong["abi"]=json!(999);
+    if load_runtime(&bytes,&wrong).is_ok(){return Err("Wrong execution ABI accepted".into());}
+    let started=Instant::now();
+    let mut runtime=load_runtime(&bytes,&identity)?;
+    let seconds=started.elapsed().as_secs_f64();
+    report["runtime_setup_seconds"]=json!({"product":seconds});
+    println!("Private product Runtime setup: {seconds:.3}s");
+    // Match the application: one compiled product host, fresh stores and private
+    // stages for each case. Only the deliberately different quota fixture has
+    // a separate Runtime configuration.
+    historical::qualify(&mut runtime,&bytes,&identity,cli,report)?;
     println!("Unified product CAD group starting: named and consumer admission");
-    named::qualify(&mut named::load(module)?,cli,report)?;
+    named::qualify(&mut runtime,cli,report)?;
     println!("Private CAD group starting: generic Runtime");
-    named::qualify_generic(module,cli,report)?;
+    named::qualify_generic(&mut runtime,cli,report)?;
     println!("Private CAD group starting: authored catalog");
-    catalog::qualify(module,cli,report)?;
+    catalog::qualify(&mut runtime,cli,report)?;
     println!("Private CAD group starting: project imports");
-    project::qualify(module,cli,report)
-
+    project::qualify(&mut runtime,cli,report)
 }
 
 fn product_identity(module:&Path)->Result<Value,String>{

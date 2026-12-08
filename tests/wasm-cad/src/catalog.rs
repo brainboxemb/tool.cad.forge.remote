@@ -1,6 +1,6 @@
 //! Real authored catalog source through public Runtime; no trace replay.
-use forge_cad_remote::{communication,wasm_contract,wasm_execution::{load_runtime,run_private,metrics_json},wasm_stage::NamedStage};
-use forge_wasmtime_probe::RunStatus;
+use forge_cad_remote::{communication,wasm_contract,wasm_execution::{run_private,metrics_json},wasm_stage::NamedStage};
+use forge_wasmtime_probe::{Runtime,RunStatus};
 use serde_json::{Value,json};
 use std::{path::Path,time::{Duration,Instant}};
 
@@ -8,10 +8,7 @@ const SOURCE:&str=include_str!("../../fixtures/catalog/simple-box/model.py");
 const GRANT:&str=include_str!("../../fixtures/catalog/simple-box/manifest.json");
 const PARAMETER_SCHEMA:&str=include_str!("../../fixtures/catalog/simple-box/parameters.add.json");
 
-pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
-    let bytes=std::fs::read(module).map_err(super::string)?;
-    let identity=super::product_identity(module)?;
-    let mut runtime=load_runtime(&bytes,&identity)?;
+pub(super) fn qualify(runtime:&mut Runtime,cli:&Path,report:&mut Value)->Result<(),String>{
     let (_,mut schemas)=wasm_contract::reviewed()?;
     let grant:Value=serde_json::from_str(GRANT).map_err(super::string)?;
     let mut rows:Vec<Value>=serde_json::from_str(PARAMETER_SCHEMA).map_err(super::string)?;
@@ -52,7 +49,7 @@ except RuntimeError:
         println!("Private CAD case starting: {name}");
         let stage=NamedStage::start(cli,&grant,&schemas).map_err(super::debug)?;
         communication::begin();
-        let (stage,run)=run_private(&mut runtime,source,name,stage)?;
+        let (stage,run)=run_private(runtime,source,name,stage)?;
         let trace=communication::finish_snapshot();
         let metrics=metrics_json(&run);
         if run.status!=status||run.metrics.delivered!=delivered||run.sink_failed||run.events_dropped!=0||trace.dropped!=0{
