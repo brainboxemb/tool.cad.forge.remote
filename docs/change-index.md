@@ -262,4 +262,6 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0280-unified-runtime.md](changes/0280-unified-runtime.md) — issue #280, one ABI 4 guest and shared engine scheduling.
 
+- [0291-shared-cad-fixtures.md](changes/0291-shared-cad-fixtures.md) — issue #291, shared native/WASM parity inventory.
+
 - [0293-private-runtime-reuse.md](changes/0293-private-runtime-reuse.md) — issue #293, reuse one product Runtime across private qualification groups.

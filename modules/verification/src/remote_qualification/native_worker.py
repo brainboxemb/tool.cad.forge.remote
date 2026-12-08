@@ -17,8 +17,8 @@ from pathlib import Path
 from buildctl.solidcraft_host import executable
 
 from . import enum_geometry, flange_geometry, s103_geometry
+from .native_cases import bracket_volume, load_cases
 from .native_schedule import run_cases
-from .paths import FIXTURES
 
 
 def worker(remote: Path, cli: Path, source: str, workspace: Path) -> dict:
@@ -155,14 +155,6 @@ def check_measure(native: dict, expected: list[float]) -> None:
     assert len(native["bodies"]) == len(expected), native
     assert all(body["closed"] for body in native["bodies"]), native
     check_volumes([body["volume_mm3"] for body in native["bodies"]], expected)
-
-
-def bracket_volume(
-    length: float, height: float, width: float, thickness: float, diameter: float
-) -> float:
-    """Calculate the analytic reference volume for the bracket."""
-    section = thickness * (length + height - thickness) - 4 * (1 - math.pi / 4)
-    return section * width - 2 * math.pi * (diameter / 2) ** 2 * thickness
 
 
 def check_consumer_geometry(cli: Path, design: Path, name: str, values: dict) -> dict:
@@ -565,104 +557,8 @@ def main() -> None:
     args = parser.parse_args()
     remote = args.remote.resolve()
     cli = executable(args.host, "solidcraft-cli")
-    fixtures = FIXTURES / "models"
-    plate_area = 100 * 60 - (4 - math.pi) * 2**2 - 4 * math.pi * 4**2
     flange_contract = flange_geometry.load_contract()
-    cases = {
-        "box": (
-            "from cbpf import Box\nprint('hello from model')\nmodel = Box(20,10,5)\n",
-            [1000],
-        ),
-        "parametric_box": (
-            (fixtures / "parameter_box.py").read_text(encoding="utf-8"),
-            [30780],
-        ),
-        "sketch_plate": (
-            (fixtures / "parameter_plate.py").read_text(encoding="utf-8"),
-            [24000 - 160 * math.pi],
-        ),
-        "component": (
-            (fixtures / "component_context.py").read_text(encoding="utf-8"),
-            [1000, 500 * math.pi, 24000],
-        ),
-        "slot_straight": (
-            (fixtures / "center_point_slot.py").read_text(encoding="utf-8"),
-            [80 * 80 * 5 - (20 * 8 + math.pi * 4**2) * 5],
-        ),
-        "slot_arc_center": (
-            (fixtures / "arc_center_slot.py").read_text(encoding="utf-8"),
-            [80 * 80 * 5 - (20 * math.radians(120) * 6 + math.pi * 3**2) * 5],
-        ),
-        "slot_arc_three_point": (
-            (fixtures / "arc_three_point_slot.py").read_text(encoding="utf-8"),
-            [80 * 80 * 5 - (20 * math.pi * 6 + math.pi * 3**2) * 5],
-        ),
-        "consumer_plate": (
-            (fixtures / "consumer_plate.py").read_text(encoding="utf-8"),
-            [plate_area * 10],
-        ),
-        "hole_face": (
-            (fixtures / "hole_face.py").read_text(encoding="utf-8"),
-            [24000 - math.pi * 3**2 * 10],
-        ),
-        "face_through": (
-            (fixtures / "face_through.py").read_text(encoding="utf-8"),
-            [24000 - math.pi * 4**2 * 10],
-        ),
-        "consumer_bracket": (
-            (fixtures / "consumer_bracket.py").read_text(encoding="utf-8"),
-            [bracket_volume(40, 30, 60, 6, 8)],
-        ),
-        "shape_pattern_linear": (
-            (fixtures / "shape_pattern_linear.py").read_text(encoding="utf-8"),
-            [240] * 4,
-        ),
-        "shape_pattern_rectangular": (
-            (fixtures / "shape_pattern_rectangular.py").read_text(encoding="utf-8"),
-            [240] * 8,
-        ),
-        "shape_pattern_circular": (
-            (fixtures / "shape_pattern_circular.py").read_text(encoding="utf-8"),
-            [240] * 4,
-        ),
-        "direct_vent_pattern": (
-            (fixtures / "direct_vent_pattern.py").read_text(encoding="utf-8"),
-            [(120 * 80 - (4 - math.pi) * 8**2 - 18 * 6 * 14) * 4],
-        ),
-        "bolted_flange": (
-            (fixtures / "bolted_flange.py").read_text(encoding="utf-8"),
-            [flange_contract["bodies"][0]["volume_mm3"]],
-        ),
-    }
-    cases.update(
-        {
-            f"component_enum_{variant}": (source, [enum_geometry.volume(variant)])
-            for variant, source in enum_geometry.sources().items()
-        }
-    )
-    cases.update(
-        {
-            "assembly_decorator": (
-                (fixtures / "assembly_decorator.py").read_text(encoding="utf-8"),
-                [24000, 24000],
-            ),
-            "tapered_box": (
-                (fixtures / "tapered_box.py").read_text(encoding="utf-8"),
-                [12000 + 5 * (2400 - 500 + 100 / 3)],
-            ),
-            "native_boss": (
-                (fixtures / "native_boss.py").read_text(encoding="utf-8"),
-                [s103_geometry.boss_volume(8)],
-            ),
-        }
-    )
-    negative = {
-        "invalid_dimension": (
-            "from cbpf import Box\nmodel = Box(0,10,5)\n",
-            "INVALID_DIMENSION",
-        ),
-        "syntax_error": ("from cbpf import Box\nmodel = Box(\n", "MODEL_SYNTAX_ERROR"),
-    }
+    cases, negative = load_cases(flange_contract)
     evidence = {
         "binary_sha256": hashlib.sha256(remote.read_bytes()).hexdigest(),
         "cases": {},
