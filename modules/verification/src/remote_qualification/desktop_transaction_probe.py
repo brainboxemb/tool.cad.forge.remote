@@ -189,6 +189,140 @@ def qualify(
         evidence["original_preserved"] = True
         evidence["headless_save_open_used"] = False
         evidence["result"] = "observed"
+        evidence["baseline_observation_ms"] = round(
+            (time.monotonic() - started) * 1000
+        )
+        # A separate disposable target characterizes interleaving by another
+        # authorized desktop actor. Never apply this rollback to a user's work.
+        concurrent = execute(
+            "file.new", {"name": "Disposable interleaving probe", "new_tab": True}
+        )["document_id"]
+        assert concurrent != target
+        execute("document.activate", {"document_id": original["document_id"]})
+        verify_original()
+        checkpoint2 = execute("edit.checkpoint", {}, concurrent)["checkpoint"]
+        execute(
+            "solid.box",
+            {
+                "length": 2,
+                "width": 3,
+                "height": 4,
+                "corner": [0, 0, 0],
+                "body_name": "ProbeOwned",
+                "operation": "new",
+            },
+            concurrent,
+        )
+        owned_revision = cad("document.revision", {"document": concurrent})
+        assert owned_revision["document_id"] == concurrent
+        # Independent control connection, representing a user/other client.
+        cad(
+            "engine.execute",
+            {
+                "document": concurrent,
+                "command": "solid.box",
+                "params": {
+                    "length": 3,
+                    "width": 4,
+                    "height": 5,
+                    "corner": [20, 0, 0],
+                    "body_name": "ProbeForeign",
+                    "operation": "new",
+                },
+            },
+        )
+        foreign_revision = cad("document.revision", {"document": concurrent})
+        assert foreign_revision["document_id"] == concurrent
+        assert foreign_revision["revision"] != owned_revision["revision"]
+        foreign_geometry = execute("inspect.measure", {}, concurrent)
+        assert foreign_geometry["body_count"] == 2
+        assert sorted(b["volume_mm3"] for b in foreign_geometry["bodies"]) == [
+            24.0,
+            60.0,
+        ]
+        verify_original()
+        # This is deliberately an unsupported/negative guard probe. The public
+        # Execute schema does not advertise expected_revision. A success is
+        # evidence that this proposed spelling must NOT be used as a guard.
+        try:
+            cad(
+                "engine.execute",
+                {
+                    "document": concurrent,
+                    "expected_revision": owned_revision["revision"],
+                    "command": "solid.box",
+                    "params": {
+                        "length": 1,
+                        "width": 2,
+                        "height": 3,
+                        "corner": [40, 0, 0],
+                        "body_name": "ProbeStale",
+                        "operation": "new",
+                    },
+                },
+            )
+            stale_guard_refused = False
+        except AssertionError:
+            stale_guard_refused = True
+        after_guard = execute("inspect.measure", {}, concurrent)
+        if stale_guard_refused:
+            assert after_guard == foreign_geometry
+        else:
+            assert after_guard["body_count"] == 3
+            assert sorted(b["volume_mm3"] for b in after_guard["bodies"]) == [
+                6.0,
+                24.0,
+                60.0,
+            ]
+        verify_original()
+        evidence["interleaving"] = {
+            "owned_revision": owned_revision["revision"],
+            "foreign_revision": foreign_revision["revision"],
+            "foreign_edit_observed": True,
+            "unsupported_expected_revision_refused": stale_guard_refused,
+            "geometry_before_raw_rollback": after_guard,
+        }
+        # Characterize raw checkpoint semantics in the disposable target only.
+        # A refusal is acceptable observation; never force-close a dirty target.
+        raw = exchange(
+            request(
+                next_id,
+                "tools/call",
+                {
+                    "name": "execute",
+                    "arguments": {
+                        "command": "edit.restore_checkpoint",
+                        "params": {"checkpoint": checkpoint2},
+                        "document": concurrent,
+                    },
+                },
+            )
+        )
+        next_id += 1
+        after_rollback = execute("inspect.measure", {}, concurrent)
+        if raw.get("isError") is True:
+            assert after_rollback == after_guard
+            evidence["interleaving"]["raw_rollback"] = "refused"
+        else:
+            assert payload(raw)["restored"] is True
+            assert after_rollback["body_count"] == 0
+            evidence["interleaving"]["raw_rollback"] = (
+                "restored checkpoint and removed independent actor geometry"
+            )
+        row = next(
+            doc for doc in inventory()["documents"]
+            if doc["document_id"] == concurrent
+        )
+        if row["dirty"]:
+            execute(
+                "document.close", {"document_id": concurrent}, concurrent, denied=True
+            )
+            evidence["interleaving"]["cleanup"] = "dirty target retained"
+        else:
+            closed = execute("document.close", {"document_id": concurrent}, concurrent)
+            assert closed["closed_document_id"] == concurrent
+            evidence["interleaving"]["cleanup"] = "clean targeted close succeeded"
+        verify_original()
         evidence["remaining_gate"] = "atomic ownership and concurrent edit protection"
         return evidence
     except Exception as error:
