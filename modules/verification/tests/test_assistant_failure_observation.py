@@ -30,8 +30,7 @@ class AssistantFailureObservationTests(unittest.TestCase):
                 "pixels_per_point": 1.25,
                 "token": secret,
             },
-            "controls": [dict(control, command="editor.set_source")]
-            + [control] * 20,
+            "controls": [dict(control, command="editor.set_source")] + [control] * 20,
             "incoming_mcp": {
                 "assistant": {
                     "open": True,
