@@ -23,7 +23,11 @@ from remote_qualification.desktop_controls import (
     wait_for_button_down,
     wait_for_hover,
 )
-from remote_qualification.wasm_editor import project_observation, wait_for_connection
+from remote_qualification.wasm_editor import (
+    project_observation,
+    read_only_refresh_trace,
+    wait_for_connection,
+)
 
 
 class IntegratedPreviewTests(unittest.TestCase):
@@ -101,6 +105,10 @@ class IntegratedPreviewTests(unittest.TestCase):
                         "result": "passed",
                         "cases": EDITOR_CASES,
                         "shared_runtime_reused": True,
+                        "catalog": [
+                            {"height_mm": 10, "read_only_refresh": True},
+                            {"height_mm": 15, "read_only_refresh": True},
+                        ],
                         "project_ui": {
                             "settings_loaded": True,
                             "explorer_loaded": True,
@@ -148,6 +156,17 @@ class IntegratedPreviewTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         verify_integrated_preview(root, binary, build, "Windows")
                 proof_file.write_text(json.dumps(proof))
+                valid_editor = editor.read_text()
+                missing = json.loads(valid_editor)
+                missing["catalog"][1]["read_only_refresh"] = False
+                editor.write_text(json.dumps(missing))
+                proof_file.write_text(
+                    json.dumps(dict(proof, editor_report_sha256=digest(editor)))
+                )
+                with self.assertRaisesRegex(ValueError, "read-only parameter refresh"):
+                    verify_integrated_preview(root, binary, build, "Windows")
+                editor.write_text(valid_editor)
+                proof_file.write_text(json.dumps(proof))
                 screenshot.write_bytes(b"changed")
                 with self.assertRaises(ValueError):
                     verify_integrated_preview(root, binary, build, "Windows")
@@ -158,6 +177,50 @@ class IntegratedPreviewTests(unittest.TestCase):
 
 
 class LocalControlTests(unittest.TestCase):
+    def test_read_only_refresh_trace_rejects_stale_incomplete_or_mutating_trace(self):
+        operations = [
+            "initialize",
+            "tools/list",
+            "tools/call execute document.revision",
+            "tools/call version",
+            "tools/call execute parameters.list",
+            "tools/call version",
+            "tools/call execute document.revision",
+        ]
+        rows = []
+        for i, operation in enumerate(operations, 1):
+            base = {
+                "scope": "Desktop",
+                "session": 1,
+                "id": i,
+                "operation": operation,
+            }
+            rows.extend(
+                [
+                    dict(base, direction="TX attempt", status="pending"),
+                    dict(base, direction="RX result", status="ok"),
+                ]
+            )
+        state = {
+            "communication": "Desktop MCP",
+            "communication_timeline": {"rows": rows, "dropped": 0},
+        }
+        self.assertTrue(read_only_refresh_trace(state))
+        for bad in (
+            rows[:-1],
+            rows + [dict(rows[0], operation="tools/call execute solid.box")],
+            [dict(row, scope="Staging") for row in rows],
+            [dict(row, status="error") for row in rows],
+        ):
+            self.assertFalse(
+                read_only_refresh_trace(
+                    dict(state, communication_timeline={"rows": bad, "dropped": 0})
+                )
+            )
+        self.assertFalse(
+            read_only_refresh_trace(dict(state, communication="run.started"))
+        )
+
     def test_exact_connection_rejects_stale_binding_and_waits_for_editor(self):
         expected = {"document_id": "original", "revision": "7"}
         exact = {"state": "connected", "mode": "wasm-preview", "document": expected}

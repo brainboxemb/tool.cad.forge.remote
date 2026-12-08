@@ -396,7 +396,7 @@ impl Editor {
     fn show_parameters(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let binding = self.execution.parameter_binding(self.document.active_id(), self.document.revision());
         let enabled = !self.close_prompt && !self.close_approved && !self.operation_busy();
-        if self.parameter_state.rows().is_some()&&parameter_ui::refresh_button(ui,enabled&&!self.draft_dirty()&&self.execution.connected()&&self.execution.mode()==Mode::Native,&mut self.ui_controls){
+        if self.parameter_state.rows().is_some()&&parameter_ui::refresh_button(ui,enabled&&!self.draft_dirty()&&self.execution.connected()&&self.execution.mode().supports_parameter_refresh(),&mut self.ui_controls){
             match self.execution.begin_parameter_refresh(){
                 Ok(work)=>{
                     self.trace.clear();self.trace_rows=Default::default();

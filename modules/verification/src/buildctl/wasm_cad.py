@@ -750,6 +750,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
         }
     ):
         raise ValueError("Incomplete actual editor Run or project UI qualification")
+    verify_read_only_refresh(editor_evidence)
     if digest(LOCK) != before or digest(editor) != editor_digest:
         raise ValueError("Qualification changed experimental lock or exact editor")
     (OUTPUT / "wasm-cad-verification.json").write_text(
@@ -783,6 +784,15 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
         ),
         encoding="utf-8",
     )
+
+
+def verify_read_only_refresh(editor: dict) -> None:
+    """Both real catalog variants must carry completed inspection evidence."""
+    rows = editor.get("catalog", [])
+    if [r.get("height_mm") for r in rows] != [10, 15] or any(
+        r.get("read_only_refresh") is not True for r in rows
+    ):
+        raise ValueError("Missing real read-only parameter refresh evidence")
 
 
 def verify_integrated_preview(
@@ -834,6 +844,7 @@ def verify_integrated_preview(
         .startswith(b"\x89PNG\r\n\x1a\n")
     ):
         raise ValueError("Incomplete actual integrated editor or publication cases")
+    verify_read_only_refresh(editor)
     embedded = json.loads(
         subprocess.check_output(
             [str(binary.resolve()), "--wasm-identity-json"], timeout=15

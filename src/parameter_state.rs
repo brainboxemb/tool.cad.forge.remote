@@ -133,6 +133,24 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(any(target_os="linux",windows),feature="wasm-run-preview"))]
+    fn wasm_refresh_is_read_only(){
+        let mut execution=Execution::default();
+        let mut state=ParameterState::default();
+        execution.set_mode(crate::execution::Mode::WasmPreview).unwrap();
+        execution.begin_connect().unwrap();
+        state.complete(&mut execution,Reply::Connected(Ok(token("generated","8"))),1,3).unwrap();
+        execution.begin_parameter_refresh().unwrap();
+        state.complete(&mut execution,Reply::Refreshed(Ok(ParameterRefresh{
+            token:token("generated","8"),table:table(),
+        })),1,3).unwrap();
+        assert_eq!(state.rows(),Some(&rows()));
+        assert!(state.draft().is_none());
+        assert!(execution.parameter_binding(1,3).is_none());
+        assert!(execution.connected());
+    }
+
+    #[test]
     fn refresh_filters_named_rows_and_preserves_editability_only_for_exact_revision() {
         let (mut execution, mut state) = connected();
         execution.begin_build("Box(1,2,3)").unwrap();
