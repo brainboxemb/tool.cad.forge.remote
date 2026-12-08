@@ -435,16 +435,9 @@ fn fixture_cad(port:u16,method:&str,params:Value)->Result<Value,String>{
 
 /// Actual public generic Runtime -> existing consumer stage. These are real
 /// SolidCraft measurements, separate from the retained legacy compatibility cases.
-pub(super) fn qualify_generic(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
-    use forge_cad_remote::{communication,wasm_execution::{load_runtime,run_private,metrics_json}};
+pub(super) fn qualify_generic(runtime:&mut Runtime,cli:&Path,report:&mut Value)->Result<(),String>{
+    use forge_cad_remote::{communication,wasm_execution::{run_private,metrics_json}};
     use forge_wasmtime_probe::RunStatus;
-    let bytes=std::fs::read(module).map_err(super::string)?;
-    let identity=super::product_identity(module)?;
-    let mut wrong=identity.clone();wrong["sha256"]=json!("0".repeat(64));
-    if load_runtime(&bytes,&wrong).is_ok(){return Err("Wrong execution guest hash accepted".into());}
-    let mut wrong=identity.clone();wrong["abi"]=json!(999);
-    if load_runtime(&bytes,&wrong).is_ok(){return Err("Wrong execution ABI accepted".into());}
-    let mut runtime=load_runtime(&bytes,&identity)?;
     let (contract,schemas)=forge_cad_remote::wasm_contract::reviewed()?;
     let box_source="from cbpf import Box\nprint('generic-runtime-output')\nmodel = Box(60,40,10,name='FixtureBody')\n";
     let sphere_source="from cbpf import Sphere\nmodel = Sphere(r=5,name='RoundBody').move(x=12,y=-3,z=7)\n";
@@ -479,7 +472,7 @@ except RuntimeError:
         println!("Private CAD case starting: {name}");
         let stage=NamedStage::start(cli,&contract,&schemas).map_err(super::debug)?;
         communication::begin();
-        let (stage,run)=run_private(&mut runtime,source,name,stage)?;
+        let (stage,run)=run_private(runtime,source,name,stage)?;
         let trace=communication::finish_snapshot();
         if run.status!=status||run.metrics.dispatched!=dispatched||run.metrics.delivered!=delivered
             ||run.sink_failed||run.events_dropped!=0||trace.dropped!=0
