@@ -871,6 +871,21 @@ def qualify(
                     lambda: rpc("ui.state")["incoming_mcp"]["assistant"],
                     lambda value: not value["open"],
                 )
+                # Retain actual Runs-panel evidence for the successful updated source.
+                updated = authorship[1]
+                rpc(
+                    "editor.select_tab",
+                    {"id": int(updated["model_id"].removeprefix("model-"))},
+                )
+                click("ui.runs_tab")
+                wait(
+                    lambda: rpc("ui.state"),
+                    lambda value: value["output_tab"] == "runs"
+                    and value["run_history"]["selected"]["assistant_origin"] is True
+                    and value["run_history"]["selected"]["model_id"]
+                    == updated["model_id"],
+                    label="retained Assistant Run history",
+                )
             focus()
             ticket = rpc("ui.screenshot")
             capture = wait(

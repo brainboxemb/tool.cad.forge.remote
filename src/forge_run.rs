@@ -46,6 +46,7 @@ pub struct ForgeRun{
 
 impl ForgeRun{
     pub fn project_workspace_revision(&self)->Option<u64>{self.project_workspace_revision}
+    pub fn assistant_origin(&self)->bool{self.assistant_origin}
     pub fn summary_json(&self)->Value{
         json!({"run_id":self.id.to_string(),"model_id":self.model.id.to_string(),
             "model_revision":self.model.revision,"model_name":self.model.name,
