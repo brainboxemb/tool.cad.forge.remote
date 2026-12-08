@@ -156,19 +156,39 @@ def click_control(
             after_press=lambda: wait_for_button_down(rpc, pressed_after, timeout),
         )
     else:
-        subprocess.run(
-            [
-                "xdotool",
-                "mousemove",
-                "--window",
-                str(window),
-                str(int(x)),
-                str(int(y)),
-                "click",
-                "1",
-            ],
-            check=True,
-        )
+        click_x11(rpc, str(window), name, (x, y), timeout)
+
+
+def click_x11(
+    rpc: Callable[..., dict],
+    window: str,
+    name: str,
+    center: tuple[float, float],
+    timeout: float,
+) -> None:
+    """Observe actual X11 hover and press in distinct frames before release."""
+    state = rpc("ui.state")
+    frame = state["frame"]
+    scale = state["pixels_per_point"]
+    x, y = physical_point(*center, scale)
+    subprocess.run(
+        ["xdotool", "mousemove", "--window", window, str(x), str(y)], check=True
+    )
+    wait_for_hover(rpc, name, center, frame, timeout)
+    state = rpc("ui.state")
+    assert not state["pointer_down"], "Primary mouse button already held"
+    assert state["pixels_per_point"] == scale, "Editor scale changed before press"
+    assert (
+        subprocess.check_output(["xdotool", "getwindowfocus"], text=True).strip()
+        == window
+    ), "Editor lost X11 focus before click"
+    pressed_after = state["frame"]
+
+    def button(flag: int) -> None:
+        action = "mousedown" if flag == 0x0002 else "mouseup"
+        subprocess.run(["xdotool", action, "1"], check=True)
+
+    press_and_release(button, lambda: wait_for_button_down(rpc, pressed_after, timeout))
 
 
 class _MonitorInfo(ctypes.Structure):

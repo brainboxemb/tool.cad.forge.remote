@@ -90,6 +90,8 @@ def project_observation(state: dict) -> dict:
         "ui.project_settings",
         "ui.project_close",
         "ui.problems_tab",
+        "ui.parameters_tab",
+        "ui.parameter_refresh",
         "ui.validate_project",
     }
     return {
@@ -128,6 +130,8 @@ def retain_editor_failure(rpc: Callable[..., dict], output: Path, phase: str) ->
         ][-100:]
         observation["phase"] = phase
         observation["mode"] = rpc("connection.status")["mode"]
+        build = rpc("build.status")
+        observation["build"] = {"job_id": build["job_id"], "state": build["state"]}
         (output / "wasm-editor-failure.json").write_text(
             json.dumps(observation, indent=2), encoding="utf-8"
         )
@@ -286,10 +290,17 @@ def qualify(
             def run(expected):
                 started = time.monotonic()
                 print(f"WASM editor Run expecting {expected}", flush=True)
+                before = rpc("build.status")
+                assert before["state"] != "running", before
+                print(
+                    f"Run before click: job_id={before['job_id']} state={before['state']}",
+                    flush=True,
+                )
                 click("build.start")
                 busy = wait(
                     lambda: rpc("build.status"),
-                    lambda v: v["state"] == "running",
+                    lambda v: v["state"] == "running"
+                    and v["job_id"] == before["job_id"] + 1,
                     15,
                     label="local Run started",
                 )

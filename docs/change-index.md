@@ -271,3 +271,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0296-host-parameter-edit.md](changes/0296-host-parameter-edit.md) — issue #296, host-owned private parameter edit dispatch.
 
 - [0299-first-native-wasm-parity.md](changes/0299-first-native-wasm-parity.md) — issue #299, first exact shared native parity cases.
+
+- [0301-linux-editor-click.md](changes/0301-linux-editor-click.md) — issue #301, frame-acknowledged Linux editor click and Windows hover observation.

@@ -20,6 +20,7 @@ from buildctl.wasm_cad import (
 )
 from remote_qualification import flange_geometry, native_cases
 from remote_qualification.desktop_controls import (
+    click_x11,
     contains_point,
     physical_point,
     press_and_release,
@@ -476,6 +477,55 @@ class LocalControlTests(unittest.TestCase):
         self.assertFalse(contains_point(work, wintypes.POINT(0, 727)))
         self.assertFalse(contains_point(work, wintypes.POINT(-1, 728)))
 
+    def test_x11_click_observes_hover_and_press_before_release(self):
+        control = {
+            "command": "build.start",
+            "enabled": True,
+            "hovered": True,
+            "rect": {"x": 10, "y": 20, "width": 40, "height": 10},
+        }
+        frames = iter(
+            [
+                {"frame": 1, "pixels_per_point": 1.0},
+                {"frame": 2, "controls": [control]},
+                {"frame": 3, "pointer_down": False, "pixels_per_point": 1.0},
+                {"frame": 4, "pointer_down": False},
+                {"frame": 5, "pointer_down": True},
+            ]
+        )
+        events = []
+
+        def observe(_):
+            state = next(frames)
+            events.append(state["frame"])
+            return state
+
+        with (
+            patch("remote_qualification.desktop_controls.time.sleep"),
+            patch(
+                "remote_qualification.desktop_controls.subprocess.run",
+                side_effect=lambda command, **_: events.append(command),
+            ),
+            patch(
+                "remote_qualification.desktop_controls.subprocess.check_output",
+                return_value="42\n",
+            ),
+        ):
+            click_x11(observe, "42", "build.start", (30, 25), 10)
+        self.assertEqual(
+            events,
+            [
+                1,
+                ["xdotool", "mousemove", "--window", "42", "30", "25"],
+                2,
+                3,
+                ["xdotool", "mousedown", "1"],
+                4,
+                5,
+                ["xdotool", "mouseup", "1"],
+            ],
+        )
+
     def test_primary_down_requires_a_new_frame_and_observed_press(self):
         frames = iter(
             [
@@ -527,6 +577,25 @@ class LocalControlTests(unittest.TestCase):
         self.assertEqual(len(result["controls"]), 1)
         self.assertNotIn("not for diagnostics", json.dumps(result))
         self.assertTrue(result["project"]["busy"])
+
+    def test_parameter_refresh_failure_retains_actual_hover_metadata(self):
+        control = {
+            "command": "ui.parameter_refresh",
+            "enabled": True,
+            "hovered": False,
+            "rect": {"x": 8, "y": 518, "width": 155, "height": 23},
+        }
+        state = {
+            "frame": 4,
+            "project": {},
+            "explorer": {},
+            "file_busy": False,
+            "output_tab": "parameters",
+            "controls": [control],
+        }
+        self.assertEqual(project_observation(state)["controls"], [control])
+        control["hovered"] = True
+        self.assertEqual(project_observation(state)["controls"], [control])
 
     def test_stable_center_requires_one_enabled_target_on_distinct_frames(self):
         rect = {"x": 10, "y": 20, "width": 40, "height": 10}
