@@ -429,7 +429,9 @@ def verify_native_parity_results(actual: dict) -> list[str]:
                 native_cases.check_volumes(guest["volumes_mm3"], volumes)
                 native_cases.check_measure(geometry, volumes)
             except AssertionError as error:
-                raise ValueError("Native parity independent geometry mismatch") from error
+                raise ValueError(
+                    "Native parity independent geometry mismatch"
+                ) from error
         elif (
             metrics.get("status") != "guest_failed"
             or metrics.get("dispatched") != 0
@@ -489,7 +491,9 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
     report.unlink(missing_ok=True)
     parity_input = OUTPUT / "native-parity-input.json"
     parity_input.write_text(
-        json.dumps(native_cases.parity_fixtures(flange_geometry.load_contract()), indent=2),
+        json.dumps(
+            native_cases.parity_fixtures(flange_geometry.load_contract()), indent=2
+        ),
         encoding="utf-8",
     )
     started = time.monotonic()
