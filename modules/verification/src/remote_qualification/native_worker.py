@@ -10,14 +10,13 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 
 from buildctl.solidcraft_host import executable
 
 from . import enum_geometry, flange_geometry, s103_geometry
-from .native_cases import bracket_volume, load_cases
+from .native_cases import bracket_volume, check_measure, check_volumes, load_cases
 from .native_schedule import run_cases
 
 
@@ -137,24 +136,6 @@ def native_commands(
         )
         results.append(result)
     return results
-
-
-def check_volumes(actual: Sequence[float], expected: Sequence[float]) -> None:
-    """Compare measured and independently expected solid volumes."""
-    actual, expected = sorted(actual), sorted(expected)
-    assert len(actual) == len(expected), (actual, expected)
-    assert all(
-        math.isclose(a, b, rel_tol=1e-6, abs_tol=0.001)
-        for a, b in zip(actual, expected)
-    ), (actual, expected)
-
-
-def check_measure(native: dict, expected: list[float]) -> None:
-    """Check the measured bodies against the expected body inventory."""
-    assert native["body_count"] == len(expected), native
-    assert len(native["bodies"]) == len(expected), native
-    assert all(body["closed"] for body in native["bodies"]), native
-    check_volumes([body["volume_mm3"] for body in native["bodies"]], expected)
 
 
 def check_consumer_geometry(cli: Path, design: Path, name: str, values: dict) -> dict:
