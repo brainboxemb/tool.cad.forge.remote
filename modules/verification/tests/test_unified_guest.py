@@ -38,8 +38,7 @@ class UnifiedGuestTests(unittest.TestCase):
         self.manifest_path = self.runtime / "build/unified-guest.json"
         self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
         self.binary = self.root / "remote"
-        self.legacy = self.root / "forge_execution.wasm"
-        self.legacy.write_bytes(b"\0asm\1\0\0\0legacy fixture")
+        self.legacy = b"\0asm\1\0\0\0\x01\x01\x00"
 
     def test_exact_identity_projects_both_modes_from_one_guest(self):
         guest, execution, validation = identity(self.runtime, self.build)
@@ -85,26 +84,30 @@ class UnifiedGuestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             identity(self.runtime, self.build)
 
-    def test_exactly_one_product_module_and_no_known_legacy_guest(self):
+    def test_exactly_one_product_module_and_no_additional_core_candidate(self):
         guest, execution, validation = identity(self.runtime, self.build)
         module = guest.read_bytes()
-        raw = b"prefix" + module + b"suffix"
+        # Incidental magic bytes were observed in both real product binaries.
+        raw = b"prefix\0asm\1\0\0\0S" + module + b"suffix\0asm\1\0\0\0\x80"
         self.binary.write_bytes(raw)
-        verify_embedding(self.binary, guest, execution, validation, (self.legacy,))
-        for bad in (b"no module", raw + module, raw + self.legacy.read_bytes()):
+        verify_embedding(self.binary, guest, execution, validation)
+        for bad in (
+            b"no module",
+            raw + module,
+            raw + self.legacy,
+            raw + b"\0asm\1\0\0\0\x00\x01\x00",
+        ):
             with self.subTest(binary=bad):
                 self.binary.write_bytes(bad)
                 with self.assertRaises(ValueError):
-                    verify_embedding(
-                        self.binary, guest, execution, validation, (self.legacy,)
-                    )
+                    verify_embedding(self.binary, guest, execution, validation)
 
     def test_modes_must_reference_the_same_identity(self):
         guest, execution, validation = identity(self.runtime, self.build)
         self.binary.write_bytes(guest.read_bytes())
         for bad in (
             dict(validation, lock_sha256=["0" * 64]),
-            dict(validation, guest=self.legacy.name),
+            dict(validation, guest="forge_execution.wasm"),
             dict(
                 validation,
                 identity=dict(validation["identity"], guest_sha256="0" * 64),
@@ -116,7 +119,7 @@ class UnifiedGuestTests(unittest.TestCase):
         ):
             with self.subTest(validation=bad):
                 with self.assertRaises(ValueError):
-                    verify_embedding(self.binary, guest, execution, bad, (self.legacy,))
+                    verify_embedding(self.binary, guest, execution, bad)
 
 
 if __name__ == "__main__":

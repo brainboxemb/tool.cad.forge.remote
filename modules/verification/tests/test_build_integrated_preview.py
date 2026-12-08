@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from buildctl.wasm_cad import (
     EDITOR_CASES,
+    HISTORICAL_CASES,
     PROJECT_CASES,
     PUBLICATION_CASES,
     PUBLICATION_OUTCOMES,
@@ -31,57 +32,56 @@ from remote_qualification.wasm_editor import (
 )
 
 
+def historical_evidence_fixture():
+    outcomes = [
+        "completed",
+        "denied",
+        "limit_exceeded",
+        "guest_failed",
+        "completed",
+        "completed",
+        "completed",
+        "completed",
+        "guest_failed",
+        "denied",
+        "completed",
+        "completed",
+        "denied",
+    ]
+    rows = []
+    for index, status in enumerate(outcomes):
+        dispatched, delivered = {
+            "completed": (2, 2),
+            "denied": (1, 0),
+            "limit_exceeded": (2, 2),
+            "guest_failed": (0, 0),
+        }[status]
+        native = {"published": False, "stage": {"cleanup_verified": True}}
+        if status == "completed":
+            native.update(saved_file_unchanged=True, reopen={"cleanup_verified": True})
+        else:
+            native["saved"] = False
+        rows.append(
+            {
+                "name": HISTORICAL_CASES[index],
+                "owner_rejection": "stale" if index in (4, 10) else None,
+                "metrics": {
+                    "status": status,
+                    "dispatched": dispatched,
+                    "delivered": delivered,
+                    "attempted": 3 if index == 2 else dispatched,
+                    "sink_failed": False,
+                    "events_dropped": 0,
+                },
+                "native": native,
+            }
+        )
+    return {"result": "passed", "historical_cases_abi": 4, "cases": rows}
+
+
 class IntegratedPreviewTests(unittest.TestCase):
     def test_unified_private_evidence_rejects_missing_or_changed_outcomes(self):
-        def fixture():
-            outcomes = [
-                "completed",
-                "denied",
-                "limit_exceeded",
-                "guest_failed",
-                "completed",
-                "completed",
-                "completed",
-                "completed",
-                "guest_failed",
-                "denied",
-                "completed",
-                "completed",
-                "denied",
-            ]
-            rows = []
-            for index, status in enumerate(outcomes):
-                dispatched, delivered = {
-                    "completed": (2, 2),
-                    "denied": (1, 0),
-                    "limit_exceeded": (2, 2),
-                    "guest_failed": (0, 0),
-                }[status]
-                native = {"published": False, "stage": {"cleanup_verified": True}}
-                if status == "completed":
-                    native.update(
-                        saved_file_unchanged=True, reopen={"cleanup_verified": True}
-                    )
-                else:
-                    native["saved"] = False
-                rows.append(
-                    {
-                        "name": str(index),
-                        "owner_rejection": "stale" if index in (4, 10) else None,
-                        "metrics": {
-                            "status": status,
-                            "dispatched": dispatched,
-                            "delivered": delivered,
-                            "attempted": 3 if index == 2 else dispatched,
-                            "sink_failed": False,
-                            "events_dropped": 0,
-                        },
-                        "native": native,
-                    }
-                )
-            return {"historical_cases_abi": 4, "cases": rows}
-
-        verify_unified_historical_results(fixture())
+        verify_unified_historical_results(historical_evidence_fixture())
         for path, value in (
             (("historical_cases_abi",), 3),
             (("cases",), []),
@@ -98,7 +98,7 @@ class IntegratedPreviewTests(unittest.TestCase):
             (("cases", 10, "metrics", "sink_failed"), True),
         ):
             with self.subTest(path=path):
-                evidence = fixture()
+                evidence = historical_evidence_fixture()
                 target = evidence
                 for key in path[:-1]:
                     target = target[key]
@@ -117,8 +117,6 @@ class IntegratedPreviewTests(unittest.TestCase):
             lock.write_bytes(b"fixture lock")
             guest = runtime / "build/forge_unified.wasm"
             guest.write_bytes(b"\0asm\1\0\0\0fixture guest")
-            (runtime / "build/forge_execution.wasm").write_bytes(b"legacy execution")
-            (runtime / "build/forge_staged_python.wasm").write_bytes(b"legacy fixed")
             binary = root / "remote.exe"
             binary.write_bytes(b"fixture executable" + guest.read_bytes())
             build = {
@@ -194,8 +192,13 @@ class IntegratedPreviewTests(unittest.TestCase):
             )
             screenshot = output / "wasm-editor.png"
             screenshot.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+            private = output / "wasm-cad-results.json"
+            private.write_text(json.dumps(historical_evidence_fixture()))
             proof_file = output / "wasm-cad-verification.json"
             proof = {
+                "historical_cases_abi": 4,
+                "cases": HISTORICAL_CASES,
+                "private_report_sha256": digest(private),
                 "result": "passed",
                 "integrated": True,
                 "platform": "Windows",
@@ -218,6 +221,9 @@ class IntegratedPreviewTests(unittest.TestCase):
                 )
                 for bad in (
                     dict(proof, integrated=False),
+                    dict(proof, historical_cases_abi=3),
+                    dict(proof, cases=[]),
+                    dict(proof, private_report_sha256="wrong"),
                     dict(proof, result="failed"),
                     dict(proof, platform="Linux"),
                     dict(proof, editor_sha256="wrong"),
