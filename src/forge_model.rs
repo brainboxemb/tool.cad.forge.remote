@@ -44,6 +44,8 @@ pub struct ForgeModel{
 
 impl ForgeModel{
     pub fn can_run(&self)->bool{self.runnable}
+    /// Source size is not a trust grant. Only an explicit local isolated Run may use this.
+    pub fn bounded_source(&self)->bool{!self.source.trim().is_empty()&&self.source.len()<=crate::mcp::MAX_SOURCE}
     pub fn as_json(&self)->Value{
         let mut result=self.summary.as_json();
         result["source"]=json!(self.source);

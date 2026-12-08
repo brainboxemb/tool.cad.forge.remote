@@ -39,7 +39,13 @@ impl Editor {
         ui.horizontal_wrapped(|ui| {
             ui.strong(label);
             if self.document.dirty() { ui.label("Modified"); }
-            if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
+            if self.document.ai_origin(){
+                let label=if self.execution.mode().uses_staged_run(){
+                    "AI-originated · Local isolated Run"
+                }else{"AI-originated · Select WASM and Connect to Run"};
+                ui.colored_label(ui.visuals().warn_fg_color,label).on_hover_text(
+                    "Review the source, then click Run yourself. Native and automatic Assistant execution remain blocked. Assistant-authored projects are not yet supported.");
+            }
             ui.label(format!("{} bytes", self.document.source().len()));
         });
         let mut line_action = None;

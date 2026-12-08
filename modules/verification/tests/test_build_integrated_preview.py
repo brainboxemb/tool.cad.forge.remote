@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from buildctl.wasm_cad import (
+    AGENT_EDITOR_CASES,
     EDITOR_CASES,
     HISTORICAL_CASES,
     PROJECT_CASES,
@@ -249,7 +250,27 @@ class IntegratedPreviewTests(unittest.TestCase):
                 json.dumps(
                     {
                         "result": "passed",
-                        "cases": EDITOR_CASES,
+                        "cases": EDITOR_CASES + AGENT_EDITOR_CASES,
+                        "agent_runs": [
+                            {
+                                "case": case,
+                                "model_id": f"model-{index}",
+                                "model_revision": 2 if case == "updated" else 1,
+                                "assistant_origin": True,
+                                "volume_mm3": volume,
+                                "remote_run_denied": True,
+                                "source_preserved": True,
+                                "published": volume is not None,
+                            }
+                            for index, (case, volume) in enumerate(
+                                zip(
+                                    ("created", "updated", "denied"),
+                                    (6, 120, None),
+                                    strict=True,
+                                ),
+                                1,
+                            )
+                        ],
                         "shared_runtime_reused": True,
                         "catalog": [
                             {"height_mm": 10, "read_only_refresh": True},

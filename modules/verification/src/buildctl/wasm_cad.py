@@ -72,6 +72,37 @@ EDITOR_CASES = [
     "local-project-unsaved-helper",
     "local-project-missing-import",
 ]
+AGENT_EDITOR_CASES = [
+    "local-agent-created",
+    "local-agent-updated",
+    "local-agent-denied",
+]
+
+
+def verify_agent_editor(report: dict, integrated: bool) -> None:
+    """Require actual local author-to-run evidence, not just a case name."""
+    rows = report.get("agent_runs", [])
+    if not integrated:
+        if rows:
+            raise ValueError("Unexpected Assistant evidence in non-integrated editor")
+        return
+    if len(rows) != 3:
+        raise ValueError("Incomplete Assistant local Run evidence")
+    for row, name, volume in zip(
+        rows, ("created", "updated", "denied"), (6, 120, None), strict=True
+    ):
+        if (
+            row.get("case") != name
+            or row.get("volume_mm3") != volume
+            or row.get("assistant_origin") is not True
+            or row.get("remote_run_denied") is not True
+            or row.get("source_preserved") is not True
+            or row.get("published") is not (volume is not None)
+            or not str(row.get("model_id", "")).startswith("model-")
+            or type(row.get("model_revision")) is not int
+            or row["model_revision"] < (2 if name == "updated" else 1)
+        ):
+            raise ValueError("Invalid Assistant local Run evidence")
 
 
 def digest(path: Path) -> str:
@@ -792,7 +823,8 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
     editor_evidence = json.loads(editor_report.read_text())
     if (
         editor_evidence["result"] != "passed"
-        or editor_evidence["cases"] != EDITOR_CASES
+        or editor_evidence["cases"]
+        != EDITOR_CASES + (AGENT_EDITOR_CASES if integrated else [])
         or editor_evidence.get("shared_runtime_reused") is not integrated
         or editor_evidence.get("project_ui")
         != {
@@ -802,6 +834,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
         }
     ):
         raise ValueError("Incomplete actual editor Run or project UI qualification")
+    verify_agent_editor(editor_evidence, integrated)
     verify_read_only_refresh(editor_evidence)
     if digest(LOCK) != before or digest(editor) != editor_digest:
         raise ValueError("Qualification changed experimental lock or exact editor")
@@ -896,7 +929,7 @@ def verify_integrated_preview(
         or [r["published"] for r in publication["cases"]] != PUBLICATION_OUTCOMES
         or not all(r["original_preserved"] is True for r in publication["cases"])
         or editor.get("result") != "passed"
-        or editor.get("cases") != EDITOR_CASES
+        or editor.get("cases") != EDITOR_CASES + AGENT_EDITOR_CASES
         or editor.get("shared_runtime_reused") is not True
         or editor.get("project_ui")
         != {
@@ -909,6 +942,7 @@ def verify_integrated_preview(
         .startswith(b"\x89PNG\r\n\x1a\n")
     ):
         raise ValueError("Incomplete actual integrated editor or publication cases")
+    verify_agent_editor(editor, True)
     verify_read_only_refresh(editor)
     embedded = json.loads(
         subprocess.check_output(
