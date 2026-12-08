@@ -824,7 +824,9 @@ def qualify(
                     prior_geometry = execute("inspect.measure")
                     rpc("build.start", error=-32000)
                     assert execute("document.list") == before
-                    state = run("success" if volume is not None else "unknown_or_failed")
+                    state = run(
+                        "success" if volume is not None else "unknown_or_failed"
+                    )
                     selected = state["run_history"]["selected"]
                     assert selected["assistant_origin"] is True
                     assert selected["model_id"] == author["model_id"]
@@ -841,9 +843,7 @@ def qualify(
                         measured = execute("inspect.measure")
                         assert measured["body_count"] == 1
                         assert measured["bodies"][0]["closed"] is True
-                        assert (
-                            abs(measured["bodies"][0]["volume_mm3"] - volume) < 0.001
-                        )
+                        assert abs(measured["bodies"][0]["volume_mm3"] - volume) < 0.001
                         assert selected["runtime"]["status"] == "completed"
                         assert selected["measurement"]["state"] == "available"
                         body = selected["measurement"]["measurement"]["bodies"][0]

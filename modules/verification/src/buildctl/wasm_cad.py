@@ -72,7 +72,11 @@ EDITOR_CASES = [
     "local-project-unsaved-helper",
     "local-project-missing-import",
 ]
-AGENT_EDITOR_CASES = ["local-agent-created", "local-agent-updated", "local-agent-denied"]
+AGENT_EDITOR_CASES = [
+    "local-agent-created",
+    "local-agent-updated",
+    "local-agent-denied",
+]
 
 
 def verify_agent_editor(report: dict, integrated: bool) -> None:
