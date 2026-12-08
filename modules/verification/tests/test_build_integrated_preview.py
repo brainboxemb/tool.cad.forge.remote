@@ -58,9 +58,7 @@ def historical_evidence_fixture():
         }[status]
         native = {"published": False, "stage": {"cleanup_verified": True}}
         if status == "completed":
-            native.update(
-                saved_file_unchanged=True, reopen={"cleanup_verified": True}
-            )
+            native.update(saved_file_unchanged=True, reopen={"cleanup_verified": True})
         else:
             native["saved"] = False
         rows.append(

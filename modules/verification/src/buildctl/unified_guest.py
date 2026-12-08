@@ -77,11 +77,7 @@ def verify_embedding(
     offset = raw.find(magic)
     while offset != -1:
         section = offset + len(magic)
-        if (
-            not start <= offset < end
-            and section < len(raw)
-            and raw[section] <= 13
-        ):
+        if not start <= offset < end and section < len(raw) and raw[section] <= 13:
             raise ValueError("Integrated preview contains another core WASM candidate")
         offset = raw.find(magic, offset + len(magic))
 
