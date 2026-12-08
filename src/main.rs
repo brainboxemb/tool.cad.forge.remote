@@ -68,6 +68,7 @@ struct Editor {
     workspace: Option<PathBuf>,
     capture: capture::Capture,
     rendered_frames: u64,
+    rendered_input: Value,
     #[cfg(feature="incoming-mcp")]
     incoming: incoming_mcp_ui::Incoming,
 }
@@ -120,13 +121,28 @@ impl Default for Editor {
             workspace: None,
             capture: capture::Capture::default(),
             rendered_frames: 0,
+            rendered_input: json!({"pointer_down":false,"pointer_pos":null,"pixels_per_point":1.0}),
             #[cfg(feature="incoming-mcp")]
             incoming: incoming_mcp_ui::Incoming::default(),
         }
     }
 }
 
+// Input and control rectangles must describe the same completed UI frame.
+fn frame_input(ctx: &egui::Context) -> Value {
+    json!({"pointer_down":ctx.input(|i|i.pointer.primary_down()),
+        "pointer_pos":ctx.input(|i|i.pointer.hover_pos().map(|p|[p.x,p.y])),
+        "pixels_per_point":ctx.pixels_per_point()})
+}
+
 impl Editor {
+    fn assistant_native_input(&self) -> Value {
+        #[cfg(feature="incoming-mcp")]
+        { self.incoming.native_input().clone() }
+        #[cfg(not(feature="incoming-mcp"))]
+        { Value::Null }
+    }
+
     fn draft_dirty(&self) -> bool {
         self.parameter_state.dirty()
     }
@@ -148,7 +164,8 @@ impl Editor {
             pending_run_confirm: self.pending_run_confirm,
             parameter_draft_dirty: self.draft_dirty(),
             connected: self.execution.connected(),
-            can_build: self.document.can_build(),
+            can_build: self.document.can_build() || (self.execution.mode().uses_staged_run()
+                && self.document.ai_origin() && self.document.active_model().bounded_source()),
             capture_busy: self.capture.busy(),
             workspace_granted: self.workspace.is_some(),
         }
@@ -178,7 +195,12 @@ impl Editor {
         command.validate(params)?;
         if remote && !self.remote_enabled(command) { return Err("Command requires a local action or an explicit workspace grant".into()); }
         if !self.enabled(command) {
-            return Err(format!("Command disabled: {}", command.id()));
+            let availability=self.command_availability();
+            let reason=if command==Command::Connect{availability.connect_block_reason()}
+                else if matches!(command,Command::SetSource|Command::New|Command::Open|Command::SelectTab|Command::CloseTab|Command::Configure|Command::Mode){availability.source_block_reason()}
+                else{None};
+            return Err(match reason{Some(reason)=>format!("Command disabled: {}. {reason}",command.id()),
+                None=>format!("Command disabled: {}", command.id())});
         }
         Ok(())
     }
@@ -211,6 +233,7 @@ impl Editor {
                 if self.execution.mode().uses_staged_run(){
                     if remote{return Err("Isolated project Run requires local action".into());}
                     let project=self.capture_project_run()?;
+                    if project.is_some()&&self.document.ai_origin(){return Err("Assistant-authored project Run is not yet qualified. Single-file isolated Run is supported.".into());}
                     let model=self.document.active_model();
                     let (run_id,request)=match project{
                         Some(project)=>self.execution.begin_staged_project_run(&model,project)?,
@@ -241,11 +264,13 @@ impl Editor {
                 self.clear_parameters();
                 Ok(json!({"port":port}))
             }
-            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"pointer_down":ctx.input(|i|i.pointer.primary_down()),"pointer_pos":ctx.input(|i|i.pointer.hover_pos().map(|p|[p.x,p.y])),"pixels_per_point":ctx.pixels_per_point(),"dark":self.dark,"file_busy":self.file_pending.is_some(),
+            Command::UiState => Ok(json!({"incoming_mcp":self.incoming_status(),"ai_origin":self.document.ai_origin(),"controls":self.ui_controls,"source_selection":self.source_selection.filter(|(tab,rev,_)|*tab==self.document.active_id()&&*rev==self.document.revision()).map(|(_,_,range)|json!({"anchor":usize::from(range.secondary.index),"cursor":usize::from(range.primary.index)})),"frame":self.rendered_frames,"pointer_down":self.rendered_input["pointer_down"],"pointer_pos":self.rendered_input["pointer_pos"],"pixels_per_point":self.rendered_input["pixels_per_point"],"assistant_native_input":self.assistant_native_input(),"dark":self.dark,"file_busy":self.file_pending.is_some(),
                 "communication":self.trace,"communication_timeline":self.trace_rows.as_json(),"parameters":self.parameter_state.rows(),"parameter_table":self.parameter_state.table(),
                 "parameter_pending":self.parameter_state.draft().map(Draft::pending),"pending_run_confirm":self.pending_run_confirm,
+                "editor_block_reason":self.command_availability().source_block_reason(),
                 "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
+                "validation_busy":self.validation.as_ref().is_some_and(|service|service.busy()),
                 "run_history":run_history_ui::snapshot(&self.document, &self.execution, self.selected_run),
                 "reference_browser":self.reference.snapshot(),
                 "project":self.project_ui_state(),
@@ -279,12 +304,19 @@ impl Editor {
         let label = if command == Command::Connect && self.execution.connected() { "Reconnect" } else { command.label() };
         let enabled = self.local_enabled(command);
         let mut button = egui::Button::new(label);
-        if command == Command::Build && enabled {
+        if enabled && matches!(command, Command::Build | Command::Connect) {
             let (fill, ink) = theme::run_colors(self.dark);
             button = egui::Button::new(egui::RichText::new(label).strong().color(ink))
                 .fill(fill);
         }
-        let response = ui.push_id(command.id(), |ui| ui.add_enabled(enabled, button)).inner;
+        let mut response = ui.push_id(command.id(), |ui| ui.add_enabled(enabled, button)).inner;
+        if !enabled{
+            let availability=self.command_availability();
+            let reason=if command==Command::Connect{availability.connect_block_reason()}
+                else if matches!(command,Command::SetSource|Command::New|Command::Open|Command::SelectTab|Command::CloseTab|Command::Configure|Command::Mode){availability.source_block_reason()}
+                else{None};
+            if let Some(reason)=reason{response=response.on_disabled_hover_text(reason);}
+        }
         self.record_control(command, &response);
         if response.clicked() { self.local_file_action(command, ctx); }
     }
@@ -329,7 +361,7 @@ impl Editor {
             ui.horizontal(|ui|{
                 for (id,label,value) in [("ui.pending_run_cancel","Cancel",1),("ui.pending_run_discard","Discard changes and Run",2)]{
                     let r=ui.button(label);
-                    self.ui_controls.push(json!({"command":id,"enabled":r.enabled(),
+                    self.ui_controls.push(json!({"command":id,"enabled":r.enabled(),"hovered":r.hovered(),
                         "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                     if r.clicked(){action=value;}
                 }
@@ -418,9 +450,10 @@ impl Editor {
                         self.clear_parameters();
                         self.trace.clear(); self.trace_rows=Default::default();
                         self.output = "Applying parameters to a new CAD tab…".into();
+                        self.output_tab=OutputTab::Output; self.dock_expanded=true;
                         if let Err(error)=self.start(work,ctx) {self.output=error;}
                     }
-                    Err(error) => self.output = error,
+                    Err(error) => { self.output = error; self.output_tab=OutputTab::Output; self.dock_expanded=true; }
                 }
             }
         } else {

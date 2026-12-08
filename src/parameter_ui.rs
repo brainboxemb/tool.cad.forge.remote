@@ -18,9 +18,18 @@ pub fn show(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
         let revert = ui.add_enabled(enabled && draft.dirty(), egui::Button::new("Revert pending"));
         record(ui, controls, "ui.parameter_revert", &revert);
         if revert.clicked() { draft.revert(); }
-        if draft.dirty() { ui.label("Not applied to CAD. Apply or Revert to unlock editing; Run asks before discarding."); }
+        let count=draft.pending().len();
+        let ink=if count>0{ui.visuals().warn_fg_color}else{ui.visuals().weak_text_color()};
+        ui.colored_label(ink,format!("{count} pending — not applied to CAD."));
     });
-    if !valid { ui.label("Stale generated design; Run again to refresh."); }
+    // Do not insert/remove a widget ahead of the numeric editor when its draft changes.
+    // egui's auto IDs and keyboard focus must survive the first committed value.
+    let (ink,message)=if !valid{
+        (ui.visuals().warn_fg_color,"The CAD binding is stale. Revert pending, reconnect and Run again before editing.")
+    }else{
+        (ui.visuals().text_color(),"Apply creates a new CAD tab. Revert discards only pending values and unlocks source editing.")
+    };
+    ui.colored_label(ink,message);
     if let Some(table) = snapshot.and_then(|v| Table::from_snapshot(v).ok()) {
         show_table(ui, Some(draft), current, enabled && valid, controls, &table, filter);
         return action;
@@ -38,7 +47,7 @@ pub fn show(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
             if row.editable {
                 let mut value = draft.current_value(&row.name).expect("editable numeric value");
                 let response = ui.push_id(&row.name, |ui| ui.add_enabled(enabled && valid,
-                    egui::DragValue::new(&mut value).speed(0.1))).inner;
+                    egui::DragValue::new(&mut value).speed(0.1).update_while_editing(false).clip_text(true))).inner;
                 record(ui, controls, &format!("ui.parameter.{}", row.name), &response);
                 if response.changed() {
                     if let Some(binding) = current {
@@ -88,7 +97,7 @@ fn show_table(ui: &mut egui::Ui, mut draft: Option<&mut Draft>, current: Option<
                 let mut value = draft.current_value(&row.name).expect("editable numeric value");
                 ui.horizontal(|ui| {
                     let response = ui.push_id(&row.name, |ui| ui.add_enabled(enabled,
-                        egui::DragValue::new(&mut value).speed(0.1))).inner
+                        egui::DragValue::new(&mut value).speed(0.1).update_while_editing(false).clip_text(true))).inner
                         .on_hover_text(format!("Confirmed expression: {}. Numeric draft; Apply creates a new CAD tab.", row.expression));
                     record(ui, controls, &format!("ui.parameter.{}", row.name), &response);
                     if response.changed() {
@@ -98,7 +107,7 @@ fn show_table(ui: &mut egui::Ui, mut draft: Option<&mut Draft>, current: Option<
                             }
                         }
                     }
-                    if draft.pending().contains_key(&row.name) { ui.label("Pending"); }
+                    ui.label(if draft.pending().contains_key(&row.name){"Pending"}else{""});
                 });
             } else { ui.label(&row.expression); }
             ui.label(&row.value);
@@ -112,7 +121,7 @@ fn show_table(ui: &mut egui::Ui, mut draft: Option<&mut Draft>, current: Option<
 
 fn record(ui: &egui::Ui, controls: &mut Vec<Value>, id: &str, response: &egui::Response) {
     if ui.is_rect_visible(response.rect) {
-        controls.push(json!({"command":id,"enabled":response.enabled(),
+        controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
             "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                 "width":response.rect.width(),"height":response.rect.height()}}));
     }

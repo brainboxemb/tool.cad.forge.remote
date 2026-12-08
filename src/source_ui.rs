@@ -32,14 +32,20 @@ impl Editor {
         ui.horizontal(|ui| {
             let status=validation_ui::snapshot(self.validation.as_ref(), &self.document);
             let r=ui.button(validation_ui::label(&status)).on_hover_text("Open Problems for this exact source revision; validation never runs CAD.");
-            self.ui_controls.push(json!({"command":"ui.editor_validation_status","enabled":true,
+            self.ui_controls.push(json!({"command":"ui.editor_validation_status","enabled":true,"hovered":r.hovered(),
                 "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
             if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
         });
         ui.horizontal_wrapped(|ui| {
             ui.strong(label);
             if self.document.dirty() { ui.label("Modified"); }
-            if self.document.ai_origin(){ui.colored_label(ui.visuals().warn_fg_color,"AI-originated · Run blocked");}
+            if self.document.ai_origin(){
+                let label=if self.execution.mode().uses_staged_run(){
+                    "AI-originated · Local isolated Run"
+                }else{"AI-originated · Select WASM and Connect to Run"};
+                ui.colored_label(ui.visuals().warn_fg_color,label).on_hover_text(
+                    "Review the source, then click Run yourself. Native and automatic Assistant execution remain blocked. Assistant-authored projects are not yet supported.");
+            }
             ui.label(format!("{} bytes", self.document.source().len()));
         });
         let mut line_action = None;
@@ -49,7 +55,7 @@ impl Editor {
                                      ("ui.editor_uncomment","Uncomment",Action::Uncomment)] {
                 let response=ui.add_enabled(self.enabled(Command::SetSource) && !self.document.source().is_empty(),egui::Button::new(label))
                     .on_hover_text("Selected lines, or the current line");
-                self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
                     "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                         "width":response.rect.width(),"height":response.rect.height()}}));
                 if response.clicked(){line_action=Some(action);}
@@ -69,7 +75,7 @@ impl Editor {
                                 .on_hover_text("Include or exclude this section in the saved Python source");
                             let id=format!("ui.region.{}",region.start);
                             if ui.is_rect_visible(response.rect){
-                                self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                                self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
                                     "checked":region.enabled,"rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                                         "width":response.rect.width(),"height":response.rect.height()}}));
                             }

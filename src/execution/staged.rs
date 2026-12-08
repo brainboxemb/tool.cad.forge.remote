@@ -14,6 +14,8 @@ const REVOKED:u8=4;
 struct StageBinding {
     id:RunId,
     model:ModelSummary,
+    trusted_source:bool,
+    isolated_single_source:bool,
     source:String,
     project:Option<ProjectInputs>,
     cli:String,
@@ -89,10 +91,13 @@ impl Execution {
 
     fn begin_staged_run(&mut self,model:&ForgeModel,project:Option<ProjectInputs>)->Result<(RunId,StageRequest),String>{
         if self.mode!=Mode::Native&&!self.mode.uses_staged_run(){return Err("Experimental staging requires a desktop CAD connection".into());}
-        let (id,work)=self.begin_model_work(model)?;
+        let isolated_single_source=self.mode.uses_staged_run()&&project.is_none();
+        let (id,work)=if isolated_single_source&&model.bounded_source(){
+            self.begin_authorized_model_work(model)?
+        }else{self.begin_model_work(model)?};
         let Work::Build{cli,port,source,token,..}=work else{unreachable!()};
         if let Some(project)=&project{self.runs.bind_project(id,project.workspace_revision);}
-        let binding=Arc::new(StageBinding{id,model:model.summary.clone(),source,project,cli,port,
+        let binding=Arc::new(StageBinding{id,model:model.summary.clone(),trusted_source:model.can_run(),isolated_single_source,source,project,cli,port,
             desktop:token,deadline:Instant::now()+Duration::from_secs(30),phase:AtomicU8::new(STAGING)});
         self.pending_stage=Some(OwnerStage(binding.clone()));
         Ok((id,StageRequest(binding)))
@@ -143,7 +148,10 @@ impl Execution {
 
 fn check_current(binding:&StageBinding,current:&ForgeModel,now:Instant)->Result<(),&'static str>{
     if now>=binding.deadline{return Err("Staged Run expired before authorization");}
-    if !current.can_run(){return Err("Local Run permission no longer available");}
+    if current.can_run()!=binding.trusted_source||
+        !(current.can_run()||(binding.isolated_single_source&&current.bounded_source())){
+        return Err("Local Run permission no longer available");
+    }
     if current.summary!=binding.model||current.source!=binding.source{
         return Err("Source changed before staged publication");
     }
@@ -196,6 +204,32 @@ mod tests{
         assert!(check_project_context(Some(&project),Some((w.revision(),Some(&root)))).is_err());
         assert!(check_project_context(None,None).is_ok());
     }
+    #[cfg(feature="wasm-run-preview")]
+    #[test]
+    fn assistant_source_only_enters_explicit_isolated_single_source_run(){
+        let mut w=Workspace::default();
+        let id=w.create_model("Agent box","from cbpf import Box\nmodel = Box(20,10,5)",Origin::Assistant).unwrap();
+        w.select(id.0).unwrap();
+        let model=w.active_model();
+        assert!(!model.can_run()&&model.bounded_source());
+        let mut native=connected();
+        assert!(native.begin_model_run(&model).is_err());
+        assert!(native.begin_staged_model_run(&model).is_err());
+        let mut isolated=Execution::default();
+        isolated.set_mode(Mode::WasmPreview).unwrap();
+        isolated.begin_connect().unwrap();
+        isolated.complete(Reply::Connected(Ok(mcp::Token{document_id:"doc".into(),revision:"7".into(),host_build:None}))).unwrap();
+        assert!(isolated.begin_model_run(&model).is_err());
+        let (run,request)=isolated.begin_staged_model_run(&model).unwrap();
+        assert_eq!(isolated.model_run(run).unwrap().summary_json()["assistant_origin"],true);
+        assert!(check_current(&request.0,&model,Instant::now()).is_ok());
+        let updated=w.update_model(id,model.summary.revision,"model = Box(2,3,4)",Origin::Assistant).unwrap();
+        assert!(check_current(&request.0,&updated,Instant::now()).is_err());
+        assert!(check_current(&request.0,&model,request.deadline()).is_err());
+        assert!(isolated.reject_staging(run,"fixture cancellation").is_err());
+        assert!(w.ai_origin()&&!w.can_build());
+    }
+
     #[test]
     fn dropping_owner_revokes_even_an_authorized_request(){
         let mut w=Workspace::default();

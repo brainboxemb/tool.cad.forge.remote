@@ -61,7 +61,7 @@ impl Chat {
             "has_error":snap.error.is_some()||self.message.is_some()})
     }
     pub(super) fn show_connect(&mut self,ui:&mut egui::Ui,controls:&mut Vec<Value>,
-        selected:Option<(PathBuf,Vec<String>)>,external_grant:bool,assistant_grant:bool,model_mode:bool,tools_state:&str){
+        selected:Option<(PathBuf,Vec<String>)>,external_grant:bool,assistant_grant:bool,model_mode:bool,tools_state:&str,block_reason:Option<&'static str>){
         if self.active(){
             if assistant_grant{
                 let scope=if model_mode{"ForgeScript model access"}else{"Read-only source access"};
@@ -74,9 +74,17 @@ impl Chat {
             }
             return;
         }
-        ui.label("Connect to create and edit in-memory ForgeScript models.");
+        ui.strong("Agent connection");
+        ui.label("Connect the selected agent to create and edit in-memory models.");
         let available=self.available(selected.is_some());
-        let r=ui.add_enabled(available&&!external_grant,egui::Button::new("Connect"));
+        if let Some(reason)=block_reason{ui.colored_label(ui.visuals().warn_fg_color,reason);}
+        let enabled=available&&!external_grant&&block_reason.is_none();
+        let mut button=egui::Button::new("Connect selected agent");
+        if enabled{
+            let (fill,ink)=crate::theme::run_colors(ui.visuals().dark_mode);
+            button=egui::Button::new(egui::RichText::new("Connect selected agent").strong().color(ink)).fill(fill);
+        }
+        let r=ui.add_enabled(enabled,button);
         super::record(controls,"ui.assistant_connect",&r);
         if r.clicked(){
             if let Some((executable,arguments))=selected.clone(){

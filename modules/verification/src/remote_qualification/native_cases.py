@@ -1,6 +1,7 @@
 """Shared authored CAD acceptance inventory, independent of the execution route."""
 
 import math
+from collections.abc import Sequence
 
 from . import enum_geometry, s103_geometry
 from .paths import FIXTURES
@@ -140,6 +141,27 @@ def load_cases(
     return cases, negative
 
 
+# The current reviewed grant supports this exact subset only. Other cases
+# remain mandatory in the native route until the common route is qualified.
+NATIVE_PARITY_CASES = ["box", "invalid_dimension", "syntax_error"]
+
+
+def parity_fixtures(flange_contract: dict) -> list[dict]:
+    """Project exact shared source and expectations for the first parity slice."""
+    positive, negative = load_cases(flange_contract)
+    result = []
+    for name in NATIVE_PARITY_CASES:
+        if name in positive:
+            source, volumes = positive[name]
+            result.append(
+                {"name": name, "source": source, "expected_volumes_mm3": volumes}
+            )
+        else:
+            source, code = negative[name]
+            result.append({"name": name, "source": source, "expected_code": code})
+    return result
+
+
 def verify_inventory(cases: dict, negative: dict) -> None:
     """Require the complete disjoint positive and negative case inventory."""
     if (
@@ -156,3 +178,21 @@ def bracket_volume(
     """Calculate the analytic reference volume for the bracket."""
     section = thickness * (length + height - thickness) - 4 * (1 - math.pi / 4)
     return section * width - 2 * math.pi * (diameter / 2) ** 2 * thickness
+
+
+def check_volumes(actual: Sequence[float], expected: Sequence[float]) -> None:
+    """Compare measured and independently expected solid volumes."""
+    actual, expected = sorted(actual), sorted(expected)
+    assert len(actual) == len(expected), (actual, expected)
+    assert all(
+        math.isclose(a, b, rel_tol=1e-6, abs_tol=0.001)
+        for a, b in zip(actual, expected)
+    ), (actual, expected)
+
+
+def check_measure(native: dict, expected: list[float]) -> None:
+    """Check the measured bodies against the expected body inventory."""
+    assert native["body_count"] == len(expected), native
+    assert len(native["bodies"]) == len(expected), native
+    assert all(body["closed"] for body in native["bodies"]), native
+    check_volumes([body["volume_mm3"] for body in native["bodies"]], expected)

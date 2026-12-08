@@ -38,6 +38,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, execution: &Execution,
     let run = view.runs().iter().copied().find(|run| run.id == selected).unwrap_or(initial);
     ui.horizontal_wrapped(|ui| {
         ui.label(format!("{} · source revision {}", run.model.name, run.model.revision));
+        if run.assistant_origin(){ui.colored_label(ui.visuals().warn_fg_color,"Assistant-authored · local isolated Run");}
         if !view.is_current(run) {
             ui.colored_label(ui.visuals().warn_fg_color, "Older source or project workspace revision");
         } else {
@@ -162,7 +163,7 @@ fn observation_state(snapshot: &Value) -> &'static str {
 }
 
 fn record(controls: &mut Vec<Value>, id: &str, response: &egui::Response) {
-    controls.push(json!({"command":id,"enabled":response.enabled(),
+    controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
             "width":response.rect.width(),"height":response.rect.height()}}));
 }

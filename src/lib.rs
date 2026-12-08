@@ -50,6 +50,8 @@ pub mod wasm_preview;
 compile_error!("The experimental WASM Run preview requires Linux or Windows");
 
 #[cfg(feature = "native-runtime")]
+mod cad_parameter_edit;
+#[cfg(feature = "native-runtime")]
 pub mod native;
 
 #[cfg(not(feature = "native-runtime"))]

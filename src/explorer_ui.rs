@@ -85,7 +85,7 @@ impl Editor {
                 ui.horizontal(|ui| {
                     ui.strong("Explorer");
                     let button = ui.button("Hide");
-                    self.ui_controls.push(json!({"command":"ui.explorer_hide","enabled":button.enabled(),
+                    self.ui_controls.push(json!({"command":"ui.explorer_hide","enabled":button.enabled(),"hovered":button.hovered(),
                         "rect":{"x":button.rect.min.x,"y":button.rect.min.y,"width":button.rect.width(),"height":button.rect.height()}}));
                     close = button.clicked();
                 });

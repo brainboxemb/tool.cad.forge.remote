@@ -1123,18 +1123,83 @@ def main() -> None:
             source_before = rpc("editor.get_source")
             original_design = cad("document.revision")
 
-            def enter_width():
-                click_control("ui.parameter.width_mm")
-                subprocess.run(["xdotool", "key", "ctrl+a", "type", "80"], check=True)
-                subprocess.run(["xdotool", "key", "Return"], check=True)
+            def enter_width(value=80):
+                # Require the real click and a newer released-pointer frame before
+                # entering text. A missed input remains a hard fixture failure.
+                click_stable_control(rpc, focus_editor(), "ui.parameter.width_mm")
+                frame = rpc("ui.state")["frame"]
                 wait_for(
                     lambda: rpc("ui.state"),
-                    lambda v: v["parameter_pending"] == {"width_mm": 80},
+                    lambda v: v["frame"] > frame and not v["pointer_down"],
                     10,
                 )
+                subprocess.run(["xdotool", "key", "ctrl+a"], check=True)
+                subprocess.run(
+                    ["xdotool", "type", "--delay", "100", str(value)], check=True
+                )
+                subprocess.run(["xdotool", "key", "Return"], check=True)
+                try:
+                    wait_for(
+                        lambda: rpc("ui.state"),
+                        lambda v: v["parameter_pending"] == {"width_mm": value},
+                        10,
+                    )
+                except TimeoutError:
+                    state = rpc("ui.state")
+                    print(
+                        "Parameter entry failed:",
+                        json.dumps(
+                            {
+                                "pending": state["parameter_pending"],
+                                "block_reason": state["editor_block_reason"],
+                                "controls": [
+                                    c
+                                    for c in state["controls"]
+                                    if c["command"].startswith("ui.parameter")
+                                ],
+                            }
+                        ),
+                        flush=True,
+                    )
+                    screenshot("native-parameter-entry-failure.png")
+                    raise
 
             enter_width()
             assert cad("document.revision") == original_design
+            blocked = rpc("ui.state")["editor_block_reason"]
+            assert "Unapplied parameter changes" in blocked
+            assert "Apply or Revert pending" in blocked
+            if rpc("ui.state")["incoming_mcp"] is not None:
+                click_stable_control(rpc, focus_editor(), "ui.tools_menu")
+                click_stable_control(rpc, focus_editor(), "ui.assistant_dialog")
+                wait_for(
+                    lambda: rpc("ui.state")["incoming_mcp"]["assistant"],
+                    lambda value: value["open"],
+                    15,
+                )
+                click_stable_control(rpc, focus_editor(), "ui.assistant_refresh")
+                wait_for(
+                    lambda: rpc("ui.state")["incoming_mcp"]["assistant"],
+                    lambda value: value["scanned"],
+                    15,
+                )
+                click_stable_control(rpc, focus_editor(), "ui.assistant_agent.codex")
+                wait_for(
+                    lambda: rpc("ui.state"),
+                    lambda value: any(
+                        c["command"] == "ui.assistant_connect" and not c["enabled"]
+                        for c in value["controls"]
+                    ),
+                    15,
+                )
+                assert not rpc("ui.state")["incoming_mcp"]["enabled"]
+                screenshot("native-pending-agent-block.png")
+                click_stable_control(rpc, focus_editor(), "ui.assistant_close")
+                wait_for(
+                    lambda: rpc("ui.state")["incoming_mcp"]["assistant"],
+                    lambda value: not value["open"],
+                    15,
+                )
             # Local Run remains accessible even while the remote build command is guarded.
             click_control("build.start")
             wait_for(lambda: rpc("ui.state"), lambda v: v["pending_run_confirm"], 10)
@@ -1149,9 +1214,21 @@ def main() -> None:
             )
             click_control("ui.dock_toggle")
             wait_for(lambda: rpc("ui.state"), lambda v: not v["dock_expanded"], 10)
+            click_control("ui.parameter_review_global")
+            wait_for(
+                lambda: rpc("ui.state"),
+                lambda v: v["dock_expanded"] and v["output_tab"] == "parameters",
+                10,
+            )
+            assert rpc("ui.state")["parameter_pending"] == {"width_mm": 80}
+            click_control("ui.dock_toggle")
+            wait_for(lambda: rpc("ui.state"), lambda v: not v["dock_expanded"], 10)
             click_control("ui.parameter_revert_global")
             wait_for(
-                lambda: rpc("ui.state"), lambda v: v["parameter_pending"] == {}, 10
+                lambda: rpc("ui.state"),
+                lambda v: v["parameter_pending"] == {}
+                and v["editor_block_reason"] is None,
+                10,
             )
             click_control("ui.dock_toggle")
             wait_for(lambda: rpc("ui.state"), lambda v: v["dock_expanded"], 10)
@@ -1204,15 +1281,14 @@ def main() -> None:
                 },
             )
             assert rpc("ui.state")["parameter_pending"] == {}
-            # Discard-and-Run is verified against the unchanged Python input (width 60).
-            click_control("ui.parameter.width_mm")
-            subprocess.run(["xdotool", "key", "ctrl+a", "type", "90"], check=True)
-            subprocess.run(["xdotool", "key", "Return"], check=True)
+            # Apply now exposes progress/output. Explicitly return to Parameters.
+            assert rpc("ui.state")["output_tab"] == "output"
+            click_stable_control(rpc, focus_editor(), "ui.parameters_tab")
             wait_for(
-                lambda: rpc("ui.state"),
-                lambda v: v["parameter_pending"] == {"width_mm": 90},
-                10,
+                lambda: rpc("ui.state"), lambda v: v["output_tab"] == "parameters", 10
             )
+            # Discard-and-Run is verified against the unchanged Python input (width 60).
+            enter_width(90)
             click_control("build.start")
             wait_for(lambda: rpc("ui.state"), lambda v: v["pending_run_confirm"], 10)
             click_control("ui.pending_run_discard")
@@ -1388,6 +1464,8 @@ def main() -> None:
             evidence["pending_recovery"] = {
                 "cancel_preserved": True,
                 "collapsed_revert": True,
+                "collapsed_review": True,
+                "explicit_editor_block_reason": True,
                 "discard_run": True,
                 "prior_cad_preserved": True,
             }
@@ -1702,6 +1780,27 @@ def main() -> None:
                 "wrong_active_document_rejected": True,
                 "no_mutation": True,
             }
+            cad(
+                "engine.execute",
+                {
+                    "command": "document.activate",
+                    "params": {"document_id": current["document_id"]},
+                },
+            )
+            # The disposable host also exercises document-scoped MCP without
+            # launching another SolidCraft desktop or saving/opening a model.
+            from .desktop_transaction_probe import qualify as qualify_transaction
+
+            cad(
+                "engine.execute",
+                {
+                    "command": "document.activate",
+                    "params": {"document_id": initial["document_id"]},
+                },
+            )
+            evidence["desktop_transaction"] = qualify_transaction(
+                cli, cad_port, source_workspace, env, cad
+            )
             cad(
                 "engine.execute",
                 {

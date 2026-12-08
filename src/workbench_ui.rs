@@ -45,6 +45,8 @@ impl eframe::App for Editor {
         let ctx = root.ctx().clone();
         self.rendered_frames += 1;
         self.ui_controls.clear();
+        #[cfg(feature="incoming-mcp")]
+        self.incoming.clear_native_input();
         let host = self.execution.host_build();
         let mut close_about = false;
         let controls = &mut self.ui_controls;
@@ -60,7 +62,7 @@ impl eframe::App for Editor {
                     let close = ui.button("Close");
                     for (id, response) in [("ui.about_copy", &copy), ("ui.about_close", &close)] {
                         if ui.is_rect_visible(response.rect) {
-                            controls.push(json!({"command":id,"enabled":response.enabled(),
+                            controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
                                 "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                                     "width":response.rect.width(),"height":response.rect.height()}}));
                         }
@@ -84,7 +86,8 @@ impl eframe::App for Editor {
                 }
             }
         }
-        egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
+        let bar_frame = egui::Frame::side_top_panel(root.style()).fill(theme::bar_color(self.dark));
+        egui::Panel::top("toolbar").resizable(false).frame(bar_frame).show(root, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
                     self.command_button(ui, Command::New, &ctx);
@@ -137,21 +140,21 @@ impl eframe::App for Editor {
                         self.incoming.menu(ui,&mut self.ui_controls);
                     }
                 }).response;
-                self.ui_controls.push(json!({"command":"ui.tools_menu","enabled":tools.enabled(),
+                self.ui_controls.push(json!({"command":"ui.tools_menu","enabled":tools.enabled(),"hovered":tools.hovered(),
                     "rect":{"x":tools.rect.min.x,"y":tools.rect.min.y,"width":tools.rect.width(),"height":tools.rect.height()}}));
                 let help = ui.menu_button("Help", |ui| {
                     ui.strong("Forge CAD Remote");
                     let reference = ui.button("Forge API reference…");
-                    self.ui_controls.push(json!({"command":"ui.reference_open","enabled":reference.enabled(),
+                    self.ui_controls.push(json!({"command":"ui.reference_open","enabled":reference.enabled(),"hovered":reference.hovered(),
                         "rect":{"x":reference.rect.min.x,"y":reference.rect.min.y,"width":reference.rect.width(),"height":reference.rect.height()}}));
                     if reference.clicked() { self.reference.open(); ui.close(); }
                     let about = ui.button("About…");
-                    self.ui_controls.push(json!({"command":"ui.about","enabled":true,
+                    self.ui_controls.push(json!({"command":"ui.about","enabled":true,"hovered":about.hovered(),
                         "rect":{"x":about.rect.min.x,"y":about.rect.min.y,"width":about.rect.width(),"height":about.rect.height()}}));
                     if about.clicked() { self.about_open = true; ui.close(); }
                     ui.label("See user_manual.md and developer_manual.md in the portable folder.");
                 }).response;
-                self.ui_controls.push(json!({"command":"ui.help_menu","enabled":help.enabled(),
+                self.ui_controls.push(json!({"command":"ui.help_menu","enabled":help.enabled(),"hovered":help.hovered(),
                     "rect":{"x":help.rect.min.x,"y":help.rect.min.y,"width":help.rect.width(),"height":help.rect.height()}}));
                 ui.separator();
                 let response = ui.push_id(Command::Theme.id(), |ui| ui.button(if self.dark { "Light" } else { "Dark" })).inner;
@@ -220,7 +223,8 @@ impl eframe::App for Editor {
             });
         });
         // A persistent status strip is separate from the resizable diagnostics dock.
-        egui::Panel::bottom("status").resizable(false).show(root, |ui| {
+        let bar_frame = egui::Frame::side_top_panel(root.style()).fill(theme::bar_color(self.dark));
+        egui::Panel::bottom("status").resizable(false).frame(bar_frame).show(root, |ui| {
             ui.horizontal(|ui| {
                 let (color,label) = if busy {
                     (ui.visuals().warn_fg_color, "Working")
@@ -248,16 +252,20 @@ impl eframe::App for Editor {
                 }
                 let r=ui.button(validation_label)
                     .on_hover_text("Open Problems for the active model revision; validation never runs CAD.");
-                self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),
+                self.ui_controls.push(json!({"command":"ui.validation_status","enabled":r.enabled(),"hovered":r.hovered(),
                     "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                 if r.clicked(){self.output_tab=OutputTab::Problems;self.dock_expanded=true;}
                 if self.draft_dirty(){
                     let count=self.parameter_state.draft().map_or(0,|d|d.pending().len());
                     ui.separator();
-                    ui.colored_label(ui.visuals().warn_fg_color,format!("{count} pending parameter edit(s)"));
+                    let review=ui.button(egui::RichText::new(format!("{count} pending parameter edit(s)")).color(ui.visuals().warn_fg_color))
+                        .on_hover_text("Open Parameters to inspect and apply the pending values.");
+                    self.ui_controls.push(json!({"command":"ui.parameter_review_global","enabled":review.enabled(),"hovered":review.hovered(),
+                        "rect":{"x":review.rect.min.x,"y":review.rect.min.y,"width":review.rect.width(),"height":review.rect.height()}}));
+                    if review.clicked(){self.output_tab=OutputTab::Parameters;self.dock_expanded=true;}
                     let r=ui.add_enabled(!busy&&!self.close_prompt&&!self.close_approved&&!self.pending_run_confirm,egui::Button::new("Revert pending"))
                         .on_hover_text("Discard unapplied parameter values and unlock source editing. No CAD changes.");
-                    self.ui_controls.push(json!({"command":"ui.parameter_revert_global","enabled":r.enabled(),
+                    self.ui_controls.push(json!({"command":"ui.parameter_revert_global","enabled":r.enabled(),"hovered":r.hovered(),
                         "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                     if r.clicked(){self.parameter_state.revert();}
                 }
@@ -269,8 +277,9 @@ impl eframe::App for Editor {
         // Reserve the Assistant column before laying out document diagnostics.
         #[cfg(feature="incoming-mcp")]
         if !self.close_prompt && !self.close_approved {
-            let blocked=!self.enabled(Command::SetSource);
-            if let Some(id)=self.incoming.show(root,&ctx,&self.document,blocked,&mut self.ui_controls){
+            let block_reason=self.command_availability().source_block_reason();
+            let blocked=block_reason.is_some();
+            if let Some(id)=self.incoming.show(root,&ctx,&self.document,block_reason,&mut self.ui_controls){
                 let result=self.incoming.approve(id,&self.document,blocked)
                     .and_then(|(command,args)|self.execute(command,args,&ctx,false));
                 if result.is_ok(){
@@ -302,7 +311,7 @@ impl eframe::App for Editor {
                 ui.painter().line_segment([center+egui::vec2(-20.0,offset),center+egui::vec2(20.0,offset)],
                     egui::Stroke::new(1.0,ui.visuals().weak_text_color()));
             }
-            self.ui_controls.push(json!({"command":"ui.dock_grip","enabled":true,
+            self.ui_controls.push(json!({"command":"ui.dock_grip","enabled":true,"hovered":drag.hovered(),
                 "rect":{"x":grip.min.x,"y":grip.min.y,"width":grip.width(),"height":grip.height()}}));
             ui.horizontal_wrapped(|ui| {
                 ui.strong("Diagnostics");
@@ -323,14 +332,14 @@ impl eframe::App for Editor {
                         ("Copy output", "ui.copy_output", &self.output)
                     } else { ("Copy communication", "ui.copy_communication", &self.trace) };
                     let response = ui.button(label);
-                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),
+                    self.ui_controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
                         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                             "width":response.rect.width(),"height":response.rect.height()}}));
                     if response.clicked() { ctx.copy_text(text.clone()); }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let response = ui.button(if showing {"Collapse"} else {"Expand"});
-                    self.ui_controls.push(json!({"command":"ui.dock_toggle","enabled":true,
+                    self.ui_controls.push(json!({"command":"ui.dock_toggle","enabled":true,"hovered":response.hovered(),
                         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,"width":response.rect.width(),"height":response.rect.height()}}));
                     toggle |= response.clicked();
                 });
@@ -379,5 +388,6 @@ impl eframe::App for Editor {
         }
         self.show_pending_run(&ctx);
         self.show_close_prompt(&ctx);
+        self.rendered_input = super::frame_input(&ctx);
     }
 }

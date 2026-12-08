@@ -25,7 +25,7 @@ New opent een leeg document, Open opent een of meerdere .py-bestanden als tabs. 
 
 Open het meegeleverde examples/box.py, verbind en klik Run. Verwacht een gesloten box van 20 × 10 × 5 mm (1000 mm³) in een nieuw SolidCraft-tabblad, terwijl het vorige ontwerp behouden blijft. Een succesvolle native Run kan de verbinding behouden; reconnect bij een onzekere fout of gewijzigde CAD-identiteit. De editor vervangt een bestaand CAD-tabblad niet live.
 
-**Native Run is uitsluitend bedoeld voor vertrouwde lokale Python-bron.** Het is geen sandbox. AI-origin Run en generieke WASM CAD-uitvoering zijn nog niet beschikbaar als gekwalificeerde productfunctie. Modelvalidatie is geen toestemming om te bouwen.
+**Native Run is uitsluitend bedoeld voor vertrouwde lokale Python-bron.** Het is geen sandbox. AI-origin Run blijft in Native geblokkeerd. In de experimentele WASM-modus kan de gebruiker een enkel Assistant-model bekijken en lokaal Run kiezen; dezelfde beperkte CAD-grant geldt. Assistant-projecten en automatische of externe Assistant Run blijven geblokkeerd. Modelvalidatie is geen toestemming om te bouwen.
 
 ### Experimentele WASM-uitvoering (geïntegreerde ontwikkelpreview)
 
@@ -103,3 +103,7 @@ File > Open Project loads the specified entry into a normal Python tab and opens
 In the Assistant preview, open `examples/projects/simple_box/cbpf/proj.yml` with File > Open Project. Select the entry `model.py`, then open Problems from the status bar and choose **Validate project**. It checks the entry and reachable imports in the shared isolated Runtime, including unsaved edits in open helper tabs. Save or revert edited project settings first. Revalidate after external file changes. Missing imports and unsupported import patterns are reported locally; no CAD is executed. A valid project does not grant Run or Assistant access.
 
 For catalog models with sibling dependencies, first use Open Folder on the containing catalog root, then Open Project. Relative import patterns stay inside that selected root. The current CBPF S117 preprocessor supports static flat-module imports and ordered directory/wildcard paths, not dynamic or relative package imports. For a package with status `experimental-integrated-preview`, select WASM (experimental), Connect and click Run on the project entry. Try changing Helper.py without saving, returning to model.py and running again. The exact limited CAD operations are the same as the WASM description above; no native fallback. The ordinary portable native/Assistant preview supports project editing and validation, not Run of configured imports. A project with no configured import paths can still use the existing source-only native Run.
+
+### Pending parameters and Assistant connection
+
+Pending numerieke parameterwijzigingen zijn nog niet toegepast op CAD. De statusbalk toont het aantal; klik daarop om Parameters te openen, kies Apply to new CAD tab of Revert pending. De Assistant toont bij de Connect-knop de specifieke reden wanneer modeltoegang niet beschikbaar is. Selecteer eerst de gewenste agent en klik daarna Connect selected agent; read-only en chat-only blijven afzonderlijke keuzes. Apply toont de lopende CAD-actie en het resultaat in Output. De bestaande document- en revisiebeveiliging blijft gelden.

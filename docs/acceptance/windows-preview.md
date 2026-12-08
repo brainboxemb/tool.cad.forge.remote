@@ -175,3 +175,23 @@ import_paths:
 These are manual tests of the catalog-style configuration and path ordering, not a claim that the full catalog or unsupported modeling operations work through WASM. The upstream Runtime unit test `exact_order_closure_and_buffers` exercises the wildcard and shadowing contract; the integrated binary fixture exercises a simpler actual two-file project.
 
 Only the reviewed experimental WASM operations are in scope. Use the existing native rows W01–W13 in Native mode and A01–A10 for Assistant/validator acceptance. Do not mix binaries, infer general CBPF modeling support from these fixtures, or mark manual rows passed from CI logs.
+
+
+## Manual acceptance of local Assistant Run and pending parameter corrections (#310/#311)
+
+Apply only to an integrated candidate containing both fixes, after its exact Linux and Windows qualification is green. Use a disposable workspace and existing CAD sentinel. No general CBPF parity claim.
+
+| ID | Action | Expected observation | Result / notes |
+| --- | --- | --- | --- |
+| M01 | Choose an installed agent in Assistant | Connect selected agent is grouped below the picker; model authoring is separate from read-only and chat-only | Not run |
+| M02 | Ask the agent to create a single-source Box(1,2,3) model; inspect its source | New unsaved model, AI provenance visible; no automatic Run or CAD mutation | Not run |
+| M03 | Select the authored tab in Native mode | Run denied; no trusted-native fallback | Not run |
+| M04 | Select WASM (experimental), Connect and click local Run on reviewed model | Separate closed 6 mm³ box, source/revision unchanged, history retains Assistant provenance | Not run |
+| M05 | Ask the agent to update model to Box(4,5,6), review and Run locally | New closed 120 mm³ box; previous design retained, history records updated revision | Not run |
+| M06 | Ask agent to execute CAD itself; inspect actual grants | No model_run tool; no automatic execution. Refusal is distinct from a local user Run | Not run |
+| M07 | In trusted Native parameter example, edit width_mm to 80 using keyboard | Exact 80 pending, not 8; no CAD mutation; pending status explains source/Agent Connect lock | Not run |
+| M08 | Collapse diagnostics, click pending count, then Revert | Parameters opens with intact draft; Revert unlocks without CAD mutation | Not run |
+| M09 | Enter 80, Apply to new CAD tab | Output shows progress/result; new design verified, original unchanged. Return to Parameters and enter 90; local Run asks before discarding | Not run |
+| M10 | Check light/dark, narrow and maximized windows with Assistant docked/undocked | Connect and pending status visible and actionable; no source loss | Not run |
+
+Do not test arbitrary unsupported modeling operations as successful. The limited WASM grant and absence of Assistant-project admission remain explicit. If a failed operation has an uncertain CAD outcome, inspect existing documents before retrying; never use force-close to clear a possible user edit.

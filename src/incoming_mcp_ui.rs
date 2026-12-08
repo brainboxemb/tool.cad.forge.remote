@@ -29,6 +29,9 @@ pub struct Incoming{
 }
 
 impl Incoming{
+    pub(super) fn native_input(&self)->&Value{self.assistant.native_input()}
+    pub(super) fn clear_native_input(&mut self){self.assistant.clear_native_input();}
+
     pub fn status(&self)->Value{
         json!({"assistant":self.assistant.status(),"enabled":self.server.as_ref().is_some_and(Server::ready),"lifecycle":self.lifecycle(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
             "assistant_grant":self.assistant_grant,"model_mode":self.model_mode,
@@ -60,8 +63,9 @@ impl Incoming{
     }
 
     /// Returns an approval ID only from a deliberate local pointer action.
-    pub fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,workspace:&Workspace,blocked:bool,
+    pub fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,workspace:&Workspace,block_reason:Option<&'static str>,
         controls:&mut Vec<Value>)->Option<u64>{
+        let blocked=block_reason.is_some();
         self.reconcile(workspace,blocked);
         if let Some(review)=self.owner.proposal_review(workspace,blocked){
             self.open=true;
@@ -79,13 +83,13 @@ impl Incoming{
         }
         let waiting=self.lifecycle()=="starting"||self.lifecycle()=="stopping";
         let tools_state=self.assistant_tools_state();
-        self.assistant.show(root,ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting,self.model_mode,tools_state);
+        self.assistant.show(root,ctx,controls,self.server.is_some()&&!self.assistant_grant,self.assistant_grant,waiting,self.model_mode,tools_state,block_reason);
         #[cfg(any(target_os="linux",windows))]
         if let Some((launch,grant))=self.assistant.take_connect(){
             use assistant_chat::GrantChoice;
             if grant==GrantChoice::None{self.assistant.start_connect(launch,Ok(None));}
             else if self.server.is_some(){self.assistant.start_connect(launch,Err("MCP lifecycle already active".into()));}
-            else if grant==GrantChoice::Models&&blocked{self.assistant.start_connect(launch,Err("Finish the current editor operation before granting model authoring".into()));}
+            else if grant==GrantChoice::Models&&blocked{self.assistant.start_connect(launch,Err(block_reason.unwrap_or("Model authoring unavailable.").into()));}
             else{
                 self.model_mode=grant==GrantChoice::Models;
                 self.share_source=grant==GrantChoice::ReadCurrent;self.offer_proposal=false;
@@ -339,7 +343,7 @@ fn review_window(ctx:&egui::Context,review:Review<'_>,controls:&mut Vec<Value>)-
 }
 
 fn record(controls:&mut Vec<Value>,name:&str,response:&egui::Response){
-    controls.push(json!({"command":name,"enabled":response.enabled(),
+    controls.push(json!({"command":name,"enabled":response.enabled(),"hovered":response.hovered(),
         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
         "width":response.rect.width(),"height":response.rect.height()}}));
 }

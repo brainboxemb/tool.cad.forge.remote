@@ -268,4 +268,18 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0295-iteration-accountability.md](changes/0295-iteration-accountability.md) — issue #295, durable active-iteration records and interruptions.
 
+- [0296-host-parameter-edit.md](changes/0296-host-parameter-edit.md) — issue #296, host-owned private parameter edit dispatch.
+
+- [0299-first-native-wasm-parity.md](changes/0299-first-native-wasm-parity.md) — issue #299, first exact shared native parity cases.
+
+- [0301-linux-editor-click.md](changes/0301-linux-editor-click.md) — issue #301, frame-acknowledged Linux editor click and Windows hover observation.
+
+- [0307-teal-dark-palette.md](changes/0307-teal-dark-palette.md) — issue #307, supplied dark workbench colors and contrast.
+
+- [0309-desktop-transaction-probe.md](changes/0309-desktop-transaction-probe.md) — issue #309, fixed real desktop transaction observation.
+
+- [0310-pending-parameters-agent-connect.md](changes/0310-pending-parameters-agent-connect.md) — issue #310, actionable pending parameter and Agent connection UX.
+
+- [0311-local-assistant-run.md](changes/0311-local-assistant-run.md) — issue #311, explicit local isolated single-source Run without removing provenance.
+
 - [0303-unified-runtime-cache.md](changes/0303-unified-runtime-cache.md) — issue #303, distinguish existing shared ABI4 build cache from legacy validation.

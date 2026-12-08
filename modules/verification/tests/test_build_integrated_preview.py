@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from buildctl.wasm_cad import (
+    AGENT_EDITOR_CASES,
     EDITOR_CASES,
     HISTORICAL_CASES,
     PROJECT_CASES,
@@ -15,9 +16,12 @@ from buildctl.wasm_cad import (
     PUBLICATION_OUTCOMES,
     digest,
     verify_integrated_preview,
+    verify_native_parity_results,
     verify_unified_historical_results,
 )
+from remote_qualification import flange_geometry, native_cases
 from remote_qualification.desktop_controls import (
+    click_x11,
     contains_point,
     physical_point,
     press_and_release,
@@ -29,6 +33,7 @@ from remote_qualification.wasm_editor import (
     project_observation,
     read_only_refresh_trace,
     wait_for_connection,
+    wait_for_run_ready,
 )
 
 
@@ -79,7 +84,76 @@ def historical_evidence_fixture():
     return {"result": "passed", "historical_cases_abi": 4, "cases": rows}
 
 
+def parity_evidence_fixture():
+    rows = []
+    for fixture in native_cases.parity_fixtures(flange_geometry.load_contract()):
+        positive = "expected_volumes_mm3" in fixture
+        native = {"published": False, "stage": {"cleanup_verified": True}}
+        metrics = {
+            "status": "completed" if positive else "guest_failed",
+            "dispatched": 2 if positive else 0,
+            "delivered": 2 if positive else 0,
+            "sink_failed": False,
+            "events_dropped": 0,
+        }
+        if positive:
+            native.update(
+                saved_file_unchanged=True,
+                reopen={"cleanup_verified": True},
+                geometry={
+                    "body_count": 1,
+                    "bodies": [{"name": "Box", "closed": True, "volume_mm3": 1000}],
+                },
+            )
+            guest = {
+                "ok": True,
+                "native_calls": 1,
+                "bodies": ["Box"],
+                "volumes_mm3": [1000],
+                "log": {"text": "hello from model"},
+            }
+        else:
+            native["saved"] = False
+            guest = {"diagnostic": {"code": fixture["expected_code"]}}
+        rows.append(
+            {
+                "fixture": fixture,
+                "native": native,
+                "guest": guest,
+                "metrics": metrics,
+                "trace_dropped": 0,
+                "published": False,
+            }
+        )
+    return rows
+
+
 class IntegratedPreviewTests(unittest.TestCase):
+    def test_native_parity_evidence_requires_exact_sources_and_actual_outcomes(self):
+        actual = {"native_parity_cases": parity_evidence_fixture()}
+        self.assertEqual(
+            verify_native_parity_results(actual), native_cases.NATIVE_PARITY_CASES
+        )
+        for path, value in (
+            (("native_parity_cases",), []),
+            (("native_parity_cases", 0, "fixture", "source"), "changed source"),
+            (("native_parity_cases", 0, "native", "geometry", "body_count"), 0),
+            (("native_parity_cases", 0, "guest", "volumes_mm3"), [999]),
+            (("native_parity_cases", 0, "native", "reopen", "cleanup_verified"), False),
+            (("native_parity_cases", 0, "published"), True),
+            (("native_parity_cases", 1, "guest", "diagnostic", "code"), "wrong"),
+            (("native_parity_cases", 2, "metrics", "delivered"), 1),
+            (("native_parity_cases", 2, "native", "saved"), True),
+        ):
+            with self.subTest(path=path):
+                evidence = {"native_parity_cases": parity_evidence_fixture()}
+                target = evidence
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                with self.assertRaises(ValueError):
+                    verify_native_parity_results(evidence)
+
     def test_unified_private_evidence_rejects_missing_or_changed_outcomes(self):
         verify_unified_historical_results(historical_evidence_fixture())
         for path, value in (
@@ -176,7 +250,27 @@ class IntegratedPreviewTests(unittest.TestCase):
                 json.dumps(
                     {
                         "result": "passed",
-                        "cases": EDITOR_CASES,
+                        "cases": EDITOR_CASES + AGENT_EDITOR_CASES,
+                        "agent_runs": [
+                            {
+                                "case": case,
+                                "model_id": f"model-{index}",
+                                "model_revision": 2 if case == "updated" else 1,
+                                "assistant_origin": True,
+                                "volume_mm3": volume,
+                                "remote_run_denied": True,
+                                "source_preserved": True,
+                                "published": volume is not None,
+                            }
+                            for index, (case, volume) in enumerate(
+                                zip(
+                                    ("created", "updated", "denied"),
+                                    (6, 120, None),
+                                    strict=True,
+                                ),
+                                1,
+                            )
+                        ],
                         "shared_runtime_reused": True,
                         "catalog": [
                             {"height_mm": 10, "read_only_refresh": True},
@@ -193,7 +287,14 @@ class IntegratedPreviewTests(unittest.TestCase):
             screenshot = output / "wasm-editor.png"
             screenshot.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
             private = output / "wasm-cad-results.json"
-            private.write_text(json.dumps(historical_evidence_fixture()))
+            private.write_text(
+                json.dumps(
+                    dict(
+                        historical_evidence_fixture(),
+                        native_parity_cases=parity_evidence_fixture(),
+                    )
+                )
+            )
             proof_file = output / "wasm-cad-verification.json"
             proof = {
                 "historical_cases_abi": 4,
@@ -206,6 +307,7 @@ class IntegratedPreviewTests(unittest.TestCase):
                 "editor_sha256": digest(binary),
                 "editor_identity": expected,
                 "project_cases": PROJECT_CASES,
+                "native_parity_cases": native_cases.NATIVE_PARITY_CASES,
                 "publication_cases": PUBLICATION_CASES,
                 "publication_report_sha256": digest(publication),
                 "editor_report_sha256": digest(editor),
@@ -229,6 +331,7 @@ class IntegratedPreviewTests(unittest.TestCase):
                     dict(proof, editor_sha256="wrong"),
                     dict(proof, editor_identity={}),
                     dict(proof, project_cases=[]),
+                    dict(proof, native_parity_cases=[]),
                     dict(proof, publication_cases=[]),
                     dict(proof, desktop_publication="not tested"),
                     dict(proof, editor_report_sha256="wrong"),
@@ -258,6 +361,40 @@ class IntegratedPreviewTests(unittest.TestCase):
 
 
 class LocalControlTests(unittest.TestCase):
+    def test_run_waits_for_pending_validation_and_an_enabled_unique_control(self):
+        control = {"command": "build.start", "enabled": True}
+        frames = iter(
+            [
+                {"validation_busy": True, "controls": [control]},
+                {
+                    "validation_busy": True,
+                    "controls": [dict(control, enabled=False)],
+                },
+                {"validation_busy": False, "controls": [control, control]},
+                {
+                    "validation_busy": False,
+                    "controls": [dict(control, enabled=False)],
+                },
+                {
+                    "frame": 10,
+                    "validation_busy": False,
+                    "validation": {"status": "invalid"},
+                    "controls": [control],
+                },
+                {"frame": 10, "validation_busy": False, "controls": [control]},
+                {
+                    "frame": 11,
+                    "validation_busy": False,
+                    "validation": {"status": "invalid"},
+                    "controls": [control],
+                },
+            ]
+        )
+        with patch("remote_qualification.wasm_editor.time.sleep"):
+            observed = wait_for_run_ready(lambda _: next(frames))
+        self.assertEqual(observed["validation"]["status"], "invalid")
+        self.assertEqual(list(frames), [])
+
     def test_read_only_refresh_trace_rejects_stale_incomplete_or_mutating_trace(self):
         operations = [
             "initialize",
@@ -357,6 +494,24 @@ class LocalControlTests(unittest.TestCase):
                     1,
                 )
 
+    def test_hover_requires_observed_boolean_metadata(self):
+        for invalid in ({}, {"hovered": 1}, {"hovered": "true"}):
+            with self.subTest(invalid=invalid):
+                control = {
+                    "command": "ui.tools_menu",
+                    "enabled": True,
+                    "rect": {"x": 10, "y": 10, "width": 20, "height": 20},
+                    **invalid,
+                }
+
+                def state(_method):
+                    return {"frame": 2, "controls": [control]}
+
+                with self.assertRaisesRegex(
+                    AssertionError, "Missing boolean hover observation"
+                ):
+                    wait_for_hover(state, "ui.tools_menu", (20, 20), 1)
+
     def test_hover_requires_fresh_frame_exact_enabled_target(self):
         rect = {"x": 10, "y": 20, "width": 40, "height": 10}
         control = {
@@ -395,6 +550,98 @@ class LocalControlTests(unittest.TestCase):
         self.assertTrue(contains_point(work, wintypes.POINT(-1, 727)))
         self.assertFalse(contains_point(work, wintypes.POINT(0, 727)))
         self.assertFalse(contains_point(work, wintypes.POINT(-1, 728)))
+
+    def test_x11_click_observes_hover_and_press_before_release(self):
+        control = {
+            "command": "build.start",
+            "enabled": True,
+            "hovered": True,
+            "rect": {"x": 10, "y": 20, "width": 40, "height": 10},
+        }
+        frames = iter(
+            [
+                {"frame": 1, "pixels_per_point": 1.0},
+                {"frame": 2, "controls": [control]},
+                {"frame": 3, "pointer_down": False, "pixels_per_point": 1.0},
+                {"frame": 4, "pointer_down": False},
+                {"frame": 5, "pointer_down": True},
+            ]
+        )
+        events = []
+
+        def observe(_):
+            state = next(frames)
+            events.append(state["frame"])
+            return state
+
+        with (
+            patch("remote_qualification.desktop_controls.time.sleep"),
+            patch(
+                "remote_qualification.desktop_controls.subprocess.run",
+                side_effect=lambda command, **_: events.append(command),
+            ),
+            patch(
+                "remote_qualification.desktop_controls.subprocess.check_output",
+                return_value="42\n",
+            ),
+        ):
+            click_x11(observe, "42", "build.start", (30, 25), 10)
+        self.assertEqual(
+            events,
+            [
+                1,
+                ["xdotool", "mousemove", "--window", "42", "30", "25"],
+                2,
+                3,
+                ["xdotool", "mousedown", "1"],
+                4,
+                5,
+                ["xdotool", "mouseup", "1"],
+            ],
+        )
+
+    def test_native_viewport_press_does_not_use_root_pointer(self):
+        frames = iter(
+            [
+                {"frame": 4, "assistant_native_input": {"pointer_down": True}},
+                {
+                    "frame": 5,
+                    "pointer_down": True,
+                    "assistant_native_input": {"pointer_down": False},
+                },
+                {"frame": 6, "pointer_down": True, "assistant_native_input": None},
+                {
+                    "frame": 7,
+                    "pointer_down": False,
+                    "assistant_native_input": {"pointer_down": True},
+                },
+            ]
+        )
+        with patch("remote_qualification.desktop_controls.time.sleep"):
+            wait_for_button_down(lambda _: next(frames), 4, native=True)
+        self.assertEqual(list(frames), [])
+
+    def test_native_hover_requires_the_actual_native_viewport(self):
+        control = {
+            "command": "ui.assistant_send",
+            "enabled": True,
+            "hovered": True,
+            "rect": {"x": 10, "y": 20, "width": 40, "height": 10},
+        }
+        frames = iter(
+            [
+                {"frame": 2, "controls": [control]},
+                {
+                    "frame": 3,
+                    "controls": [dict(control, viewport="assistant-native")],
+                },
+            ]
+        )
+        with patch("remote_qualification.desktop_controls.time.sleep"):
+            wait_for_hover(
+                lambda _: next(frames), "ui.assistant_send", (30, 25), 1, native=True
+            )
+        self.assertEqual(list(frames), [])
 
     def test_primary_down_requires_a_new_frame_and_observed_press(self):
         frames = iter(
@@ -447,6 +694,25 @@ class LocalControlTests(unittest.TestCase):
         self.assertEqual(len(result["controls"]), 1)
         self.assertNotIn("not for diagnostics", json.dumps(result))
         self.assertTrue(result["project"]["busy"])
+
+    def test_parameter_refresh_failure_retains_actual_hover_metadata(self):
+        control = {
+            "command": "ui.parameter_refresh",
+            "enabled": True,
+            "hovered": False,
+            "rect": {"x": 8, "y": 518, "width": 155, "height": 23},
+        }
+        state = {
+            "frame": 4,
+            "project": {},
+            "explorer": {},
+            "file_busy": False,
+            "output_tab": "parameters",
+            "controls": [control],
+        }
+        self.assertEqual(project_observation(state)["controls"], [control])
+        control["hovered"] = True
+        self.assertEqual(project_observation(state)["controls"], [control])
 
     def test_stable_center_requires_one_enabled_target_on_distinct_frames(self):
         rect = {"x": 10, "y": 20, "width": 40, "height": 10}

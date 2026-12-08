@@ -32,6 +32,7 @@ enum Placement { #[default] Docked, Native }
 pub(super) struct Setup {
     pub(super) open:bool,
     placement:Placement,
+    native_input:Value,
     rows:Option<Vec<Candidate>>,
     pending:Option<Receiver<Vec<Candidate>>>,
     failed:bool,
@@ -51,6 +52,9 @@ impl super::Incoming {
 }
 
 impl Setup {
+    pub(super) fn native_input(&self)->&Value{&self.native_input}
+    pub(super) fn clear_native_input(&mut self){self.native_input=Value::Null;}
+
     pub(super) fn status(&self)->Value {
         let mut result=json!({"open":self.open,"docked":self.placement==Placement::Docked,"scanning":self.pending.is_some(),
             "scanned":self.rows.is_some(),"failed":self.failed,
@@ -96,7 +100,7 @@ impl Setup {
         forge_cad_remote::assistant::connection::executable_supported(&path).then(||(path,row.args.iter().map(|a|(*a).to_owned()).collect()))
     }
 
-    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool,model_mode:bool,tools_state:&str) {
+    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,controls:&mut Vec<Value>,external_grant:bool,assistant_grant:bool,waiting:bool,model_mode:bool,tools_state:&str,block_reason:Option<&'static str>) {
         if let Some(rx)=&self.pending {
             match rx.try_recv(){
                 Ok(rows)=>{
@@ -127,6 +131,7 @@ impl Setup {
         let mut next_placement=placement;
         let was_native=placement==Placement::Native;
         let native_controls_start=controls.len();
+        let mut native_input=Value::Null;
         // The same Setup and Chat state render in exactly one container.
         let mut body=|ui:&mut egui::Ui|{
             ui.horizontal(|ui|{
@@ -148,20 +153,6 @@ impl Setup {
                     }
                 });
             });
-            #[cfg(any(target_os="linux",windows))]
-            {
-                let selected=if self.form.is_none()&&!waiting{self.selected_launch()}else{None};
-                if waiting{ui.label("Waiting for MCP lifecycle…");}
-                #[cfg(windows)]
-                if !waiting&&self.selected.is_some()&&selected.is_none(){ui.label("Select an .exe or an explicit executable profile; .cmd/.bat adapters are not launched through a shell.");}
-                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant,model_mode,tools_state);
-            }
-            #[cfg(not(any(target_os="linux",windows)))]
-            {
-                let connect=ui.add_enabled(false,egui::Button::new("Connect"));
-                super::record(controls,"ui.assistant_connect",&connect);
-                ui.label("Agent connection is not available on this platform yet.");
-            }
             if !active {
             ui.horizontal_wrapped(|ui|{
                 ui.strong("Agent");
@@ -201,6 +192,21 @@ impl Setup {
             }
             ui.small("Profiles are kept for this application session only.");
             }
+            ui.separator();
+            #[cfg(any(target_os="linux",windows))]
+            {
+                let selected=if self.form.is_none()&&!waiting{self.selected_launch()}else{None};
+                if waiting{ui.label("Waiting for MCP lifecycle…");}
+                #[cfg(windows)]
+                if !waiting&&self.selected.is_some()&&selected.is_none(){ui.label("Select an .exe or an explicit executable profile; .cmd/.bat adapters are not launched through a shell.");}
+                self.chat.show_connect(ui,controls,selected,external_grant,assistant_grant,model_mode,tools_state,block_reason);
+            }
+            #[cfg(not(any(target_os="linux",windows)))]
+            {
+                let connect=ui.add_enabled(false,egui::Button::new("Connect"));
+                super::record(controls,"ui.assistant_connect",&connect);
+                ui.label("Agent connection is not available on this platform yet.");
+            }
             #[cfg(any(target_os="linux",windows))]
             self.chat.show(ui,controls);
             if was_native {
@@ -222,6 +228,7 @@ impl Setup {
                 egui::ViewportBuilder::default().with_title("ForgeScript Assistant")
                     .with_inner_size([560.0,580.0]).with_min_inner_size([360.0,400.0]),
                 |ui,_class|{
+                    native_input=crate::frame_input(ui.ctx());
                     if ui.input(|input|input.viewport().close_requested()){
                         open=false;
                         return;
@@ -233,6 +240,7 @@ impl Setup {
                 });
         }
         drop(body);
+        self.native_input=native_input;
         if was_native{
             for control in &mut controls[native_controls_start..]{
                 control["viewport"]=json!("assistant-native");

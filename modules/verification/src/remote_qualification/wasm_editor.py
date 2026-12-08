@@ -2,10 +2,12 @@
 
 import base64
 import json
+import os
 import queue
 import secrets
 import socket
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -53,6 +55,40 @@ def wait_for_connection(
     )
 
 
+def wait_for_run_ready(rpc: Callable[..., dict], seconds: float = 30) -> dict:
+    """Observe quiescent validation before one deliberate local Run click.
+
+    Pending validation may become in-flight between press and release; the
+    shared Runtime owner correctly disables Run during that dispatch. Do not
+    race the debounce or retry a missed click. Include pending work on other
+    open tabs, and do not require a successful validation outcome.
+    """
+    previous_frame = None
+
+    def ready(state):
+        nonlocal previous_frame
+        controls = [
+            c
+            for c in state["controls"]
+            if c["command"] == "build.start" and c["enabled"] is True
+        ]
+        if state["validation_busy"] is not False or len(controls) != 1:
+            previous_frame = None
+            return False
+        frame = state["frame"]
+        if previous_frame is None:
+            previous_frame = frame
+            return False
+        return frame > previous_frame
+
+    return wait(
+        lambda: rpc("ui.state"),
+        ready,
+        seconds,
+        label="local Run ready with validation quiescent",
+    )
+
+
 def read_only_refresh_trace(state: dict) -> bool:
     """Require one completed desktop inspection, not a preceding CAD Run."""
     trace = state["communication_timeline"]
@@ -90,6 +126,8 @@ def project_observation(state: dict) -> dict:
         "ui.project_settings",
         "ui.project_close",
         "ui.problems_tab",
+        "ui.parameters_tab",
+        "ui.parameter_refresh",
         "ui.validate_project",
     }
     return {
@@ -100,6 +138,11 @@ def project_observation(state: dict) -> dict:
         "project": state["project"],
         "explorer": state["explorer"],
         "file_busy": state["file_busy"],
+        "validation_busy": state.get("validation_busy"),
+        "validation": {
+            key: state.get("validation", {}).get(key)
+            for key in ("status", "stage", "revision")
+        },
         "output_tab": state["output_tab"],
         "controls": [
             {
@@ -128,6 +171,8 @@ def retain_editor_failure(rpc: Callable[..., dict], output: Path, phase: str) ->
         ][-100:]
         observation["phase"] = phase
         observation["mode"] = rpc("connection.status")["mode"]
+        build = rpc("build.status")
+        observation["build"] = {"job_id": build["job_id"], "state": build["state"]}
         (output / "wasm-editor-failure.json").write_text(
             json.dumps(observation, indent=2), encoding="utf-8"
         )
@@ -147,6 +192,41 @@ def retain_editor_failure(rpc: Callable[..., dict], output: Path, phase: str) ->
         print(
             f"Editor failure evidence unavailable: {type(error).__name__}", flush=True
         )
+
+
+def prepare_agent_peer(root: Path, launch_env: dict[str, str]) -> Path:
+    """Discover the actual local ACP adapter on both qualification platforms."""
+    prefix = root / "agent-fixture"
+    prefix.mkdir()
+    peer = prefix / "codex-acp"
+    source = (FIXTURES / "acp_local_run_peer.py").read_text(encoding="utf-8")
+    if os.name == "nt":
+        peer = peer.with_suffix(".py")
+        peer.write_text(source, encoding="utf-8")
+        package = prefix / "node_modules" / "@agentclientprotocol" / "codex-acp"
+        (package / "dist").mkdir(parents=True)
+        (prefix / "codex-acp.cmd").write_text("@exit /b 91\n", encoding="utf-8")
+        (package / "package.json").write_text(
+            json.dumps(
+                {
+                    "name": "@agentclientprotocol/codex-acp",
+                    "bin": {"codex-acp": "dist/index.js"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (package / "dist/index.js").write_text(
+            "const { spawn } = require('node:child_process');\n"
+            f"const child = spawn({json.dumps(sys.executable)}, "
+            f"[{json.dumps(str(peer))}], {{stdio: 'inherit', windowsHide: true}});\n"
+            "child.on('exit', code => process.exit(code === null ? 1 : code));\n",
+            encoding="utf-8",
+        )
+    else:
+        peer.write_text(f"#!{sys.executable}\n" + source, encoding="utf-8")
+        peer.chmod(0o700)
+    launch_env["PATH"] = str(prefix) + os.pathsep + launch_env.get("PATH", "")
+    return peer.with_suffix(".authored.json")
 
 
 def qualify(
@@ -199,6 +279,7 @@ def qualify(
         FORGE_REMOTE_CAD_PORT=str(cad_port),
         FORGE_REMOTE_WORKSPACE=str(workspace),
     )
+    authored_marker = prepare_agent_peer(root, launch_env) if integrated else None
     with Path("build/logs/wasm-editor.log").open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
             [str(binary)],
@@ -250,6 +331,13 @@ def qualify(
             def click(name):
                 nonlocal phase
                 phase = name
+                if name == "build.start":
+                    ready = wait_for_run_ready(rpc)
+                    print(
+                        f"Run readiness: frame={ready['frame']} "
+                        f"validation_busy={ready['validation_busy']}",
+                        flush=True,
+                    )
                 print(f"WASM editor local click: {name}", flush=True)
                 click_control(rpc, focus(), name, timeout=20)
 
@@ -286,10 +374,17 @@ def qualify(
             def run(expected):
                 started = time.monotonic()
                 print(f"WASM editor Run expecting {expected}", flush=True)
+                before = rpc("build.status")
+                assert before["state"] != "running", before
+                print(
+                    f"Run before click: job_id={before['job_id']} state={before['state']}",
+                    flush=True,
+                )
                 click("build.start")
                 busy = wait(
                     lambda: rpc("build.status"),
-                    lambda v: v["state"] == "running",
+                    lambda v: v["state"] == "running"
+                    and v["job_id"] == before["job_id"] + 1,
                     15,
                     label="local Run started",
                 )
@@ -676,6 +771,121 @@ def qualify(
             assert "command.request" not in rpc("ui.state")["communication"]
             assert entry.read_bytes() == entry_bytes
             assert helper.read_bytes() == helper_bytes
+            agent_results = []
+            if integrated:
+                connect()
+                before_authoring = execute("document.list")
+                before_job = rpc("build.status")["job_id"]
+                click("ui.tools_menu")
+                click("ui.assistant_dialog")
+                wait(
+                    lambda: rpc("ui.state")["incoming_mcp"]["assistant"],
+                    lambda value: value["open"],
+                )
+                click("ui.assistant_refresh")
+                wait(
+                    lambda: rpc("ui.state")["incoming_mcp"]["assistant"],
+                    lambda value: value["scanned"],
+                )
+                click("ui.assistant_agent.codex")
+                click("ui.assistant_connect")
+                wait(
+                    lambda: rpc("ui.state")["incoming_mcp"],
+                    lambda value: value["assistant"]["chat"]["phase"] == "Ready"
+                    and value["enabled"]
+                    and value["model_mode"],
+                    45,
+                    label="actual ACP model authoring",
+                )
+                assert authored_marker is not None
+                authorship = json.loads(authored_marker.read_text(encoding="utf-8"))
+                assert [row["case"] for row in authorship] == [
+                    "created",
+                    "updated",
+                    "denied",
+                ]
+                assert execute("document.list") == before_authoring
+                assert rpc("build.status")["job_id"] == before_job
+                expected_sources = [
+                    "from cbpf import Box\nmodel = Box(1,2,3)\n",
+                    "from cbpf import Box\nmodel = Box(4,5,6)\n",
+                    "from _forge_host import call\ncall('document.open','{}')\n",
+                ]
+                for author, expected_source, volume in zip(
+                    authorship, expected_sources, (6, 120, None), strict=True
+                ):
+                    tab = int(author["model_id"].removeprefix("model-"))
+                    rpc("editor.select_tab", {"id": tab})
+                    reviewed = rpc("editor.get_source")
+                    assert reviewed["source"] == expected_source
+                    assert rpc("ui.state")["ai_origin"]
+                    before = execute("document.list")
+                    prior = cad("document.revision")
+                    prior_geometry = execute("inspect.measure")
+                    rpc("build.start", error=-32000)
+                    assert execute("document.list") == before
+                    state = run(
+                        "success" if volume is not None else "unknown_or_failed"
+                    )
+                    selected = state["run_history"]["selected"]
+                    assert selected["assistant_origin"] is True
+                    assert selected["model_id"] == author["model_id"]
+                    assert selected["model_revision"] == author["revision"]
+                    assert rpc("editor.get_source") == reviewed
+                    assert rpc("ui.state")["ai_origin"]
+                    if volume is None:
+                        assert execute("document.list") == before
+                        assert cad("document.revision") == prior
+                        assert execute("inspect.measure") == prior_geometry
+                        assert selected["runtime"]["status"] == "denied"
+                        assert selected["measurement"]["state"] == "unavailable"
+                    else:
+                        measured = execute("inspect.measure")
+                        assert measured["body_count"] == 1
+                        assert measured["bodies"][0]["closed"] is True
+                        assert abs(measured["bodies"][0]["volume_mm3"] - volume) < 0.001
+                        assert selected["runtime"]["status"] == "completed"
+                        assert selected["measurement"]["state"] == "available"
+                        body = selected["measurement"]["measurement"]["bodies"][0]
+                        assert abs(body["volume_mm3"] - volume) < 0.001
+                    agent_results.append(
+                        {
+                            "case": author["case"],
+                            "model_id": author["model_id"],
+                            "model_revision": author["revision"],
+                            "assistant_origin": True,
+                            "volume_mm3": volume,
+                            "remote_run_denied": True,
+                            "source_preserved": True,
+                            "published": volume is not None,
+                        }
+                    )
+                click("ui.assistant_disconnect")
+                wait(
+                    lambda: rpc("ui.state")["incoming_mcp"],
+                    lambda value: not value["enabled"]
+                    and not value["assistant"]["chat"]["active"],
+                )
+                click("ui.assistant_close")
+                wait(
+                    lambda: rpc("ui.state")["incoming_mcp"]["assistant"],
+                    lambda value: not value["open"],
+                )
+                # Retain actual Runs-panel evidence for the successful updated source.
+                updated = authorship[1]
+                rpc(
+                    "editor.select_tab",
+                    {"id": int(updated["model_id"].removeprefix("model-"))},
+                )
+                click("ui.runs_tab")
+                wait(
+                    lambda: rpc("ui.state"),
+                    lambda value: value["output_tab"] == "runs"
+                    and value["run_history"]["selected"]["assistant_origin"] is True
+                    and value["run_history"]["selected"]["model_id"]
+                    == updated["model_id"],
+                    label="retained Assistant Run history",
+                )
             focus()
             ticket = rpc("ui.screenshot")
             capture = wait(
@@ -703,7 +913,17 @@ def qualify(
                             "local-project",
                             "local-project-unsaved-helper",
                             "local-project-missing-import",
-                        ],
+                        ]
+                        + (
+                            [
+                                "local-agent-created",
+                                "local-agent-updated",
+                                "local-agent-denied",
+                            ]
+                            if integrated
+                            else []
+                        ),
+                        "agent_runs": agent_results,
                         "catalog": catalog_results,
                         "projects": project_results,
                         "project_ui": project_ui,
