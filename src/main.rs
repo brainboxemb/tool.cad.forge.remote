@@ -329,7 +329,7 @@ impl Editor {
             ui.horizontal(|ui|{
                 for (id,label,value) in [("ui.pending_run_cancel","Cancel",1),("ui.pending_run_discard","Discard changes and Run",2)]{
                     let r=ui.button(label);
-                    self.ui_controls.push(json!({"command":id,"enabled":r.enabled(),
+                    self.ui_controls.push(json!({"command":id,"enabled":r.enabled(),"hovered":r.hovered(),
                         "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                     if r.clicked(){action=value;}
                 }
