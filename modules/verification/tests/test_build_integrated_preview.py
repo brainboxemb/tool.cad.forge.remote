@@ -14,6 +14,7 @@ from buildctl.wasm_cad import (
     PUBLICATION_OUTCOMES,
     digest,
     verify_integrated_preview,
+    verify_unified_historical_results,
 )
 from remote_qualification.desktop_controls import (
     contains_point,
@@ -31,6 +32,80 @@ from remote_qualification.wasm_editor import (
 
 
 class IntegratedPreviewTests(unittest.TestCase):
+    def test_unified_private_evidence_rejects_missing_or_changed_outcomes(self):
+        def fixture():
+            outcomes = [
+                "completed",
+                "denied",
+                "limit_exceeded",
+                "guest_failed",
+                "completed",
+                "completed",
+                "completed",
+                "completed",
+                "guest_failed",
+                "denied",
+                "completed",
+                "completed",
+                "denied",
+            ]
+            rows = []
+            for index, status in enumerate(outcomes):
+                dispatched, delivered = {
+                    "completed": (2, 2),
+                    "denied": (1, 0),
+                    "limit_exceeded": (2, 2),
+                    "guest_failed": (0, 0),
+                }[status]
+                native = {"published": False, "stage": {"cleanup_verified": True}}
+                if status == "completed":
+                    native.update(
+                        saved_file_unchanged=True, reopen={"cleanup_verified": True}
+                    )
+                else:
+                    native["saved"] = False
+                rows.append(
+                    {
+                        "name": str(index),
+                        "owner_rejection": "stale" if index in (4, 10) else None,
+                        "metrics": {
+                            "status": status,
+                            "dispatched": dispatched,
+                            "delivered": delivered,
+                            "attempted": 3 if index == 2 else dispatched,
+                            "sink_failed": False,
+                            "events_dropped": 0,
+                        },
+                        "native": native,
+                    }
+                )
+            return {"historical_cases_abi": 4, "cases": rows}
+
+        verify_unified_historical_results(fixture())
+        for path, value in (
+            (("historical_cases_abi",), 3),
+            (("cases",), []),
+            (("cases", 2, "metrics", "attempted"), 2),
+            (("cases", 2, "metrics", "status"), "completed"),
+            (("cases", 1, "metrics", "delivered"), 1),
+            (("cases", 0, "native", "published"), True),
+            (("cases", 0, "native", "reopen", "cleanup_verified"), False),
+            (("cases", 0, "native", "saved_file_unchanged"), False),
+            (("cases", 1, "native", "saved"), True),
+            (("cases", 4, "owner_rejection"), None),
+            (("cases", 5, "owner_rejection"), "unexpected"),
+            (("cases", 9, "metrics", "events_dropped"), 1),
+            (("cases", 10, "metrics", "sink_failed"), True),
+        ):
+            with self.subTest(path=path):
+                evidence = fixture()
+                target = evidence
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                with self.assertRaises(ValueError):
+                    verify_unified_historical_results(evidence)
+
     def test_exact_integrated_binary_guest_reports_and_platform(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

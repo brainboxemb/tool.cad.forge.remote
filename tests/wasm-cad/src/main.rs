@@ -2,6 +2,7 @@
 mod named;
 mod catalog;
 mod project;
+mod historical;
 use forge_cad_remote::wasm_stage::{BoxInput,BoxStage,StageFailure};
 use forge_wasmtime_probe::{staging::{FixedPythonHost,SourcePythonHost,StagePeer},staged_box::{DesktopBinding,Failure,ReopenedBox,StageCommand}};
 use serde_json::{Value,json};
@@ -39,6 +40,21 @@ fn main(){
             })();
             if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
             fs::write(Path::new(&args[4]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+            result
+        }).unwrap().join().unwrap();
+        if let Err(error)=result{eprintln!("{error}");std::process::exit(1);}
+        return;
+    }
+    if args.first().and_then(|v|v.to_str())==Some("--unified-private"){
+        assert_eq!(args.len(),4,"--unified-private unified module CLI evidence path");
+        let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
+            let module=Path::new(&args[1]);
+            let cli=Path::new(&args[2]);
+            let mut report=json!({"result":"failed","scope":"unified ABI4 private CAD; no desktop publication","cases":[]});
+            let result=historical::qualify(module,cli,&mut report)
+                .and_then(|_|qualify_product(module,cli,&mut report));
+            if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
+            fs::write(Path::new(&args[3]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
             result
         }).unwrap().join().unwrap();
         if let Err(error)=result{eprintln!("{error}");std::process::exit(1);}
