@@ -236,10 +236,15 @@ def qualify(
         assert foreign_revision["revision"] != owned_revision["revision"]
         foreign_geometry = execute("inspect.measure", {}, concurrent)
         assert foreign_geometry["body_count"] == 2
-        assert sorted(b["volume_mm3"] for b in foreign_geometry["bodies"]) == [
-            24.0,
-            60.0,
-        ]
+        assert all(b["closed"] is True for b in foreign_geometry["bodies"])
+        assert all(
+            abs(actual - expected) < 0.001
+            for actual, expected in zip(
+                sorted(b["volume_mm3"] for b in foreign_geometry["bodies"]),
+                (24.0, 60.0),
+                strict=True,
+            )
+        )
         verify_original()
         # This is deliberately an unsupported/negative guard probe. The public
         # Execute schema does not advertise expected_revision. A success is
@@ -262,18 +267,25 @@ def qualify(
                 },
             )
             stale_guard_refused = False
-        except AssertionError:
+        except AssertionError as error:
+            assert len(error.args) == 1 and isinstance(error.args[0], dict)
+            assert error.args[0].get("ok") is False
+            assert isinstance(error.args[0].get("error"), str)
             stale_guard_refused = True
         after_guard = execute("inspect.measure", {}, concurrent)
         if stale_guard_refused:
             assert after_guard == foreign_geometry
         else:
             assert after_guard["body_count"] == 3
-            assert sorted(b["volume_mm3"] for b in after_guard["bodies"]) == [
-                6.0,
-                24.0,
-                60.0,
-            ]
+            assert all(b["closed"] is True for b in after_guard["bodies"])
+            assert all(
+                abs(actual - expected) < 0.001
+                for actual, expected in zip(
+                    sorted(b["volume_mm3"] for b in after_guard["bodies"]),
+                    (6.0, 24.0, 60.0),
+                    strict=True,
+                )
+            )
         verify_original()
         evidence["interleaving"] = {
             "owned_revision": owned_revision["revision"],
@@ -310,7 +322,8 @@ def qualify(
                 "restored checkpoint and removed independent actor geometry"
             )
         row = next(
-            doc for doc in inventory()["documents"]
+            doc
+            for doc in inventory()["documents"]
             if doc["document_id"] == concurrent
         )
         if row["dirty"]:
