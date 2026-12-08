@@ -189,9 +189,7 @@ def qualify(
         evidence["original_preserved"] = True
         evidence["headless_save_open_used"] = False
         evidence["result"] = "observed"
-        evidence["baseline_observation_ms"] = round(
-            (time.monotonic() - started) * 1000
-        )
+        evidence["baseline_observation_ms"] = round((time.monotonic() - started) * 1000)
         # A separate disposable target characterizes interleaving by another
         # authorized desktop actor. Never apply this rollback to a user's work.
         concurrent = execute(
@@ -322,9 +320,7 @@ def qualify(
                 "restored checkpoint and removed independent actor geometry"
             )
         row = next(
-            doc
-            for doc in inventory()["documents"]
-            if doc["document_id"] == concurrent
+            doc for doc in inventory()["documents"] if doc["document_id"] == concurrent
         )
         if row["dirty"]:
             execute(
