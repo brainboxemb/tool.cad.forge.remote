@@ -2,7 +2,9 @@
 
 import json
 import unittest
+from unittest.mock import patch
 
+from remote_qualification.desktop_controls import click_x11
 from remote_qualification.incoming_mcp_ui import assistant_observation
 
 
@@ -64,3 +66,64 @@ class AssistantFailureObservationTests(unittest.TestCase):
         observation = assistant_observation(state, None)
         self.assertIsNone(observation["native_input"])
         self.assertEqual(observation["controls"], [])
+
+    def test_native_click_uses_native_scale_and_press_not_root_input(self):
+        control = {
+            "command": "ui.assistant_send",
+            "enabled": True,
+            "hovered": True,
+            "viewport": "assistant-native",
+            "rect": {"x": 10, "y": 20, "width": 40, "height": 10},
+        }
+        native = {"pointer_down": False, "pixels_per_point": 1.25}
+        frames = iter(
+            [
+                {
+                    "frame": 1,
+                    "pixels_per_point": 1.0,
+                    "assistant_native_input": native,
+                },
+                {"frame": 2, "controls": [dict(control, viewport=None)]},
+                {"frame": 3, "controls": [control]},
+                {"frame": 4, "assistant_native_input": native, "pointer_down": True},
+                {"frame": 5, "assistant_native_input": native, "pointer_down": True},
+                {
+                    "frame": 6,
+                    "assistant_native_input": dict(native, pointer_down=True),
+                    "pointer_down": False,
+                },
+            ]
+        )
+        events = []
+
+        def observe(_):
+            state = next(frames)
+            events.append(state["frame"])
+            return state
+
+        with (
+            patch("remote_qualification.desktop_controls.time.sleep"),
+            patch(
+                "remote_qualification.desktop_controls.subprocess.run",
+                side_effect=lambda command, **_: events.append(command),
+            ),
+            patch(
+                "remote_qualification.desktop_controls.subprocess.check_output",
+                return_value="42\n",
+            ),
+        ):
+            click_x11(observe, "42", "ui.assistant_send", (30, 25), 10, native=True)
+        self.assertEqual(
+            events,
+            [
+                1,
+                ["xdotool", "mousemove", "--window", "42", "38", "31"],
+                2,
+                3,
+                4,
+                ["xdotool", "mousedown", "1"],
+                5,
+                6,
+                ["xdotool", "mouseup", "1"],
+            ],
+        )
