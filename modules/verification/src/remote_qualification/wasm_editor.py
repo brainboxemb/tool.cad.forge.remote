@@ -444,11 +444,39 @@ def qualify(
                     [-20, -15, 0, 20, 15, height],
                 ):
                     assert abs(actual - expected) < 0.00001
+                # Inspect the exact bound published design via the existing UI.
+                # This must not run Python, change the document or enable edits.
+                revision_before_refresh = cad("document.revision")
+                tabs_before_refresh = execute("document.list")
+                click("ui.parameters_tab")
+                click("ui.parameter_refresh")
+
+                def refresh_completed():
+                    state = rpc("ui.state")
+                    if (
+                        rpc("connection.status")["state"] == "connected"
+                        and "parameters.list" in state["communication"]
+                    ):
+                        return state
+                    return None
+
+                refreshed = wait(
+                    refresh_completed,
+                    bool,
+                    label="read-only WASM parameter refresh",
+                )
+                assert refreshed["parameters"] == observed["parameters"]
+                assert refreshed["parameter_pending"] is None
+                assert refreshed["run_history"]["selected"] == retained_catalog
+                assert cad("document.revision") == revision_before_refresh
+                assert execute("document.list") == tabs_before_refresh
+                assert execute("inspect.measure") == geometry_catalog
                 catalog_results.append(
                     {
                         "height_mm": height,
                         "geometry": geometry_catalog,
                         "retained": retained_catalog,
+                        "read_only_refresh": True,
                     }
                 )
             assert catalog_path.read_bytes() == exact

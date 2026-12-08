@@ -21,7 +21,7 @@ for line in sys.stdin:
     elif method == "tools/list":
         names = (["execute", "open", "documents"] if scenario.startswith("native-")
                  else ["forge-preview.status", "forge-preview.build-source"])
-        if scenario.startswith("native-") and scenario != "native-no-version":
+        if scenario.startswith("native-") and scenario not in ("native-no-version", "native-refresh-missing-version"):
             names.append("version")
         if scenario == "missing-tool":
             names.pop()
@@ -36,7 +36,7 @@ for line in sys.stdin:
             else:
                 result = {"structuredContent": {"result": {
                     "version": None if scenario == "native-bad-version" else "0.53.0-fixture",
-                    "commit": "changed-commit" if scenario == "native-publication-changed-build" else "fixture-commit",
+                    "commit": "changed-commit" if (scenario == "native-publication-changed-build" or (scenario == "native-refresh-changed-build" and parameter_read)) else "fixture-commit",
                     "mode": "headless" if scenario == "native-headless-version" else "app"}}}
         elif args["name"] == "open" and scenario.startswith("native-publication-"):
             assert published_path is None

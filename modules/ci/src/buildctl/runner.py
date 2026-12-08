@@ -458,8 +458,8 @@ class Build:
             "wasm-cad-lock", sys.executable, "-m", "buildctl.wasm_cad", action
         )
 
-    def wasm_cad_test(self) -> None:
-        """Run the WASM CAD qualification."""
+    def wasm_cad_test(self, *, private_only: bool = False) -> None:
+        """Run the WASM CAD qualification, optionally stopping before editor build."""
         system = platform.system()
         if system not in {"Linux", "Windows"}:
             raise ValueError("Experimental WASM CAD gate requires Linux or Windows")
@@ -469,6 +469,8 @@ class Build:
         if len(candidates) != 1:
             raise ValueError("Expected one checksum-qualified SolidCraft CLI")
         editor = []
+        if private_only and getattr(self, "wasm_identity", None):
+            raise ValueError("Private gate cannot replace integrated qualification")
         if getattr(self, "wasm_identity", None):
             binary = self._executable("forge-cad-remote")
             if wasm_cad.digest(binary) != self.report.get("artifact_sha256"):
@@ -484,7 +486,7 @@ class Build:
             sys.executable,
             "-m",
             "buildctl.wasm_cad",
-            "test",
+            "private" if private_only else "test",
             str(candidates[0].resolve()),
             *editor,
         )
@@ -518,10 +520,11 @@ class Build:
         self.wasm_cad_test()
 
     def wasm_cad_private_test(self) -> None:
-        """Qualify the Windows private gate without declaring a GUI gate."""
-        if platform.system() != "Windows":
-            raise ValueError("Windows private WASM CAD requires Windows")
-        self.wasm_cad_test()
+        """Qualify private CAD on Linux; preserve the Windows editor identity gate."""
+        system = platform.system()
+        if system not in {"Linux", "Windows"}:
+            raise ValueError("Private WASM CAD requires Linux or Windows")
+        self.wasm_cad_test(private_only=system == "Linux")
 
     def native_test(self) -> None:
         """Qualify the native CAD worker."""

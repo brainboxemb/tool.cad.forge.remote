@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 from buildctl.ci_support import ci_profile, dispatch_profile, prepare_runner
+from buildctl.runner import Build
 
 
 class DispatchTests(unittest.TestCase):
@@ -48,6 +49,21 @@ class DispatchTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 dispatch_profile(self.config, "", "windows-latest")
+
+    def test_private_cad_platform_dispatch(self):
+        for system, private_only in (("Linux", True), ("Windows", False)):
+            with (
+                self.subTest(system=system),
+                patch("buildctl.runner.platform.system", return_value=system),
+            ):
+                build = Mock()
+                Build.wasm_cad_private_test(build)
+                build.wasm_cad_test.assert_called_once_with(private_only=private_only)
+        with patch("buildctl.runner.platform.system", return_value="Darwin"):
+            build = Mock()
+            with self.assertRaises(ValueError):
+                Build.wasm_cad_private_test(build)
+            build.wasm_cad_test.assert_not_called()
 
     def test_only_missing_packages(self):
         config = {

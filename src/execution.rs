@@ -39,6 +39,9 @@ impl Mode {
         #[cfg(not(all(any(target_os="linux",windows),feature="wasm-run-preview")))]
         { false }
     }
+    pub fn supports_parameter_refresh(self)->bool{
+        self==Self::Native||self.uses_staged_run()
+    }
     pub fn label(self)->&'static str{
         match self{
             Self::Native=>"Native",Self::Plugin=>"Plugin",
@@ -68,7 +71,7 @@ pub trait Backend {
     fn connect(&self, mode: Mode, cli: &str, port: u16) -> Result<mcp::Token, String>;
     fn build(&self, mode: Mode, cli: &str, port: u16, source: &str, token: &mcp::Token) -> Result<BuildOutput, String>;
     fn refresh_parameters(&self,_cli:&str,_port:u16,_token:&mcp::Token)->Result<ParameterRefresh,String>{
-        Err("Parameter refresh requires the native runtime".into())
+        Err("Read-only parameter observation unavailable".into())
     }
     fn edit_parameters(&self, _cli: &str, _port: u16, _token: &mcp::Token,
                        _snapshot: &[u8], _draft: &Draft) -> Result<BuildOutput, String> {
@@ -244,7 +247,7 @@ impl Execution {
     /// Only observe the currently bound native document; no implicit selection or mutation.
     pub fn begin_parameter_refresh(&mut self)->Result<Work,String>{
         self.require_idle()?;
-        if self.mode!=Mode::Native{return Err("Refresh requires native mode".into());}
+        if !self.mode.supports_parameter_refresh(){return Err("Refresh requires a bound desktop CAD session".into());}
         let token=self.token.clone().ok_or("Connect before refreshing")?;
         self.pending=Some(Pending::Refresh);
         Ok(Work::RefreshParameters{cli:self.cli.clone(),port:self.port,token})

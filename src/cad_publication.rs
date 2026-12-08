@@ -14,14 +14,26 @@ pub(crate) fn refresh_parameters(cli:&str,port:u16,expected:&Token)->Result<crat
 fn observe_parameters(desktop:&mut Session,expected:&Token)->Result<crate::execution::ParameterRefresh,String>{
     let before=desktop.native_token()?;
     if before.document_id!=expected.document_id{return Err("Active CAD document changed; reconnect before Run. No document modified.".into());}
+    // Keep an observed backend binding when one was available at Connect.
+    // These are host observations, never guest callbacks.
+    let check_build=|desktop:&mut Session|->Result<Option<HostBuild>,String>{
+        let Some(expected_build)=&expected.host_build else{return Ok(None);};
+        let observed=desktop.app_build().ok_or("Desktop version unavailable during parameter refresh")?;
+        if !verified_build_matches(&observed,expected,&expected_build.version){
+            return Err("Desktop build changed during parameter refresh; reconnect.".into());
+        }
+        Ok(Some(observed))
+    };
+    check_build(desktop)?;
     let result=desktop.native_call("parameters.list",json!({"filter":"all"}))?;
+    let observed_build=check_build(desktop)?;
     let mut after=desktop.native_token()?;
     if after.document_id!=before.document_id||after.revision!=before.revision{
         return Err("CAD document changed while reading parameters; reconnect. No document modified.".into());
     }
     let table=result["parameters"].clone();
     crate::parameters::table::Table::from_snapshot(&table)?;
-    after.host_build=expected.host_build.clone();
+    after.host_build=observed_build;
     Ok(crate::execution::ParameterRefresh{token:after,table})
 }
 
@@ -218,6 +230,8 @@ pub(crate) fn qualify_publication(open:impl Fn(&str)->Session){
     assert_eq!(observe_parameters(&mut open("native-refresh-ok"),&old).unwrap().token.revision,"7");
     assert!(observe_parameters(&mut open("native-refresh-stale"),&expected).is_err());
     assert!(observe_parameters(&mut open("native-refresh-invalid"),&expected).is_err());
+    assert!(observe_parameters(&mut open("native-refresh-changed-build"),&expected).is_err());
+    assert!(observe_parameters(&mut open("native-refresh-missing-version"),&expected).is_err());
     let foreign=Token{document_id:"foreign".into(),..expected.clone()};
     assert!(observe_parameters(&mut open("native-refresh-ok"),&foreign).is_err());
 

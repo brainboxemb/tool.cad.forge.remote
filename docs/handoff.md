@@ -1,6 +1,10 @@
 # Developer handoff
 
-Updated 2026-12-07. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
+Updated 2026-12-08. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
+
+## Current Remote convergence (#123)
+
+- PR #287: native strict parameter validation and mandatory explicit staging root qualified on Linux (47920955888); complete existing 44-case private WASM CAD gate green at `b60094b5`, [47922587205](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/47922587205). Headless only, no desktop compilation/publication. Restore fast selection. #288 read-only observation extraction passed fast 47924022184, separate transitional candidate. Maintainer 2026-12-08: Runtime owns trusted read-only SolidCraft MCP inspection and generic transport; CBPF owns modeling. [Runtime #186](https://github.com/brainboxemb/lib.rs.cad.forge.runtime/issues/186) records the consumer contract. No unqualified repin; current limited grant remains until independently proven replacement. Full WASM parity/native retirement not complete.
 
 ## Qualified unified Runtime preview (#280)
 

@@ -93,7 +93,11 @@ impl Session{
                      requests:usize,frames:usize,total_in:usize,schema_budget:SchemaBudget)->Result<Self,Failure>{
         if Instant::now()>=deadline{return Err(Failure::ReadTimeout);}
         let mut command=crate::process::quiet_command(cli);
-        command.args(["mcp","--headless","--structured","--all-tools","--allow-path"]).arg(workspace)
+        // SolidCraft owns typed parameter validation. The explicit root must
+        // resolve successfully; do not silently fall back to its default scope.
+        // Neither flag replaces the existing transaction capability grant.
+        command.args(["mcp","--headless","--structured","--all-tools","--param-check","strict",
+            "--require-allow-path","--allow-path"]).arg(workspace)
             .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
             .env_remove("FORGE_REMOTE_CONTROL_PORT")
             .env_remove("FORGE_REMOTE_MCP_TOKEN")
@@ -504,6 +508,21 @@ fn actual_host(){
     evidence["result"]=json!("passed");
     evidence["scope"]=json!("fixed trusted headless staging; no guest or publication");
     evidence["negative_discard"]=json!(true);
+    // Bypass the test-only BoxInput guard and send an otherwise valid native
+    // request with an unknown field. The pinned engine, not Remote's geometry
+    // policy, must reject it. The bounded transport closes the failed stage.
+    let workspace=tempfile::tempdir().unwrap();
+    let root=crate::cad_publication::canonical_workspace(workspace.path()).unwrap();
+    let deadline=Instant::now()+RUN;
+    let mut native=Session::start(&cli,&root,None,deadline).unwrap();
+    let invalid=native.tool("execute",json!({"command":"solid.box","params":{
+        "length":60,"width":40,"height":10,"corner":[-30,-20,-5],
+        "body_name":BODY,"operation":"new","operaton":"new"}}),Budget::Callback,deadline);
+    assert_eq!(invalid,Err(Failure::RemoteError));
+    assert!(native.peer.reaped&&native.peer.joined&&native.peer.cleanup_ok);
+    assert!(!root.join("named-model.sc").exists());
+    assert!(!super::QUARANTINED.load(std::sync::atomic::Ordering::Acquire));
+    evidence["native_strict_validation"]=json!({"unknown_field_denied":true,"cleanup_verified":true});
     evidence["elapsed_ms"]=json!(started.elapsed().as_millis());
     std::fs::create_dir_all("build").unwrap();
     std::fs::write("build/staging-adapter-evidence.json",evidence.to_string()).unwrap();

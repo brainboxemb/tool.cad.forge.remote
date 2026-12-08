@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Read-only parameter refresh from the bound SolidCraft document also works in WASM preview mode, without Python execution or editing rights (#123).
 - CBPF Step0117 and SolidCraft 0.57.0 qualified integrated preview: exact 160-operation modeling reference, consumer-owned reviewed backend schemas and generic WASM qualification; no new permissions, native fallback or published release (#276).
 - Integrated portable preview candidate: combine the existing native/Assistant desktop and paired project validator with the same opt-in WASM Run for Linux and Windows; require actual editor/publication evidence for the exact packaged binary. No expanded CAD grant or native fallback (#247).
 - Optional local folder Explorer and `cbpf/proj.yml` project settings: browse a directory tree, open Python tabs or an explicit project entry, create an adjacent descriptor, edit ordered relative import patterns in a single Project Settings form, and save with external-change protection. No remote permission grant or automatic execution; local project validation uses the isolated Runtime; actual project Run is qualified for the limited Linux WASM development build only (#268).
