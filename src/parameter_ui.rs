@@ -18,9 +18,10 @@ pub fn show(ui: &mut egui::Ui, draft: &mut Draft, current: Option<&Binding>,
         let revert = ui.add_enabled(enabled && draft.dirty(), egui::Button::new("Revert pending"));
         record(ui, controls, "ui.parameter_revert", &revert);
         if revert.clicked() { draft.revert(); }
-        if draft.dirty() { ui.label("Not applied to CAD. Apply or Revert to unlock editing; Run asks before discarding."); }
+        if draft.dirty() { ui.colored_label(ui.visuals().warn_fg_color,format!("{} pending — not applied to CAD.",draft.pending().len())); }
     });
-    if !valid { ui.label("Stale generated design; Run again to refresh."); }
+    if !valid { ui.colored_label(ui.visuals().warn_fg_color,"The CAD binding is stale. Revert pending, reconnect and Run again before editing."); }
+    else if draft.dirty(){ui.label("Apply creates a new CAD tab. Revert discards only pending values and unlocks source editing.");}
     if let Some(table) = snapshot.and_then(|v| Table::from_snapshot(v).ok()) {
         show_table(ui, Some(draft), current, enabled && valid, controls, &table, filter);
         return action;
