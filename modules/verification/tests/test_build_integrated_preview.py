@@ -31,6 +31,7 @@ from remote_qualification.desktop_controls import (
 from remote_qualification.wasm_editor import (
     project_observation,
     read_only_refresh_trace,
+    run_input_observation,
     wait_for_connection,
     wait_for_run_ready,
 )
@@ -340,6 +341,33 @@ class IntegratedPreviewTests(unittest.TestCase):
 
 
 class LocalControlTests(unittest.TestCase):
+    def test_run_input_history_is_bounded_and_excludes_unexpected_fields(self):
+        secret = "not for diagnostics"
+        observed = {
+            "location": "toolbar",
+            "phase": "response",
+            "enabled": True,
+            "hovered": True,
+            "clicked": False,
+            "pointer_down": True,
+            "validation_busy": True,
+            "validation_in_flight": False,
+            "execution_busy": False,
+            "pending_run_confirm": False,
+            "source": secret,
+        }
+        rows = [
+            {"frame": frame, "state": observed, "credential": secret}
+            for frame in range(40)
+        ]
+        rows.append({"frame": 40, "state": dict(observed, clicked=secret)})
+        result = run_input_observation(rows)
+        self.assertEqual(len(result), 31)
+        self.assertEqual(result[0]["frame"], 9)
+        self.assertEqual(result[-1]["frame"], 39)
+        self.assertNotIn(secret, json.dumps(result))
+        self.assertTrue(result[-1]["state"]["pointer_down"])
+
     def test_run_waits_for_pending_validation_and_an_enabled_unique_control(self):
         control = {"command": "build.start", "enabled": True}
         frames = iter(

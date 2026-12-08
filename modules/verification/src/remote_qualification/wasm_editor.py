@@ -114,6 +114,43 @@ def read_only_refresh_trace(state: dict) -> bool:
     )
 
 
+def run_input_observation(rows: list[dict]) -> list[dict]:
+    """Retain only the bounded typed local Run transition history."""
+    bool_keys = (
+        "enabled",
+        "hovered",
+        "clicked",
+        "pointer_down",
+        "validation_busy",
+        "validation_in_flight",
+        "execution_busy",
+        "pending_run_confirm",
+    )
+    observations = []
+    for row in rows[-32:]:
+        data = row.get("state", {})
+        frame = row.get("frame")
+        if (
+            type(frame) is not int
+            or frame < 0
+            or data.get("location") not in ("menu", "toolbar")
+            or data.get("phase") not in ("response", "after_dispatch")
+            or any(type(data.get(key)) is not bool for key in bool_keys)
+        ):
+            continue
+        observations.append(
+            {
+                "frame": frame,
+                "state": {
+                    "location": data["location"],
+                    "phase": data["phase"],
+                    **{key: data[key] for key in bool_keys},
+                },
+            }
+        )
+    return observations
+
+
 def project_observation(state: dict) -> dict:
     """Bounded fixture diagnostics; exclude source, paths and CAD payloads."""
     names = {
@@ -137,6 +174,7 @@ def project_observation(state: dict) -> dict:
         "explorer": state["explorer"],
         "file_busy": state["file_busy"],
         "validation_busy": state.get("validation_busy"),
+        "run_input_history": run_input_observation(state.get("run_input_history", [])),
         "validation": {
             key: state.get("validation", {}).get(key)
             for key in ("status", "stage", "revision")

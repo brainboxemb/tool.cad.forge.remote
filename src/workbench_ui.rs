@@ -89,8 +89,8 @@ impl eframe::App for Editor {
         egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
-                    self.command_button(ui, Command::New, &ctx);
-                    self.command_button(ui, Command::Open, &ctx);
+                    self.command_button(ui, Command::New, &ctx, "menu");
+                    self.command_button(ui, Command::Open, &ctx, "menu");
                     if ui.add_enabled(self.enabled(Command::Open), egui::Button::new("Open Folder…")).clicked() {
                         ui.close();
                         self.open_explorer_folder(&ctx);
@@ -103,8 +103,8 @@ impl eframe::App for Editor {
                         ui.close();
                         self.create_active_project(&ctx);
                     }
-                    self.command_button(ui, Command::Save, &ctx);
-                    self.command_button(ui, Command::SaveAs, &ctx);
+                    self.command_button(ui, Command::Save, &ctx, "menu");
+                    self.command_button(ui, Command::SaveAs, &ctx, "menu");
                     ui.separator();
                     if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
@@ -132,8 +132,8 @@ impl eframe::App for Editor {
                     }
                 });
                 let tools=ui.menu_button("Tools", |ui| {
-                    self.command_button(ui, Command::Connect, &ctx);
-                    self.command_button(ui, Command::Build, &ctx);
+                    self.command_button(ui, Command::Connect, &ctx, "menu");
+                    self.command_button(ui, Command::Build, &ctx, "menu");
                     #[cfg(feature="incoming-mcp")]
                     if !self.close_prompt && !self.close_approved {
                         self.incoming.menu(ui,&mut self.ui_controls);
@@ -187,17 +187,17 @@ impl eframe::App for Editor {
                 ui.label("Port");
                 let port_changed = ui.add_enabled(self.enabled(Command::Configure), egui::DragValue::new(&mut port).range(1..=65535)).changed();
                 if cli_changed || port_changed { self.ui_command(Command::Configure, json!({"cli":cli,"port":port}), &ctx); }
-                self.command_button(ui, Command::Connect, &ctx);
+                self.command_button(ui, Command::Connect, &ctx, "toolbar");
                 if busy { ui.spinner(); }
                 else if self.execution.connected() {
                     ui.label("Connected").on_hover_text("Last verified desktop. Run rechecks its document and revision.");
                 } else { ui.label("Disconnected"); }
             });
             ui.horizontal(|ui| {
-                self.command_button(ui, Command::New, &ctx);
-                self.command_button(ui, Command::Open, &ctx);
-                self.command_button(ui, Command::Save, &ctx);
-                self.command_button(ui, Command::SaveAs, &ctx);
+                self.command_button(ui, Command::New, &ctx, "toolbar");
+                self.command_button(ui, Command::Open, &ctx, "toolbar");
+                self.command_button(ui, Command::Save, &ctx, "toolbar");
+                self.command_button(ui, Command::SaveAs, &ctx, "toolbar");
                 ui.separator();
                 ui.label("Execution");
                 let mut mode=self.execution.mode();
@@ -218,7 +218,7 @@ impl eframe::App for Editor {
                 if mode!=self.execution.mode(){
                     self.ui_command(Command::Mode,json!({"mode":mode.name()}),&ctx);
                 }
-                self.command_button(ui, Command::Build, &ctx);
+                self.command_button(ui, Command::Build, &ctx, "toolbar");
             });
         });
         // A persistent status strip is separate from the resizable diagnostics dock.

@@ -29,6 +29,7 @@ use forge_cad_remote::communication;
 use forge_cad_remote::{parameters::Draft, parameter_state::ParameterState, file_worker::Action as FileAction};
 
 use eframe::egui;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
@@ -69,12 +70,52 @@ struct Editor {
     capture: capture::Capture,
     rendered_frames: u64,
     rendered_input: Value,
+    run_input_history: RunInputHistory,
     #[cfg(feature="incoming-mcp")]
     incoming: incoming_mcp_ui::Incoming,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OutputTab { Output, Communication, Parameters, Problems, Runs }
+
+// Test-control observation only: bounded, typed input transitions, never model data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+struct RunInputState {
+    location: &'static str,
+    phase: &'static str,
+    enabled: bool,
+    hovered: bool,
+    clicked: bool,
+    pointer_down: bool,
+    validation_busy: bool,
+    validation_in_flight: bool,
+    execution_busy: bool,
+    pending_run_confirm: bool,
+}
+
+#[derive(serde::Serialize)]
+struct RunInputRow {
+    frame: u64,
+    state: RunInputState,
+}
+
+#[derive(Default)]
+struct RunInputHistory {
+    rows: VecDeque<RunInputRow>,
+}
+
+impl RunInputHistory {
+    fn observe(&mut self, frame: u64, state: RunInputState) {
+        // Menu and toolbar may both render; do not treat alternating location
+        // observations with unchanged state as new input transitions.
+        if self.rows.iter().rev().find(|row| row.state.location == state.location)
+            .is_some_and(|row| row.state == state) {
+            return;
+        }
+        if self.rows.len() == 32 { self.rows.pop_front(); }
+        self.rows.push_back(RunInputRow { frame, state });
+    }
+}
 
 impl Default for Editor {
     fn default() -> Self {
@@ -122,6 +163,7 @@ impl Default for Editor {
             capture: capture::Capture::default(),
             rendered_frames: 0,
             rendered_input: json!({"pointer_down":false,"pointer_pos":null,"pixels_per_point":1.0}),
+            run_input_history: Default::default(),
             #[cfg(feature="incoming-mcp")]
             incoming: incoming_mcp_ui::Incoming::default(),
         }
@@ -263,6 +305,7 @@ impl Editor {
                 "editor_docked":true,"dock_expanded":self.dock_expanded,"dock_height":self.dock_height,"close_prompt":self.close_prompt,"close_error":self.close_error,"about_open":self.about_open,
                 "validation":validation_ui::snapshot(self.validation.as_ref(), &self.document),
                 "validation_busy":self.validation.as_ref().is_some_and(|service|service.busy()),
+                "run_input_history":self.run_input_history.rows,
                 "run_history":run_history_ui::snapshot(&self.document, &self.execution, self.selected_run),
                 "reference_browser":self.reference.snapshot(),
                 "project":self.project_ui_state(),
@@ -292,7 +335,20 @@ impl Editor {
             "rect":{"x":response.rect.min.x,"y":response.rect.min.y,"width":response.rect.width(),"height":response.rect.height()}}));
     }
 
-    fn command_button(&mut self, ui: &mut egui::Ui, command: Command, ctx: &egui::Context) {
+    fn observe_run_input(&mut self, response: &egui::Response, ctx: &egui::Context,
+        location: &'static str, phase: &'static str) {
+        if self.control.is_none() { return; }
+        self.run_input_history.observe(self.rendered_frames, RunInputState {
+            location, phase, enabled: response.enabled(), hovered: response.hovered(),
+            clicked: response.clicked(), pointer_down: ctx.input(|i|i.pointer.primary_down()),
+            validation_busy: self.validation.as_ref().is_some_and(|service|service.busy()),
+            validation_in_flight: self.validation.as_ref().is_some_and(|service|service.is_in_flight()),
+            execution_busy: self.execution.busy(), pending_run_confirm: self.pending_run_confirm,
+        });
+    }
+
+    fn command_button(&mut self, ui: &mut egui::Ui, command: Command, ctx: &egui::Context,
+        location: &'static str) {
         let label = if command == Command::Connect && self.execution.connected() { "Reconnect" } else { command.label() };
         let enabled = self.local_enabled(command);
         let mut button = egui::Button::new(label);
@@ -303,7 +359,11 @@ impl Editor {
         }
         let response = ui.push_id(command.id(), |ui| ui.add_enabled(enabled, button)).inner;
         self.record_control(command, &response);
-        if response.clicked() { self.local_file_action(command, ctx); }
+        if command == Command::Build { self.observe_run_input(&response, ctx, location, "response"); }
+        if response.clicked() {
+            self.local_file_action(command, ctx);
+            if command == Command::Build { self.observe_run_input(&response, ctx, location, "after_dispatch"); }
+        }
     }
 
     fn local_file_action(&mut self, command: Command, ctx: &egui::Context) {
@@ -537,6 +597,33 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn run_input_history_keeps_only_recent_real_transitions_per_location() {
+        let state = RunInputState {
+            location: "toolbar", phase: "response", enabled: true, hovered: false,
+            clicked: false, pointer_down: false, validation_busy: false,
+            validation_in_flight: false, execution_busy: false, pending_run_confirm: false,
+        };
+        let menu = RunInputState { location: "menu", ..state };
+        let mut history = RunInputHistory::default();
+        for frame in 1..=4 {
+            history.observe(frame, state);
+            history.observe(frame, menu);
+        }
+        assert_eq!(history.rows.len(), 2);
+        for frame in 5..=44 {
+            history.observe(frame, RunInputState { pointer_down: frame % 2 == 0, ..state });
+        }
+        let clicked = RunInputState { clicked: true, ..state };
+        history.observe(45, clicked);
+        history.observe(45, RunInputState { phase: "after_dispatch", execution_busy: true, ..clicked });
+        assert_eq!(history.rows.len(), 32);
+        assert!(history.rows.front().unwrap().frame > 5);
+        assert!(history.rows[30].state.clicked);
+        assert_eq!(history.rows[31].state.phase, "after_dispatch");
+        assert!(history.rows[31].state.execution_busy);
+    }
+
     #[test]
     fn source_commands_share_revision_and_dirty_guards() {
         let mut editor = Editor::default();
