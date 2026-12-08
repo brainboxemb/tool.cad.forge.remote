@@ -73,7 +73,7 @@ def main():
     for case, source in (
         ("created", "from cbpf import Box\nmodel = Box(1,2,3)\n"),
         ("updated", "from cbpf import Box\nmodel = Box(2,2,2)\n"),
-        ("denied", "from cbpf import Cylinder\nmodel = Cylinder(4,5)\n"),
+        ("denied", "from _forge_host import call\ncall('document.open','{}')\n"),
     ):
         model = tool("model_create", {
             "name": f"Agent {case}", "source": source, "request_id": f"fixture-{case}"

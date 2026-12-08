@@ -84,7 +84,9 @@ def verify_agent_editor(report: dict, integrated: bool) -> None:
         return
     if len(rows) != 3:
         raise ValueError("Incomplete Assistant local Run evidence")
-    for row, name, volume in zip(rows, ("created", "updated", "denied"), (6, 120, None), strict=True):
+    for row, name, volume in zip(
+        rows, ("created", "updated", "denied"), (6, 120, None), strict=True
+    ):
         if (
             row.get("case") != name
             or row.get("volume_mm3") != volume
@@ -817,7 +819,8 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
     editor_evidence = json.loads(editor_report.read_text())
     if (
         editor_evidence["result"] != "passed"
-        or editor_evidence["cases"] != EDITOR_CASES + (AGENT_EDITOR_CASES if integrated else [])
+        or editor_evidence["cases"]
+        != EDITOR_CASES + (AGENT_EDITOR_CASES if integrated else [])
         or editor_evidence.get("shared_runtime_reused") is not integrated
         or editor_evidence.get("project_ui")
         != {

@@ -205,23 +205,25 @@ def prepare_agent_peer(root: Path, launch_env: dict[str, str]) -> Path:
         peer.write_text(source, encoding="utf-8")
         package = prefix / "node_modules" / "@agentclientprotocol" / "codex-acp"
         (package / "dist").mkdir(parents=True)
-        (prefix / "codex-acp.cmd").write_text("@exit /b 91\\n", encoding="utf-8")
+        (prefix / "codex-acp.cmd").write_text("@exit /b 91\n", encoding="utf-8")
         (package / "package.json").write_text(
-            json.dumps({
-                "name": "@agentclientprotocol/codex-acp",
-                "bin": {"codex-acp": "dist/index.js"},
-            }),
+            json.dumps(
+                {
+                    "name": "@agentclientprotocol/codex-acp",
+                    "bin": {"codex-acp": "dist/index.js"},
+                }
+            ),
             encoding="utf-8",
         )
         (package / "dist/index.js").write_text(
-            "const { spawn } = require('node:child_process');\\n"
+            "const { spawn } = require('node:child_process');\n"
             f"const child = spawn({json.dumps(sys.executable)}, "
-            f"[{json.dumps(str(peer))}], {{stdio: 'inherit', windowsHide: true}});\\n"
-            "child.on('exit', code => process.exit(code === null ? 1 : code));\\n",
+            f"[{json.dumps(str(peer))}], {{stdio: 'inherit', windowsHide: true}});\n"
+            "child.on('exit', code => process.exit(code === null ? 1 : code));\n",
             encoding="utf-8",
         )
     else:
-        peer.write_text(f"#!{sys.executable}\\n" + source, encoding="utf-8")
+        peer.write_text(f"#!{sys.executable}\n" + source, encoding="utf-8")
         peer.chmod(0o700)
     launch_env["PATH"] = str(prefix) + os.pathsep + launch_env.get("PATH", "")
     return peer.with_suffix(".authored.json")
@@ -797,13 +799,17 @@ def qualify(
                 )
                 assert authored_marker is not None
                 authorship = json.loads(authored_marker.read_text(encoding="utf-8"))
-                assert [row["case"] for row in authorship] == ["created", "updated", "denied"]
+                assert [row["case"] for row in authorship] == [
+                    "created",
+                    "updated",
+                    "denied",
+                ]
                 assert execute("document.list") == before_authoring
                 assert rpc("build.status")["job_id"] == before_job
                 expected_sources = [
-                    "from cbpf import Box\\nmodel = Box(1,2,3)\\n",
-                    "from cbpf import Box\\nmodel = Box(4,5,6)\\n",
-                    "from cbpf import Cylinder\\nmodel = Cylinder(4,5)\\n",
+                    "from cbpf import Box\nmodel = Box(1,2,3)\n",
+                    "from cbpf import Box\nmodel = Box(4,5,6)\n",
+                    "from _forge_host import call\ncall('document.open','{}')\n",
                 ]
                 for author, expected_source, volume in zip(
                     authorship, expected_sources, (6, 120, None), strict=True
@@ -835,23 +841,25 @@ def qualify(
                         measured = execute("inspect.measure")
                         assert measured["body_count"] == 1
                         assert measured["bodies"][0]["closed"] is True
-                        assert abs(measured["bodies"][0]["volume_mm3"] - volume) < 0.001
+                        assert (
+                            abs(measured["bodies"][0]["volume_mm3"] - volume) < 0.001
+                        )
                         assert selected["runtime"]["status"] == "completed"
                         assert selected["measurement"]["state"] == "available"
-                        assert abs(
-                            selected["measurement"]["measurement"]["bodies"][0]["volume_mm3"]
-                            - volume
-                        ) < 0.001
-                    agent_results.append({
-                        "case": author["case"],
-                        "model_id": author["model_id"],
-                        "model_revision": author["revision"],
-                        "assistant_origin": True,
-                        "volume_mm3": volume,
-                        "remote_run_denied": True,
-                        "source_preserved": True,
-                        "published": volume is not None,
-                    })
+                        body = selected["measurement"]["measurement"]["bodies"][0]
+                        assert abs(body["volume_mm3"] - volume) < 0.001
+                    agent_results.append(
+                        {
+                            "case": author["case"],
+                            "model_id": author["model_id"],
+                            "model_revision": author["revision"],
+                            "assistant_origin": True,
+                            "volume_mm3": volume,
+                            "remote_run_denied": True,
+                            "source_preserved": True,
+                            "published": volume is not None,
+                        }
+                    )
                 click("ui.assistant_disconnect")
                 wait(
                     lambda: rpc("ui.state")["incoming_mcp"],
@@ -890,9 +898,15 @@ def qualify(
                             "local-project",
                             "local-project-unsaved-helper",
                             "local-project-missing-import",
-                        ] + (
-                            ["local-agent-created", "local-agent-updated", "local-agent-denied"]
-                            if integrated else []
+                        ]
+                        + (
+                            [
+                                "local-agent-created",
+                                "local-agent-updated",
+                                "local-agent-denied",
+                            ]
+                            if integrated
+                            else []
                         ),
                         "agent_runs": agent_results,
                         "catalog": catalog_results,
