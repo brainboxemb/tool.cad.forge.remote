@@ -1,16 +1,13 @@
 //! Shared ABI 4 actual project CAD, with a portable Unicode/space workspace.
-use forge_cad_remote::{communication,wasm_contract,wasm_execution::{load_runtime,run_private_project,metrics_json},wasm_stage::NamedStage};
-use forge_wasmtime_probe::project_preprocessor::{prepare,ProjectInput};
+use forge_cad_remote::{communication,wasm_contract,wasm_execution::{run_private_project,metrics_json},wasm_stage::NamedStage};
+use forge_wasmtime_probe::{Runtime,project_preprocessor::{prepare,ProjectInput}};
 use serde_json::{Value,json};
 use std::{collections::BTreeMap,fs,path::{Path,PathBuf},time::{Duration,Instant}};
 
 struct Cleanup(PathBuf);
 impl Drop for Cleanup {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 
-pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
-    let bytes=fs::read(module).map_err(super::string)?;
-    let identity=super::product_identity(module)?;
-    let mut runtime=load_runtime(&bytes,&identity)?;
+pub(super) fn qualify(runtime:&mut Runtime,cli:&Path,report:&mut Value)->Result<(),String>{
     let (grant,schemas)=wasm_contract::editor_reviewed()?;
     let dir=std::env::temp_dir().join(format!("forge project café {}",std::process::id()));
     fs::create_dir(&dir).map_err(super::string)?;
@@ -36,7 +33,7 @@ pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),Strin
         if prepared.files.len()!=2||prepared.source.modules().len()!=1{return Err("Unexpected exact project closure".into());}
         let stage=NamedStage::start(cli,&grant,&schemas).map_err(super::debug)?;
         communication::begin();
-        let (stage,run)=run_private_project(&mut runtime,&prepared.source,name,stage)?;
+        let (stage,run)=run_private_project(runtime,&prepared.source,name,stage)?;
         let trace=communication::finish_snapshot();
         let metrics=metrics_json(&run);
         if !run.completed()||run.metrics.delivered!=2||!stage.ready_to_finish(){
