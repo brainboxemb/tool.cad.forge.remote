@@ -2,7 +2,11 @@
 
 Updated 2026-12-08. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
 
-## Current qualified internal test preview (#305)
+## Latest qualified palette preview (#307)
+
+Combined dark/light [48083201973](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48083201973) green Linux/Windows; [Windows ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48083201973/artifacts/16178444984), [Linux ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48083201973/artifacts/16179632080), exact independent checks in [change 0307](changes/0307-teal-dark-palette.md). Manual acceptance issues #309/#310/#311 remain open and are not included.
+
+## Prior qualified internal test preview (#305)
 
 Integrated run [48070662905](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48070662905), head `8e8bec1d`, exact checkout `be4f86d3d2dc747831b9d516abfb52b99007b631`: Linux, Windows and aggregate green. Both OS: 24 native, 47 private WASM (44 retained + 3/24 exact shared fixtures), nine editor, nine publication and ten validation cases; Assistant 52 Linux / six Windows, totals 151/105. Independent download verification of both same-run packages and separate evidence ZIPs passed archive SHA-256, CRC, all 59 listed file checksums and exact inventory, eight byte-identical evidence files and one exact embedded ABI4 guest per executable. CBPF S117 `ff4778db`, Runtime `dbab968b`, SolidCraft 0.57.0 unchanged. See [#305 evidence](https://github.com/brainboxemb/tool.cad.forge.remote/issues/305#issuecomment-7519105101).
 
