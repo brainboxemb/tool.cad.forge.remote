@@ -265,3 +265,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0291-shared-cad-fixtures.md](changes/0291-shared-cad-fixtures.md) — issue #291, shared native/WASM parity inventory.
 
 - [0293-private-runtime-reuse.md](changes/0293-private-runtime-reuse.md) — issue #293, reuse one product Runtime across private qualification groups.
+
+- [0295-iteration-accountability.md](changes/0295-iteration-accountability.md) — issue #295, durable active-iteration records and interruptions.
