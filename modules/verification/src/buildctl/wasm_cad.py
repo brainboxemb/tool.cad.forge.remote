@@ -12,6 +12,8 @@ import time
 import tomllib
 from pathlib import Path
 
+from remote_qualification import flange_geometry, native_cases
+
 from . import unified_guest
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -392,6 +394,55 @@ def verify_unified_historical_results(actual: dict) -> None:
             raise ValueError(f"Incomplete unified historical evidence: {row['name']}")
 
 
+def verify_native_parity_results(actual: dict) -> list[str]:
+    """Check exact shared fixture identity, independently reopened CAD and diagnostics."""
+    fixtures = native_cases.parity_fixtures(flange_geometry.load_contract())
+    rows = actual.get("native_parity_cases", [])
+    if [row.get("fixture") for row in rows] != fixtures:
+        raise ValueError("Incomplete or changed native parity fixture inventory")
+    for row, fixture in zip(rows, fixtures, strict=True):
+        native, metrics, guest = row["native"], row["metrics"], row["guest"]
+        if (
+            row.get("published") is not False
+            or native.get("published") is not False
+            or native["stage"].get("cleanup_verified") is not True
+            or metrics.get("sink_failed") is not False
+            or metrics.get("events_dropped") != 0
+            or row.get("trace_dropped") != 0
+        ):
+            raise ValueError("Native parity publication or cleanup mismatch")
+        if "expected_volumes_mm3" in fixture:
+            volumes = fixture["expected_volumes_mm3"]
+            geometry = native["geometry"]
+            if (
+                metrics.get("status") != "completed"
+                or metrics.get("delivered") != 2
+                or native.get("saved_file_unchanged") is not True
+                or native["reopen"].get("cleanup_verified") is not True
+                or guest.get("ok") is not True
+                or guest.get("native_calls") != 1
+                or guest.get("bodies") != [b["name"] for b in geometry["bodies"]]
+                or "hello from model" not in guest["log"]["text"]
+            ):
+                raise ValueError("Native parity positive result mismatch")
+            try:
+                native_cases.check_volumes(guest["volumes_mm3"], volumes)
+                native_cases.check_measure(geometry, volumes)
+            except AssertionError as error:
+                raise ValueError(
+                    "Native parity independent geometry mismatch"
+                ) from error
+        elif (
+            metrics.get("status") != "guest_failed"
+            or metrics.get("dispatched") != 0
+            or metrics.get("delivered") != 0
+            or native.get("saved") is not False
+            or guest.get("diagnostic", {}).get("code") != fixture["expected_code"]
+        ):
+            raise ValueError("Native parity negative diagnostic mismatch")
+    return [fixture["name"] for fixture in fixtures]
+
+
 def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -> None:
     """Qualify real isolated WASM CAD, then desktop paths unless private-only."""
     if private_only and editor is not None:
@@ -438,6 +489,13 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
     binary = target / "debug" / f"forge-wasm-cad-qualification{suffix}"
     report = OUTPUT / "wasm-cad-results.json"
     report.unlink(missing_ok=True)
+    parity_input = OUTPUT / "native-parity-input.json"
+    parity_input.write_text(
+        json.dumps(
+            native_cases.parity_fixtures(flange_geometry.load_contract()), indent=2
+        ),
+        encoding="utf-8",
+    )
     started = time.monotonic()
     print(
         f"Private WASM CAD suite starting (budget {PRIVATE_CAD_TIMEOUT_SECONDS}s)",
@@ -450,6 +508,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
             dynamic,
             cli,
             report,
+            parity_input,
             timeout=PRIVATE_CAD_TIMEOUT_SECONDS,
         )
     finally:
@@ -458,6 +517,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
             flush=True,
         )
     actual = json.loads(report.read_text())
+    parity_cases = verify_native_parity_results(actual)
     rows = actual["cases"]
     verify_unified_historical_results(actual)
     expected = HISTORICAL_CASES
@@ -609,6 +669,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
                     "generic_cases": generic_cases,
                     "catalog_cases": catalog_cases,
                     "project_cases": project_cases,
+                    "native_parity_cases": parity_cases,
                     "consumer_sha256": digest(binary),
                     "experimental_lock_sha256": before,
                     "cli_sha256": digest(cli),
@@ -669,6 +730,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
                     "generic_cases": generic_cases,
                     "catalog_cases": catalog_cases,
                     "project_cases": project_cases,
+                    "native_parity_cases": parity_cases,
                     "host_graph": host_graph,
                     "editor_identity": identity,
                     "editor_sha256": digest(editor),
@@ -760,6 +822,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
                 "generic_cases": generic_cases,
                 "catalog_cases": catalog_cases,
                 "project_cases": project_cases,
+                "native_parity_cases": parity_cases,
                 "publication_cases": publication_cases,
                 "publication_report_sha256": digest(publication_report),
                 "editor_report_sha256": digest(editor_report),
@@ -804,6 +867,7 @@ def verify_integrated_preview(
         or proof.get("historical_cases_abi") != 4
         or proof.get("cases") != HISTORICAL_CASES
         or proof.get("project_cases") != PROJECT_CASES
+        or proof.get("native_parity_cases") != native_cases.NATIVE_PARITY_CASES
         or proof.get("publication_cases") != PUBLICATION_CASES
         or proof.get("desktop_publication") == "not tested"
     ):
@@ -818,6 +882,7 @@ def verify_integrated_preview(
             raise ValueError(f"WASM evidence changed: {filename}")
     private = json.loads((output / "wasm-cad-results.json").read_text())
     verify_unified_historical_results(private)
+    verify_native_parity_results(private)
     if (
         private.get("result") != "passed"
         or [row["name"] for row in private["cases"]] != HISTORICAL_CASES

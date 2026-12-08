@@ -15,8 +15,10 @@ from buildctl.wasm_cad import (
     PUBLICATION_OUTCOMES,
     digest,
     verify_integrated_preview,
+    verify_native_parity_results,
     verify_unified_historical_results,
 )
+from remote_qualification import flange_geometry, native_cases
 from remote_qualification.desktop_controls import (
     contains_point,
     physical_point,
@@ -79,7 +81,76 @@ def historical_evidence_fixture():
     return {"result": "passed", "historical_cases_abi": 4, "cases": rows}
 
 
+def parity_evidence_fixture():
+    rows = []
+    for fixture in native_cases.parity_fixtures(flange_geometry.load_contract()):
+        positive = "expected_volumes_mm3" in fixture
+        native = {"published": False, "stage": {"cleanup_verified": True}}
+        metrics = {
+            "status": "completed" if positive else "guest_failed",
+            "dispatched": 2 if positive else 0,
+            "delivered": 2 if positive else 0,
+            "sink_failed": False,
+            "events_dropped": 0,
+        }
+        if positive:
+            native.update(
+                saved_file_unchanged=True,
+                reopen={"cleanup_verified": True},
+                geometry={
+                    "body_count": 1,
+                    "bodies": [{"name": "Box", "closed": True, "volume_mm3": 1000}],
+                },
+            )
+            guest = {
+                "ok": True,
+                "native_calls": 1,
+                "bodies": ["Box"],
+                "volumes_mm3": [1000],
+                "log": {"text": "hello from model"},
+            }
+        else:
+            native["saved"] = False
+            guest = {"diagnostic": {"code": fixture["expected_code"]}}
+        rows.append(
+            {
+                "fixture": fixture,
+                "native": native,
+                "guest": guest,
+                "metrics": metrics,
+                "trace_dropped": 0,
+                "published": False,
+            }
+        )
+    return rows
+
+
 class IntegratedPreviewTests(unittest.TestCase):
+    def test_native_parity_evidence_requires_exact_sources_and_actual_outcomes(self):
+        actual = {"native_parity_cases": parity_evidence_fixture()}
+        self.assertEqual(
+            verify_native_parity_results(actual), native_cases.NATIVE_PARITY_CASES
+        )
+        for path, value in (
+            (("native_parity_cases",), []),
+            (("native_parity_cases", 0, "fixture", "source"), "changed source"),
+            (("native_parity_cases", 0, "native", "geometry", "body_count"), 0),
+            (("native_parity_cases", 0, "guest", "volumes_mm3"), [999]),
+            (("native_parity_cases", 0, "native", "reopen", "cleanup_verified"), False),
+            (("native_parity_cases", 0, "published"), True),
+            (("native_parity_cases", 1, "guest", "diagnostic", "code"), "wrong"),
+            (("native_parity_cases", 2, "metrics", "delivered"), 1),
+            (("native_parity_cases", 2, "native", "saved"), True),
+        ):
+            with self.subTest(path=path):
+                evidence = {"native_parity_cases": parity_evidence_fixture()}
+                target = evidence
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                with self.assertRaises(ValueError):
+                    verify_native_parity_results(evidence)
+
     def test_unified_private_evidence_rejects_missing_or_changed_outcomes(self):
         verify_unified_historical_results(historical_evidence_fixture())
         for path, value in (
@@ -193,7 +264,14 @@ class IntegratedPreviewTests(unittest.TestCase):
             screenshot = output / "wasm-editor.png"
             screenshot.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
             private = output / "wasm-cad-results.json"
-            private.write_text(json.dumps(historical_evidence_fixture()))
+            private.write_text(
+                json.dumps(
+                    dict(
+                        historical_evidence_fixture(),
+                        native_parity_cases=parity_evidence_fixture(),
+                    )
+                )
+            )
             proof_file = output / "wasm-cad-verification.json"
             proof = {
                 "historical_cases_abi": 4,
@@ -206,6 +284,7 @@ class IntegratedPreviewTests(unittest.TestCase):
                 "editor_sha256": digest(binary),
                 "editor_identity": expected,
                 "project_cases": PROJECT_CASES,
+                "native_parity_cases": native_cases.NATIVE_PARITY_CASES,
                 "publication_cases": PUBLICATION_CASES,
                 "publication_report_sha256": digest(publication),
                 "editor_report_sha256": digest(editor),
@@ -229,6 +308,7 @@ class IntegratedPreviewTests(unittest.TestCase):
                     dict(proof, editor_sha256="wrong"),
                     dict(proof, editor_identity={}),
                     dict(proof, project_cases=[]),
+                    dict(proof, native_parity_cases=[]),
                     dict(proof, publication_cases=[]),
                     dict(proof, desktop_publication="not tested"),
                     dict(proof, editor_report_sha256="wrong"),

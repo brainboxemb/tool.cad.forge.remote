@@ -269,3 +269,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0295-iteration-accountability.md](changes/0295-iteration-accountability.md) — issue #295, durable active-iteration records and interruptions.
 
 - [0296-host-parameter-edit.md](changes/0296-host-parameter-edit.md) — issue #296, host-owned private parameter edit dispatch.
+
+- [0299-first-native-wasm-parity.md](changes/0299-first-native-wasm-parity.md) — issue #299, first exact shared native parity cases.
