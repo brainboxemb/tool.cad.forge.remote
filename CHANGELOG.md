@@ -54,7 +54,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
-- Adopt the supplied teal dark workbench palette, green connection status and teal primary Connect/Run actions; preserve existing light colors and control spacing (#307).
+- Adopt the supplied matching teal dark and light workbench palettes, green connection status and teal primary Connect/Run actions; preserve existing control spacing (#307).
 - Integrated preview uses one shared compiled Runtime and one embedded ABI 4 WASM guest for offline validation and experimental CAD Run; verified reuse and smaller portable packages. No separate validation executable, expanded CAD grant or native retirement (#280).
 - Use the existing linked validation library in new portable Assistant and integrated previews, with a single executable and zero-import validation guest. No separate validation worker, no CAD permission or default Run expansion (#157; Linux/Windows qualified).
 - Separate current documentation, historical evidence and application design; clarify independent developer test profiles and current preview limitations (#165).

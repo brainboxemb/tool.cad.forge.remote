@@ -86,7 +86,8 @@ impl eframe::App for Editor {
                 }
             }
         }
-        egui::Panel::top("toolbar").resizable(false).show(root, |ui| {
+        let bar_frame = egui::Frame::side_top_panel(root.style()).fill(theme::bar_color(self.dark));
+        egui::Panel::top("toolbar").resizable(false).frame(bar_frame).show(root, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
                     self.command_button(ui, Command::New, &ctx);
@@ -222,7 +223,8 @@ impl eframe::App for Editor {
             });
         });
         // A persistent status strip is separate from the resizable diagnostics dock.
-        egui::Panel::bottom("status").resizable(false).show(root, |ui| {
+        let bar_frame = egui::Frame::side_top_panel(root.style()).fill(theme::bar_color(self.dark));
+        egui::Panel::bottom("status").resizable(false).frame(bar_frame).show(root, |ui| {
             ui.horizontal(|ui| {
                 let (color,label) = if busy {
                     (ui.visuals().warn_fg_color, "Working")
