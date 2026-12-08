@@ -499,7 +499,9 @@ class StructureTests(unittest.TestCase):
                 self.assertEqual(
                     plan["shared_input_paths"], [".cache/validation-worker-targets"]
                 )
-                self.assertNotIn(".cache/validation-worker-targets", plan["cache_paths"])
+                self.assertNotIn(
+                    ".cache/validation-worker-targets", plan["cache_paths"]
+                )
         legacy = selected("assistant-preview")["shared_input_key"]
         self.assertTrue(legacy)
         self.assertNotEqual(legacy, unified)

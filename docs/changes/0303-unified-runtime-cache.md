@@ -5,3 +5,5 @@ Actual integrated #297 (48044205340) restored exact legacy shared target cache o
 Use the existing shared input path and Actions key output. Distinguish the ABI4 guest+host build family with one optional configured action list and a fixed variant in the identity hash. Legacy keys remain byte-identical. All real integrated and standalone CAD profiles share the ABI4 key for exact Runtime/toolchain/OS/arch; ordinary fast has none. Preserve Cargo fingerprints, fresh exact guest manifest/hash, all upstream Runtime tests, real CAD/GUI/owner acceptance, locks, permissions and shared workflow. No new cache system, no cache of qualification reports.
 
 Qualification: actual existing Linux wasm-cad-private, 44/44 regression IDs at unchanged DEV baseline; compare cold/warm on same PR ref, retain actual command timing and exact evidence. No merge or performance claim until measured. Keep #297 integrated retry independent.
+
+Initial run 48050872067 failed only Ruff formatting of the new assertion; applied exact formatter line-wrap diff. Retain the failed gate.
