@@ -112,7 +112,7 @@ fn show_table(ui: &mut egui::Ui, mut draft: Option<&mut Draft>, current: Option<
 
 fn record(ui: &egui::Ui, controls: &mut Vec<Value>, id: &str, response: &egui::Response) {
     if ui.is_rect_visible(response.rect) {
-        controls.push(json!({"command":id,"enabled":response.enabled(),
+        controls.push(json!({"command":id,"enabled":response.enabled(),"hovered":response.hovered(),
             "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
                 "width":response.rect.width(),"height":response.rect.height()}}));
     }

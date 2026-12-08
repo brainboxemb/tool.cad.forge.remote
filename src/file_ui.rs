@@ -97,18 +97,18 @@ impl Editor {
             let mut action = 0;
             ui.horizontal(|ui| {
                 let cancel = ui.button("Cancel");
-                self.ui_controls.push(json!({"command":"ui.close_cancel","enabled":true,
+                self.ui_controls.push(json!({"command":"ui.close_cancel","enabled":true,"hovered":cancel.hovered(),
                     "rect":{"x":cancel.rect.min.x,"y":cancel.rect.min.y,"width":cancel.rect.width(),"height":cancel.rect.height()}}));
                 if cancel.clicked() { action = 1; }
                 if !busy {
                     if dirty && !project_dirty {
                         let save = ui.button("Save all and close");
-                        self.ui_controls.push(json!({"command":"ui.close_save","enabled":true,
+                        self.ui_controls.push(json!({"command":"ui.close_save","enabled":true,"hovered":save.hovered(),
                             "rect":{"x":save.rect.min.x,"y":save.rect.min.y,"width":save.rect.width(),"height":save.rect.height()}}));
                         if save.clicked() { action = 2; }
                     }
                     let discard = ui.button(if dirty || project_dirty || parameter_dirty {"Discard and close"} else {"Close"});
-                    self.ui_controls.push(json!({"command":"ui.close_discard","enabled":true,
+                    self.ui_controls.push(json!({"command":"ui.close_discard","enabled":true,"hovered":discard.hovered(),
                         "rect":{"x":discard.rect.min.x,"y":discard.rect.min.y,"width":discard.rect.width(),"height":discard.rect.height()}}));
                     if discard.clicked() { action = 3; }
                 }

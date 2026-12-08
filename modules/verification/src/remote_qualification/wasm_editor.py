@@ -53,6 +53,40 @@ def wait_for_connection(
     )
 
 
+def wait_for_run_ready(rpc: Callable[..., dict], seconds: float = 30) -> dict:
+    """Observe quiescent validation before one deliberate local Run click.
+
+    Pending validation may become in-flight between press and release; the
+    shared Runtime owner correctly disables Run during that dispatch. Do not
+    race the debounce or retry a missed click. Include pending work on other
+    open tabs, and do not require a successful validation outcome.
+    """
+    previous_frame = None
+
+    def ready(state):
+        nonlocal previous_frame
+        controls = [
+            c
+            for c in state["controls"]
+            if c["command"] == "build.start" and c["enabled"] is True
+        ]
+        if state["validation_busy"] is not False or len(controls) != 1:
+            previous_frame = None
+            return False
+        frame = state["frame"]
+        if previous_frame is None:
+            previous_frame = frame
+            return False
+        return frame > previous_frame
+
+    return wait(
+        lambda: rpc("ui.state"),
+        ready,
+        seconds,
+        label="local Run ready with validation quiescent",
+    )
+
+
 def read_only_refresh_trace(state: dict) -> bool:
     """Require one completed desktop inspection, not a preceding CAD Run."""
     trace = state["communication_timeline"]
@@ -90,6 +124,8 @@ def project_observation(state: dict) -> dict:
         "ui.project_settings",
         "ui.project_close",
         "ui.problems_tab",
+        "ui.parameters_tab",
+        "ui.parameter_refresh",
         "ui.validate_project",
     }
     return {
@@ -100,6 +136,11 @@ def project_observation(state: dict) -> dict:
         "project": state["project"],
         "explorer": state["explorer"],
         "file_busy": state["file_busy"],
+        "validation_busy": state.get("validation_busy"),
+        "validation": {
+            key: state.get("validation", {}).get(key)
+            for key in ("status", "stage", "revision")
+        },
         "output_tab": state["output_tab"],
         "controls": [
             {
@@ -128,6 +169,8 @@ def retain_editor_failure(rpc: Callable[..., dict], output: Path, phase: str) ->
         ][-100:]
         observation["phase"] = phase
         observation["mode"] = rpc("connection.status")["mode"]
+        build = rpc("build.status")
+        observation["build"] = {"job_id": build["job_id"], "state": build["state"]}
         (output / "wasm-editor-failure.json").write_text(
             json.dumps(observation, indent=2), encoding="utf-8"
         )
@@ -250,6 +293,13 @@ def qualify(
             def click(name):
                 nonlocal phase
                 phase = name
+                if name == "build.start":
+                    ready = wait_for_run_ready(rpc)
+                    print(
+                        f"Run readiness: frame={ready['frame']} "
+                        f"validation_busy={ready['validation_busy']}",
+                        flush=True,
+                    )
                 print(f"WASM editor local click: {name}", flush=True)
                 click_control(rpc, focus(), name, timeout=20)
 
@@ -286,10 +336,17 @@ def qualify(
             def run(expected):
                 started = time.monotonic()
                 print(f"WASM editor Run expecting {expected}", flush=True)
+                before = rpc("build.status")
+                assert before["state"] != "running", before
+                print(
+                    f"Run before click: job_id={before['job_id']} state={before['state']}",
+                    flush=True,
+                )
                 click("build.start")
                 busy = wait(
                     lambda: rpc("build.status"),
-                    lambda v: v["state"] == "running",
+                    lambda v: v["state"] == "running"
+                    and v["job_id"] == before["job_id"] + 1,
                     15,
                     label="local Run started",
                 )

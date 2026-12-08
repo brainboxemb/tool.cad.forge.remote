@@ -94,7 +94,7 @@ pub fn show(ui:&mut egui::Ui,workspace:&Workspace,service:Option<&mut Validation
         let done=matches!(status["status"].as_str(),Some("valid"|"invalid"|"unavailable"))&&status["stage"]=="model";
         let r=ui.add_enabled(service.is_some()&&!blocked&&!model.source.is_empty()&&!running&&!done,
             egui::Button::new("Validate model")).on_hover_text("Evaluate Forge IR in the isolated runtime, without running CAD or publishing a design.");
-        controls.push(json!({"command":"ui.validate_model","enabled":r.enabled(),
+        controls.push(json!({"command":"ui.validate_model","enabled":r.enabled(),"hovered":r.hovered(),
             "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
         if r.clicked(){
             if let Some(s)=service.as_deref_mut(){
@@ -127,7 +127,7 @@ fn show_diagnostics(ui:&mut egui::Ui,workspace:&Workspace,status:&Value,blocked:
                     if let Some(target)=forge_cad_remote::diagnostic_navigation::Target::from_row(workspace,status,index){
                         let r=ui.add_enabled(!blocked,egui::Button::new("Go to line"));
                         if ui.is_rect_visible(r.rect){
-                            controls.push(json!({"command":format!("ui.diagnostic_jump.{index}"),"enabled":r.enabled(),
+                            controls.push(json!({"command":format!("ui.diagnostic_jump.{index}"),"enabled":r.enabled(),"hovered":r.hovered(),
                                 "rect":{"x":r.rect.min.x,"y":r.rect.min.y,"width":r.rect.width(),"height":r.rect.height()}}));
                         }
                         if r.clicked(){jump=Some(target);}

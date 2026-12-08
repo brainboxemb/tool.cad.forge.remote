@@ -29,6 +29,9 @@ pub struct Incoming{
 }
 
 impl Incoming{
+    pub(super) fn native_input(&self)->&Value{self.assistant.native_input()}
+    pub(super) fn clear_native_input(&mut self){self.assistant.clear_native_input();}
+
     pub fn status(&self)->Value{
         json!({"assistant":self.assistant.status(),"enabled":self.server.as_ref().is_some_and(Server::ready),"lifecycle":self.lifecycle(),"sharing_source":self.shared.is_some(),"dialog_open":self.open,
             "assistant_grant":self.assistant_grant,"model_mode":self.model_mode,
@@ -339,7 +342,7 @@ fn review_window(ctx:&egui::Context,review:Review<'_>,controls:&mut Vec<Value>)-
 }
 
 fn record(controls:&mut Vec<Value>,name:&str,response:&egui::Response){
-    controls.push(json!({"command":name,"enabled":response.enabled(),
+    controls.push(json!({"command":name,"enabled":response.enabled(),"hovered":response.hovered(),
         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
         "width":response.rect.width(),"height":response.rect.height()}}));
 }

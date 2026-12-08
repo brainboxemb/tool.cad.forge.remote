@@ -27,6 +27,52 @@ META = {
 }
 
 
+def assistant_observation(state: dict, target: str | None) -> dict:
+    """Bounded fixture state, never source, messages, credentials or raw RPC."""
+
+    def pointer(value):
+        if value is None:
+            return None
+        return {
+            key: value.get(key)
+            for key in ("pointer_down", "pointer_pos", "pixels_per_point")
+        }
+
+    names = {target, "ui.assistant_kind.endpoint", "ui.assistant_add_save"}
+    controls = []
+    for row in state["controls"]:
+        if row["command"] not in names:
+            continue
+        controls.append(
+            {
+                "command": row["command"],
+                "enabled": row["enabled"],
+                "hovered": row.get("hovered"),
+                "viewport": row.get("viewport"),
+                "rect": {
+                    key: row["rect"][key] for key in ("x", "y", "width", "height")
+                },
+            }
+        )
+        if len(controls) == 8:
+            break
+    incoming = state["incoming_mcp"]
+    assistant = incoming["assistant"]
+    return {
+        "target": target,
+        "frame": state["frame"],
+        "root_input": pointer(state),
+        "native_input": pointer(state.get("assistant_native_input")),
+        "controls": controls,
+        "assistant": {
+            key: assistant.get(key)
+            for key in ("open", "docked", "add_open", "scanning", "profile_count")
+        },
+        "dialog_open": incoming.get("dialog_open"),
+        "enabled": incoming.get("enabled"),
+    }
+
+
 def main() -> None:
     """Qualify actual MCP interactions with the desktop application."""
     token = secrets.token_hex(32)
@@ -70,6 +116,8 @@ def main() -> None:
 
     threading.Thread(target=read, daemon=True).start()
     evidence = {"result": "failed", "cases": []}
+    rpc = None
+    last_click = None
     try:
         until = time.monotonic() + 60
         while True:
@@ -147,6 +195,8 @@ def main() -> None:
             raise RuntimeError("Could not focus Forge CAD Remote window") from last
 
         def click(name):
+            nonlocal last_click
+            last_click = name
             # Controls in a native viewport use that window's local coordinates.
             target = wait(
                 lambda: next(
@@ -159,9 +209,8 @@ def main() -> None:
                 ),
                 bool,
             )
-            click_stable_control(
-                rpc, focus(target.get("viewport") == "assistant-native"), name
-            )
+            native = target.get("viewport") == "assistant-native"
+            click_stable_control(rpc, focus(native), name, native=native)
 
         def status():
             return rpc("ui.state")["incoming_mcp"]
@@ -423,12 +472,20 @@ def main() -> None:
         assert status()["assistant"]["selected"] == "profile:1"
         click("ui.assistant_add")
         wait(status, lambda v: v["assistant"]["add_open"])
+        before_endpoint = rpc("ui.state")["frame"]
         click("ui.assistant_kind.endpoint")
-        assert not next(
-            c
-            for c in rpc("ui.state")["controls"]
-            if c["command"] == "ui.assistant_add_save"
-        )["enabled"]
+
+        def endpoint_form_disabled(state):
+            controls = [
+                c for c in state["controls"] if c["command"] == "ui.assistant_add_save"
+            ]
+            return (
+                state["frame"] > before_endpoint
+                and len(controls) == 1
+                and controls[0]["enabled"] is False
+            )
+
+        wait(lambda: rpc("ui.state"), endpoint_form_disabled)
         click("ui.assistant_add_cancel")
         wait(status, lambda v: not v["assistant"]["add_open"])
         click("ui.assistant_remove.1")
@@ -1142,6 +1199,16 @@ def main() -> None:
         assert process.wait(timeout=15) == 0
         case("application-close-revokes")
         evidence["result"] = "passed"
+    except Exception:
+        if rpc is not None and process.poll() is None:
+            try:
+                evidence["failure"] = assistant_observation(rpc("ui.state"), last_click)
+            except Exception as error:
+                evidence["failure"] = {
+                    "target": last_click,
+                    "observation_error": type(error).__name__,
+                }
+        raise
     finally:
         if process.poll() is None:
             process.terminate()

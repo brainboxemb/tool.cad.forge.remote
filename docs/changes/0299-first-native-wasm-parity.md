@@ -1,0 +1,15 @@
+# First exact shared native/WASM parity fixtures (#299)
+
+Use the verification-owned native_cases inventory (#291) for the existing literal box and two diagnostic fixtures. The existing controller writes the exact selected source/expectations as a test-only JSON file and passes it to the existing Rust harness. Reuse its compiled product Runtime and existing reviewed grant; no new model schemas or production authority. Preserve all 44 regression cases. The new separate 3/24 slice checks stdout, guest body identity, analytic volume/closed body in independently reopened native geometry using the same volume and measurement helpers as the native gate, exact diagnostic codes, no delivered callbacks for negative cases, no publication and verified cleanup. The report retains the exact fixture and is hash-bound by the package guard. Unit tests reject changed fixture source, missing/extra cases, wrong geometry, diagnostics and publication. Remaining 21 native cases and parameter transactions are not qualified through WASM.
+
+Qualification: existing Linux private gate first; final cross-platform integrated preview after reconciliation. No dependency, lock, Runtime, CBPF or production permission changes.
+
+- Initial Linux private gate 48044515610 failed Ruff formatting (two line wraps). Applied the exact formatter diff; no test or gate bypass.
+
+Linux private [48044946492](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48044946492) passed at `75e6527a`, merge build `2cc9fe48`, artifact 16161751278. Independently checked report SHA-256 49904d098cb6059cc5585a0b59de5d02e9db74bb6991f1d76915e43dacafd130. 47/47 private cases: 44 prior plus all three shared native cases. Box exactly matches native worker result and common reopened geometry; both negative diagnostics match except intentional source URI, zero CAD callbacks. Private 63.2 s, added cases 1.089/0.612/0.594 s; uncontrolled comparison. Integrate exact files with #296/#301 before combined cross-platform qualification. Do not equate 3/24 with full parity.
+
+## Integrated acceptance
+
+Integrated run [48070662905](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48070662905), head `8e8bec1d`, exact checkout `be4f86d3d2dc747831b9d516abfb52b99007b631`: Linux, Windows and aggregate green. Both OS: 24 native, 47 private WASM (44 retained + 3/24 exact shared fixtures), nine editor, nine publication and ten validation cases; Assistant 52 Linux / six Windows, totals 151/105. Independent download verification of both same-run packages and separate evidence ZIPs passed archive SHA-256, CRC, all 59 listed file checksums and exact inventory, eight byte-identical evidence files and one exact embedded ABI4 guest per executable. CBPF S117 `ff4778db`, Runtime `dbab968b`, SolidCraft 0.57.0 unchanged. See [#305 evidence](https://github.com/brainboxemb/tool.cad.forge.remote/issues/305#issuecomment-7519105101).
+
+Both platforms passed the exact shared fixture slice, including reopened geometry and zero callbacks for negative fixtures. No assertion of remaining 21/24 parity or WASM parameter editing.

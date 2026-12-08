@@ -3,6 +3,7 @@ mod named;
 mod catalog;
 mod project;
 mod historical;
+mod native_parity;
 use forge_cad_remote::wasm_execution::load_runtime;
 use serde_json::{Value,json};
 use std::{fs,path::Path,time::Instant};
@@ -26,12 +27,12 @@ fn main(){
         return;
     }
     if args.first().and_then(|v|v.to_str())==Some("--unified-private"){
-        assert_eq!(args.len(),4,"--unified-private unified module CLI evidence path");
+        assert_eq!(args.len(),5,"--unified-private unified module CLI evidence path shared parity input");
         let result=std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
             let module=Path::new(&args[1]);
             let cli=Path::new(&args[2]);
             let mut report=json!({"result":"failed","scope":"unified ABI4 private CAD; no desktop publication","cases":[]});
-            let result=qualify_private(module,cli,&mut report);
+            let result=qualify_private(module,cli,Path::new(&args[4]),&mut report);
             if let Err(error)=&result{report["error"]=json!(error);}else{report["result"]=json!("passed");}
             fs::write(Path::new(&args[3]),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
             result
@@ -42,7 +43,7 @@ fn main(){
     panic!("Expected --unified-private or --publication");
 }
 
-fn qualify_private(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
+fn qualify_private(module:&Path,cli:&Path,parity_input:&Path,report:&mut Value)->Result<(),String>{
     let bytes=fs::read(module).map_err(string)?;
     let identity=product_identity(module)?;
     let mut wrong=identity.clone();wrong["sha256"]=json!("0".repeat(64));
@@ -65,7 +66,8 @@ fn qualify_private(module:&Path,cli:&Path,report:&mut Value)->Result<(),String>{
     println!("Private CAD group starting: authored catalog");
     catalog::qualify(&mut runtime,cli,report)?;
     println!("Private CAD group starting: project imports");
-    project::qualify(&mut runtime,cli,report)
+    project::qualify(&mut runtime,cli,report)?;
+    native_parity::qualify(&mut runtime,cli,parity_input,report)
 }
 
 fn product_identity(module:&Path)->Result<Value,String>{
