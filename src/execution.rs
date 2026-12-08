@@ -210,9 +210,14 @@ impl Execution {
 
     fn begin_model_work(&mut self,model:&ForgeModel)->Result<(RunId,Work),String>{
         if !model.can_run(){return Err("Model is empty or not authorized to run".into());}
+        self.begin_authorized_model_work(model)
+    }
+
+    fn begin_authorized_model_work(&mut self,model:&ForgeModel)->Result<(RunId,Work),String>{
         let work=self.begin_build_work(&model.source)?;
         let id=RunId(self.job_id);
         self.runs.start(id,model.summary.clone());
+        self.runs.bind_assistant_origin(id,!model.can_run());
         Ok((id,work))
     }
 

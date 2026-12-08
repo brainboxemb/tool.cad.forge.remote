@@ -279,3 +279,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0309-desktop-transaction-probe.md](changes/0309-desktop-transaction-probe.md) — issue #309, fixed real desktop transaction observation.
 
 - [0310-pending-parameters-agent-connect.md](changes/0310-pending-parameters-agent-connect.md) — issue #310, actionable pending parameter and Agent connection UX.
+
+- [0311-local-assistant-run.md](changes/0311-local-assistant-run.md) — issue #311, explicit local isolated single-source Run without removing provenance.

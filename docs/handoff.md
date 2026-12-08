@@ -2,6 +2,15 @@
 
 Updated 2026-12-08. Read [design](design.md), [plan](plan.md), [AGENTS.md](../AGENTS.md) and applicable changes. Historical evidence belongs in [log](log.md) and [change records](change-index.md).
 
+## Latest qualified combined preview (#311 / #305)
+
+Combined integrated qualification [48097058135](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48097058135) passed Linux, Windows and aggregate, exact head `fe75509e3f2a0fb99b6bbbf76be0f6db5d5832cf`, checkout `c84494b7b17f1e580dcf4e39df32286b8d676162` on DEV `c1f3a68a`. Includes palette #307, parameter/Connect #310, the #309 observation-only foundation and #311 single-source local Run. Independent download of all four original archives: SHA-256 matches GitHub digests, CRC, exact inventory and all 59 listed file checksums per platform, seven byte-identical result/guest files against separate evidence plus matching parsed build identity, exact binary SHA-256, private/editor/publication report digests and one exact embedded ABI4 guest per executable. Guest lock metadata agrees; host Cargo.lock is a separate lock. Linux 154/154, Windows 108/108 (24 native, 47 private WASM, 12 editor, nine publication, ten validation and 52/6 Assistant); local ACP-created r1 6 mm³ and updated r2 120 mm³ published; prohibited case did not publish, all three preserved source/provenance and denied remote Run. No broader CAD permission or AI project support.
+
+- [Windows ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48097058135/artifacts/16186907431), SHA-256 `87606196adbe60406f5e00da28a2bf85237a43e2ea1d8dbb20e46211b6458ff7`; [evidence](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48097058135/artifacts/16186359026), binary `9c5ea038747f8857b0e2e4c0a12f5b5cf6f3961ba77d689b71296ed310171858`, guest `23b356e8164d82f09b5cfa5eba6e1b1904d3f7e8db9a4f0fbd78a0b54eb35488` (30,507,633 bytes).
+- [Linux ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48097058135/artifacts/16185286660), SHA-256 `cc8dc69eb5b3f15c9af07c17d5f9b321faa2613a875fd8ddf6154cc3e187641c`; [evidence](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48097058135/artifacts/16185596350), binary `7809ade21e509eedb6935600e2514b97d3dc77bcb6e891cc6eb0ff86a79bb204`, guest `e4df7ad2dd3093d9c977387947bbbd1791137f1bf2ac2ac91ced82024efcfd44` (30,503,232 bytes).
+
+Manual Windows/provider acceptance remains outstanding; no public distribution approval. Retain the original packages through 2027-03-08. Restore fast selection and qualify final integration without product or packaged source changes.
+
 ## Latest qualified palette preview (#307)
 
 Combined dark/light [48083201973](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48083201973) green Linux/Windows; [Windows ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48083201973/artifacts/16178444984), [Linux ZIP](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48083201973/artifacts/16179632080), exact independent checks in [change 0307](changes/0307-teal-dark-palette.md). Manual acceptance issues #309/#310/#311 remain open and are not included.

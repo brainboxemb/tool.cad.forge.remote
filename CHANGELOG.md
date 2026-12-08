@@ -54,6 +54,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 - Include CHANGELOG.md alongside both manuals in the portable preview.
 
 ### Changed
+- Allow a deliberately requested local experimental WASM Run for a single Assistant-authored source, retaining provenance and native/remote restrictions (#311).
 - Adopt the supplied matching teal dark and light workbench palettes, green connection status and teal primary Connect/Run actions; preserve existing control spacing (#307).
 - Place Assistant Connect after agent selection, explain actual source-edit blockers and make pending parameter review accessible from status (#310).
 - Integrated preview uses one shared compiled Runtime and one embedded ABI 4 WASM guest for offline validation and experimental CAD Run; verified reuse and smaller portable packages. No separate validation executable, expanded CAD grant or native retirement (#280).

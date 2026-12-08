@@ -25,7 +25,7 @@ New opent een leeg document, Open opent een of meerdere .py-bestanden als tabs. 
 
 Open het meegeleverde examples/box.py, verbind en klik Run. Verwacht een gesloten box van 20 × 10 × 5 mm (1000 mm³) in een nieuw SolidCraft-tabblad, terwijl het vorige ontwerp behouden blijft. Een succesvolle native Run kan de verbinding behouden; reconnect bij een onzekere fout of gewijzigde CAD-identiteit. De editor vervangt een bestaand CAD-tabblad niet live.
 
-**Native Run is uitsluitend bedoeld voor vertrouwde lokale Python-bron.** Het is geen sandbox. AI-origin Run en generieke WASM CAD-uitvoering zijn nog niet beschikbaar als gekwalificeerde productfunctie. Modelvalidatie is geen toestemming om te bouwen.
+**Native Run is uitsluitend bedoeld voor vertrouwde lokale Python-bron.** Het is geen sandbox. AI-origin Run blijft in Native geblokkeerd. In de experimentele WASM-modus kan de gebruiker een enkel Assistant-model bekijken en lokaal Run kiezen; dezelfde beperkte CAD-grant geldt. Assistant-projecten en automatische of externe Assistant Run blijven geblokkeerd. Modelvalidatie is geen toestemming om te bouwen.
 
 ### Experimentele WASM-uitvoering (geïntegreerde ontwikkelpreview)
 

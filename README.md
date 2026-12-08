@@ -8,7 +8,7 @@ The active development documentation is on [`dev`](https://github.com/brainboxem
 
 - Edit and save multiple ForgeScript documents; explicitly connect to SolidCraft and run trusted local source in a private geometry session. Verified output opens in a separate CAD tab.
 - The Assistant preview adds a docked/native-window Assistant, session-scoped model authoring and isolated WASM syntax/model validation. Validation does not execute CAD. The qualified integrated preview uses one embedded WASM module and one shared compiled Runtime for validation and experimental CAD execution, without a sibling validation worker. Use the exact manifest and handoff, not a mixture of builds.
-- Native execution is **trusted-only**, not a sandbox. Assistant-origin Run and general WASM CAD execution are not yet qualified. No automatic execution on open.
+- Native execution is **trusted-only**, not a sandbox. The integrated experimental WASM preview permits an explicit local Run of a reviewed, bounded single-source Assistant model; Assistant/remote Run and native fallback are denied. General WASM CAD parity and Assistant-authored projects remain unqualified. No automatic execution on open.
 
 For the last qualified preview and limitations see [handoff](docs/handoff.md). Download the corresponding complete platform ZIP from [Actions](https://github.com/brainboxemb/tool.cad.forge.remote/actions); artifacts may require GitHub sign-in. Do not mix binaries from different runs. Manual Windows acceptance remains separate.
 
