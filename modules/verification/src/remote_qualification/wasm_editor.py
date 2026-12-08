@@ -53,6 +53,33 @@ def wait_for_connection(
     )
 
 
+def read_only_refresh_trace(state: dict) -> bool:
+    """Require one completed desktop inspection, not a preceding CAD Run."""
+    trace = state["communication_timeline"]
+    rows = trace["rows"]
+    requests = [r for r in rows if r["direction"] == "TX attempt"]
+    replies = [r for r in rows if r["direction"] == "RX result"]
+    expected = [
+        "initialize",
+        "tools/list",
+        "tools/call execute document.revision",
+        "tools/call version",
+        "tools/call execute parameters.list",
+        "tools/call version",
+        "tools/call execute document.revision",
+    ]
+    return (
+        trace["dropped"] == 0
+        and [r["operation"] for r in requests] == expected
+        and [r["operation"] for r in replies] == expected
+        and all(r["scope"] == "Desktop" for r in requests + replies)
+        and len({r["session"] for r in requests + replies}) == 1
+        and all(r["status"] == "ok" for r in replies)
+        and [r["id"] for r in requests] == [r["id"] for r in replies]
+        and "run.started" not in state["communication"]
+    )
+
+
 def project_observation(state: dict) -> dict:
     """Bounded fixture diagnostics; exclude source, paths and CAD payloads."""
     names = {
@@ -449,13 +476,18 @@ def qualify(
                 revision_before_refresh = cad("document.revision")
                 tabs_before_refresh = execute("document.list")
                 click("ui.parameters_tab")
+                before_refresh = rpc("ui.state")
+                assert not read_only_refresh_trace(before_refresh)
+                build_before_refresh = rpc("build.status")
+                connection_before_refresh = rpc("connection.status")
                 click("ui.parameter_refresh")
 
                 def refresh_completed():
                     state = rpc("ui.state")
                     if (
-                        rpc("connection.status")["state"] == "connected"
-                        and "parameters.list" in state["communication"]
+                        state["frame"] > before_refresh["frame"]
+                        and rpc("connection.status") == connection_before_refresh
+                        and read_only_refresh_trace(state)
                     ):
                         return state
                     return None
@@ -465,6 +497,8 @@ def qualify(
                     bool,
                     label="read-only WASM parameter refresh",
                 )
+                assert rpc("build.status") == build_before_refresh
+                assert refreshed["parameter_table"] == observed["parameter_table"]
                 assert refreshed["parameters"] == observed["parameters"]
                 assert refreshed["parameter_pending"] is None
                 assert refreshed["run_history"]["selected"] == retained_catalog
