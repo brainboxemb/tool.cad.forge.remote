@@ -480,7 +480,8 @@ class Build:
             validation_package.build_unified_guest(
                 ROOT, self.runtime_path, self.identity, self._command
             )
-            self._prepare_wasm_guests()
+            if not private_only:
+                self._prepare_wasm_guests()
         self._command(
             "wasm-cad",
             sys.executable,

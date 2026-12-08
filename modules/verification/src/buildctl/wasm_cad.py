@@ -332,38 +332,8 @@ def execution_identity(root: Path = ROOT) -> tuple[Path, dict, dict]:
     return guest, identity, build_identity
 
 
-def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -> None:
-    """Qualify real isolated WASM CAD, then desktop paths unless private-only."""
-    if private_only and editor is not None:
-        raise ValueError(
-            "Private qualification cannot replace an integrated editor gate"
-        )
-    if not cli.is_absolute() or not cli.is_file():
-        raise ValueError("Expected qualified native CLI")
-    host_graph = verify_lock()
-    named_reference = verify_named_reference()
-    editor_contract = ROOT / "src/wasm_editor_contract"
-    catalog_contract = ROOT / "tests/fixtures/catalog/simple-box"
-    for filename in ("manifest.json", "parameters.add.json"):
-        if (editor_contract / filename).read_bytes() != (
-            catalog_contract / filename
-        ).read_bytes():
-            raise ValueError(f"Editor grant differs from qualified catalog: {filename}")
-    if {p.name for p in editor_contract.iterdir()} != {
-        "manifest.json",
-        "parameters.add.json",
-    }:
-        raise ValueError("Unexpected editor grant inventory")
-    editor_manifest = (editor_contract / "manifest.json").read_bytes()
-    if (
-        hashlib.sha1(
-            f"blob {len(editor_manifest)}".encode("ascii") + bytes(1) + editor_manifest
-        ).hexdigest()
-        != "60b096076a188d32ec81261cacf40929fa3ef21b"
-    ):
-        raise ValueError("Editor manifest differs from reviewed policy")
-    before = digest(LOCK)
-    # The runner has independently built and qualified the shared module.
+def legacy_guest_evidence() -> tuple[dict, dict, list[Path]]:
+    """Retain the exact old guest gates for full integrated qualification."""
     proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
     module = RUNTIME / "build/forge_staged_python.wasm"
     if (
@@ -423,8 +393,93 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
         ]
     ):
         raise ValueError("Shared dynamic guest qualification mismatch")
-    legacy_dynamic = dynamic
+    return proof, dynamic_proof, [module, dynamic]
+
+
+def verify_unified_historical_results(actual: dict) -> None:
+    """Fail closed on any missing ABI4 outcome or private-stage evidence."""
+    outcomes = [
+        ("completed", 2, 2),
+        ("denied", 1, 0),
+        ("limit_exceeded", 2, 2),
+        ("guest_failed", 0, 0),
+        ("completed", 2, 2),
+        ("completed", 2, 2),
+        ("completed", 2, 2),
+        ("completed", 2, 2),
+        ("guest_failed", 0, 0),
+        ("denied", 1, 0),
+        ("completed", 2, 2),
+        ("completed", 2, 2),
+        ("denied", 1, 0),
+    ]
+    rows = actual["cases"]
+    if actual.get("historical_cases_abi") != 4 or len(rows) != len(outcomes):
+        raise ValueError("Missing unified historical regression inventory")
+    for index, (row, (status, dispatched, delivered)) in enumerate(
+        zip(rows, outcomes, strict=True)
+    ):
+        metrics, native = row["metrics"], row["native"]
+        if (
+            (metrics["status"], metrics["dispatched"], metrics["delivered"])
+            != (status, dispatched, delivered)
+            or metrics["sink_failed"]
+            or metrics["events_dropped"]
+            or native["published"] is not False
+            or native["stage"]["cleanup_verified"] is not True
+            or (index == 2 and metrics["attempted"] != 3)
+            or (status != "completed" and native["saved"] is not False)
+            or (
+                status == "completed"
+                and (
+                    native["saved_file_unchanged"] is not True
+                    or native["reopen"]["cleanup_verified"] is not True
+                )
+            )
+            or (row["owner_rejection"] is not None)
+            != (index in (4, 10))
+        ):
+            raise ValueError(f"Incomplete unified historical evidence: {row['name']}")
+
+
+def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -> None:
+    """Qualify real isolated WASM CAD, then desktop paths unless private-only."""
+    if private_only and editor is not None:
+        raise ValueError(
+            "Private qualification cannot replace an integrated editor gate"
+        )
+    if not cli.is_absolute() or not cli.is_file():
+        raise ValueError("Expected qualified native CLI")
+    host_graph = verify_lock()
+    named_reference = verify_named_reference()
+    editor_contract = ROOT / "src/wasm_editor_contract"
+    catalog_contract = ROOT / "tests/fixtures/catalog/simple-box"
+    for filename in ("manifest.json", "parameters.add.json"):
+        if (editor_contract / filename).read_bytes() != (
+            catalog_contract / filename
+        ).read_bytes():
+            raise ValueError(f"Editor grant differs from qualified catalog: {filename}")
+    if {p.name for p in editor_contract.iterdir()} != {
+        "manifest.json",
+        "parameters.add.json",
+    }:
+        raise ValueError("Unexpected editor grant inventory")
+    editor_manifest = (editor_contract / "manifest.json").read_bytes()
+    if (
+        hashlib.sha1(
+            f"blob {len(editor_manifest)}".encode("ascii") + bytes(1) + editor_manifest
+        ).hexdigest()
+        != "60b096076a188d32ec81261cacf40929fa3ef21b"
+    ):
+        raise ValueError("Editor manifest differs from reviewed policy")
+    before = digest(LOCK)
+    # The private gate now uses the product guest for every case. The full
+    # integrated gate retains the old qualification until this migration is proven.
     dynamic, identity, build_identity = execution_identity()
+    proof = dynamic_proof = None
+    legacy_args = []
+    if not private_only:
+        proof, dynamic_proof, legacy_args = legacy_guest_evidence()
     target = ROOT / ".cache/wasm-cad-target"
     command(
         "cargo",
@@ -446,8 +501,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
     try:
         command(
             binary,
-            module,
-            legacy_dynamic,
+            *(["--unified-private"] if private_only else legacy_args),
             dynamic,
             cli,
             report,
@@ -460,7 +514,10 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
         )
     actual = json.loads(report.read_text())
     rows = actual["cases"]
+    if private_only:
+        verify_unified_historical_results(actual)
     expected = [
+
         "actual-box",
         "caught-denial",
         "caught-excess",
@@ -612,8 +669,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
                     "integrated": False,
                     "desktop_publication": "not tested",
                     "build_identity": build_identity,
-                    "shared_guest": proof,
-                    "shared_dynamic_guest": dynamic_proof,
+                    "historical_cases_abi": 4,
                     "guest_identity": identity,
                     "host_graph": host_graph,
                     "named_reference": named_reference,

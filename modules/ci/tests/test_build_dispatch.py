@@ -1,6 +1,7 @@
 """Shared runner selection and package provisioning tests."""
 
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 from buildctl.ci_support import ci_profile, dispatch_profile, prepare_runner
@@ -64,6 +65,26 @@ class DispatchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Build.wasm_cad_private_test(build)
             build.wasm_cad_test.assert_not_called()
+
+    def test_private_cad_builds_only_unified_guest(self):
+        for private_only in (True, False):
+            with (
+                self.subTest(private_only=private_only),
+                patch("buildctl.runner.platform.system", return_value="Linux"),
+                patch.object(Path, "rglob", return_value=[Path("solidcraft-cli")]),
+                patch.object(Path, "is_file", return_value=True),
+                patch("buildctl.runner.validation_package.build_unified_guest") as guest,
+            ):
+                build = Mock()
+                build.wasm_identity = None
+                build.config = {"toolchain": {"solidcraft": "fixture"}}
+                Build.wasm_cad_test(build, private_only=private_only)
+                guest.assert_called_once()
+                self.assertEqual(build._prepare_wasm_guests.call_count, int(not private_only))
+                self.assertEqual(
+                    build._command.call_args.args[-2],
+                    "private" if private_only else "test",
+                )
 
     def test_only_missing_packages(self):
         config = {
