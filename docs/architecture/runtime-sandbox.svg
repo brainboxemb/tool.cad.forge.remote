@@ -10,7 +10,7 @@
 <rect x="480" y="155" width="740" height="595" rx="12" class="runtime"/>
 <text x="500" y="182" class="head" text-anchor="start">Forge Runtime — trusted host / shared library</text>
 <rect x="500" y="305" width="700" height="160" rx="12" class="sandbox"/>
-<text x="520" y="329" class="green" text-anchor="start">WASM SANDBOX — fresh bounded store per request</text>
+<text x="650" y="329" class="green" text-anchor="start">WASM SANDBOX — fresh bounded store per request</text>
 <rect x="25" y="210" width="150" height="108" rx="9" class="ext"/>
 <text x="38" y="235" class="label" text-anchor="start">Assistant</text>
 <text x="38" y="256" class="small" text-anchor="start">External agent</text>
@@ -25,13 +25,14 @@
 <path d="M175 264 L230 264" class="arrow"/>
 <path d="M230 264 L221 268 L221 260 Z" fill="#334155"/>
 <path d="M175 264 L184 260 L184 268 Z" fill="#334155"/>
-<text x="202" y="249" class="edge" text-anchor="middle">ACP / MCP</text>
+<text x="202" y="237" class="edge" text-anchor="middle">ACP</text>
+<text x="202" y="251" class="edge" text-anchor="middle">MCP</text>
 <rect x="520" y="205" width="385" height="65" rx="9" class="box"/>
 <text x="533" y="230" class="label" text-anchor="start">Project preprocessor</text>
 <text x="533" y="251" class="small" text-anchor="start">Collect authorized files and overlays</text>
 <path d="M435 238 L520 238" class="arrow"/>
 <path d="M520 238 L511 242 L511 234 Z" fill="#334155"/>
-<text x="477" y="224" class="edge" text-anchor="middle">source</text>
+<text x="457" y="224" class="edge" text-anchor="middle">source</text>
 <rect x="1280" y="205" width="195" height="65" rx="9" class="ext"/>
 <text x="1293" y="230" class="label" text-anchor="start">Local project files</text>
 <text x="1293" y="251" class="small" text-anchor="start">Authorized reads only</text>
@@ -89,7 +90,7 @@
 <path d="M435 678 L520 678" class="arrow"/>
 <path d="M520 678 L511 682 L511 674 Z" fill="#334155"/>
 <path d="M435 678 L444 674 L444 682 Z" fill="#334155"/>
-<text x="477" y="664" class="edge" text-anchor="middle">read</text>
+<text x="457" y="664" class="edge" text-anchor="middle">read</text>
 <rect x="950" y="632" width="230" height="90" rx="9" class="box"/>
 <text x="963" y="657" class="label" text-anchor="start">Generic MCP transport</text>
 <text x="963" y="678" class="small" text-anchor="start">Bounded authorized session</text>
@@ -111,7 +112,7 @@
 <path d="M1180 678 L1280 678" class="arrow"/>
 <path d="M1280 678 L1271 682 L1271 674 Z" fill="#334155"/>
 <path d="M1180 678 L1189 674 L1189 682 Z" fill="#334155"/>
-<text x="1230" y="664" class="edge" text-anchor="middle">MCP</text>
+<text x="1259" y="664" class="edge" text-anchor="middle">MCP</text>
 <rect x="520" y="777" width="270" height="70" rx="9" class="proposed"/>
 <text x="533" y="802" class="label" text-anchor="start">Host artifact interface</text>
 <text x="533" y="823" class="small" text-anchor="start">Proposed binary / scoped refs</text>
