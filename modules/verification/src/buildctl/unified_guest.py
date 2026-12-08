@@ -44,13 +44,13 @@ def verify_embedding(
     guest: Path,
     execution: dict,
     validation: dict,
-    legacy: tuple[Path, ...],
 ) -> None:
-    """Check exact product bytes once and reject embedded legacy fixture guests.
+    """Require one exact guest and reject any additional core WASM candidate.
 
-    The legacy paths are the separately built test-only modules, not product
-    inputs. This checks known byte sequences; it is not a general executable
-    format or arbitrary WASM module analyzer.
+    Nonempty contiguous core modules start with the version-1 magic and a
+    section ID. Reject candidates conservatively (including false positives),
+    not only the two known historical modules. This is not a general analyzer
+    of compressed or dynamically loaded code.
     """
     raw = binary.read_bytes()
     module = guest.read_bytes()
@@ -71,10 +71,15 @@ def verify_embedding(
         or raw.count(module) != 1
     ):
         raise ValueError("Integrated preview does not embed one shared ABI 4 guest")
-    for path in legacy:
-        previous = path.read_bytes()
-        if not previous or previous in raw:
-            raise ValueError("Integrated preview embeds a legacy test-only guest")
+    start = raw.index(module)
+    end = start + len(module)
+    magic = b"\0asm\1\0\0\0"
+    offset = raw.find(magic)
+    while offset != -1:
+        section = offset + len(magic)
+        if not start <= offset < end and section < len(raw) and raw[section] <= 13:
+            raise ValueError("Integrated preview contains another core WASM candidate")
+        offset = raw.find(magic, offset + len(magic))
 
 
 def _digest(path: Path) -> str:

@@ -1,4 +1,4 @@
-//! Shared ABI 3 actual project CAD, with a portable Unicode/space workspace.
+//! Shared ABI 4 actual project CAD, with a portable Unicode/space workspace.
 use forge_cad_remote::{communication,wasm_contract,wasm_execution::{load_runtime,run_private_project,metrics_json},wasm_stage::NamedStage};
 use forge_wasmtime_probe::project_preprocessor::{prepare,ProjectInput};
 use serde_json::{Value,json};
@@ -45,16 +45,25 @@ pub(super) fn qualify(module:&Path,cli:&Path,report:&mut Value)->Result<(),Strin
         }
         let owned=stage.owned_bodies().clone();
         let saved=stage.finish(Instant::now()+Duration::from_secs(15),&owned).map_err(super::debug)?;
-        let body=super::observed(&saved["geometry"])?;
+        let geometry=&saved["geometry"];
+        let rows=geometry["bodies"].as_array().filter(|v|v.len()==1).ok_or("Expected one reopened body")?;
+        let body=&rows[0];
         let volume=width*20.*3.;
-        if body.body_name!="ProjectBody"||!body.closed||(body.volume_mm3-volume).abs()>1e-6
+        if geometry["body_count"]!=1||body["name"]!="ProjectBody"||body["closed"]!=true
+            ||body["volume_mm3"].as_f64().is_none_or(|v|!v.is_finite()||(v-volume).abs()>1e-6)
             ||saved["saved_file_unchanged"]!=true||saved["published"]!=false
             ||saved["stage"]["cleanup_verified"]!=true||saved["reopen"]["cleanup_verified"]!=true
             ||run.sink_failed||run.events_dropped!=0||trace.dropped!=0{
             return Err(format!("{name}: actual reopened project geometry mismatch: {saved}"));
         }
-        for (min,max,extent) in [(body.min[0],body.max[0],width),(body.min[1],body.max[1],20.),(body.min[2],body.max[2],3.)]{
-            if (max-min-extent).abs()>1e-6{return Err("Wrong project body extent".into());}
+        let min=body["bbox"]["min"].as_array().filter(|v|v.len()==3).ok_or("Invalid bbox min")?;
+        let max=body["bbox"]["max"].as_array().filter(|v|v.len()==3).ok_or("Invalid bbox max")?;
+        for ((min,max),extent) in min.iter().zip(max).zip([width,20.,3.]){
+            let min=min.as_f64().ok_or("Invalid bbox minimum")?;
+            let max=max.as_f64().ok_or("Invalid bbox maximum")?;
+            if !min.is_finite()||!max.is_finite()||(max-min-extent).abs()>1e-6{
+                return Err("Wrong project body extent".into());
+            }
         }
         report["project_cases"].as_array_mut().unwrap().push(json!({"name":name,"volume_mm3":volume,
             "metrics":metrics,"native":saved,"published":false}));

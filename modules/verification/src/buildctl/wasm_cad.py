@@ -27,6 +27,21 @@ PROTECTED = (ROOT / "Cargo.lock", RUNTIME / "Cargo.lock")
 # Whole-suite wall clock budget, not a guest or individual CAD operation limit.
 PRIVATE_CAD_TIMEOUT_SECONDS = 420
 
+HISTORICAL_CASES = [
+    "actual-box",
+    "caught-denial",
+    "caught-excess",
+    "syntax-error",
+    "stale-binding",
+    "fresh-recovery",
+    "source-a",
+    "source-b",
+    "source-syntax-error",
+    "source-caught-denial",
+    "source-stale",
+    "source-fresh-recovery",
+    "source-symbolic-unsupported",
+]
 PROJECT_CASES = [
     "project-source",
     "project-helper-overlay",
@@ -167,7 +182,7 @@ def verify_lock() -> dict:
         )
 
     upstream = host_identities(
-        metadata(HOST / "Cargo.toml", "--features", "staged-abi,project-preprocessor"),
+        metadata(HOST / "Cargo.toml", "--features", "execution,project-preprocessor"),
         RUNTIME / "Cargo.lock",
         None,
     )
@@ -332,70 +347,6 @@ def execution_identity(root: Path = ROOT) -> tuple[Path, dict, dict]:
     return guest, identity, build_identity
 
 
-def legacy_guest_evidence() -> tuple[dict, dict, list[Path]]:
-    """Retain the exact old guest gates for full integrated qualification."""
-    proof = json.loads((RUNTIME / "build/staged-python-verification.json").read_text())
-    module = RUNTIME / "build/forge_staged_python.wasm"
-    if (
-        proof["result"],
-        proof["wat_cases"],
-        proof["python_cases"],
-        proof["guest_sha256"],
-    ) != ("passed", 25, 9, digest(module)):
-        raise ValueError("Shared guest qualification mismatch")
-    if proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]:
-        raise ValueError("Shared guest lock identity mismatch")
-    dynamic = RUNTIME / "build/forge_execution.wasm"
-    dynamic_proof = json.loads(
-        (RUNTIME / "build/staged-source-verification.json").read_text()
-    )
-    if (
-        dynamic_proof["result"] != "passed"
-        or dynamic_proof["guest_sha256"] != digest(dynamic)
-        or dynamic_proof["cases"]
-        != ["source-a", "source-b", "syntax-error", "caught-denial", "fresh-recovery"]
-        or dynamic_proof.get("lock_sha256") != [digest(RUNTIME / "Cargo.lock")]
-        or dynamic_proof.get("named_cases")
-        != [
-            "named-box",
-            "named-sphere",
-            "named-denied",
-            "named-duplicate",
-            "named-foreign-body",
-            "named-malformed-reply",
-            "named-foreign-measure",
-            "named-host-failure",
-            "named-fresh-recovery",
-            "named-mixed",
-            "named-length-mixed",
-            "named-length-bad-ack",
-            "named-length-unknown",
-            "named-length-expression",
-            "named-length-recovery",
-        ]
-        or dynamic_proof.get("named_backend_mismatch_denied") is not True
-        or dynamic_proof.get("parameter_cases")
-        != [
-            "direct-reference",
-            "bad-parameter-reply",
-            "unknown-reference",
-            "default-mode-denial",
-            "parameter-fresh-recovery",
-        ]
-        or dynamic_proof.get("hole_cases")
-        != [
-            "four-countersinks",
-            "simple-hole",
-            "edge-denied",
-            "overlap-denied",
-            "default-hole-denied",
-            "hole-fresh-recovery",
-        ]
-    ):
-        raise ValueError("Shared dynamic guest qualification mismatch")
-    return proof, dynamic_proof, [module, dynamic]
-
-
 def verify_unified_historical_results(actual: dict) -> None:
     """Fail closed on any missing ABI4 outcome or private-stage evidence."""
     outcomes = [
@@ -472,13 +423,8 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
     ):
         raise ValueError("Editor manifest differs from reviewed policy")
     before = digest(LOCK)
-    # The private gate now uses the product guest for every case. The full
-    # integrated gate retains the old qualification until this migration is proven.
+    # Every private and desktop profile uses the exact same product guest.
     dynamic, identity, build_identity = execution_identity()
-    proof = dynamic_proof = None
-    legacy_args = []
-    if not private_only:
-        proof, dynamic_proof, legacy_args = legacy_guest_evidence()
     target = ROOT / ".cache/wasm-cad-target"
     command(
         "cargo",
@@ -500,7 +446,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
     try:
         command(
             binary,
-            *(["--unified-private"] if private_only else legacy_args),
+            "--unified-private",
             dynamic,
             cli,
             report,
@@ -513,23 +459,8 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
         )
     actual = json.loads(report.read_text())
     rows = actual["cases"]
-    if private_only:
-        verify_unified_historical_results(actual)
-    expected = [
-        "actual-box",
-        "caught-denial",
-        "caught-excess",
-        "syntax-error",
-        "stale-binding",
-        "fresh-recovery",
-        "source-a",
-        "source-b",
-        "source-syntax-error",
-        "source-caught-denial",
-        "source-stale",
-        "source-fresh-recovery",
-        "source-symbolic-unsupported",
-    ]
+    verify_unified_historical_results(actual)
+    expected = HISTORICAL_CASES
     if actual["result"] != "passed" or [r["name"] for r in rows] != expected:
         raise ValueError("Incomplete real CAD gate")
     if any(r["published"] is not False for r in rows):
@@ -668,6 +599,7 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
                     "desktop_publication": "not tested",
                     "build_identity": build_identity,
                     "historical_cases_abi": 4,
+                    "private_report_sha256": digest(report),
                     "guest_identity": identity,
                     "host_graph": host_graph,
                     "named_reference": named_reference,
@@ -718,6 +650,8 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
     )
     if actual_identity != identity or digest(dynamic) != identity["identity"]["sha256"]:
         raise ValueError("Editor guest identity mismatch")
+    validation = json.loads((OUTPUT / "validation-guest.json").read_text())
+    unified_guest.verify_embedding(editor, dynamic, identity, validation)
     if os.name == "nt" and not integrated:
         if digest(LOCK) != before:
             raise ValueError("Qualification changed experimental lock")
@@ -727,6 +661,8 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
                     "result": "passed",
                     "scope": "Windows actual private CAD and editor build identity only",
                     "desktop_publication": "not tested",
+                    "historical_cases_abi": 4,
+                    "private_report_sha256": digest(report),
                     "cases": expected,
                     "named_cases": named_cases,
                     "consumer_admission_cases": consumer_cases,
@@ -815,8 +751,8 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
                 "platform": platform.system(),
                 "build_identity": build_identity,
                 "integrated": integrated,
-                "shared_guest": proof,
-                "shared_dynamic_guest": dynamic_proof,
+                "historical_cases_abi": 4,
+                "private_report_sha256": digest(report),
                 "host_graph": host_graph,
                 "named_reference": named_reference,
                 "named_cases": named_cases,
@@ -865,18 +801,28 @@ def verify_integrated_preview(
         or proof.get("integrated") is not True
         or proof.get("editor_sha256") != digest(binary)
         or proof.get("editor_identity") != expected
+        or proof.get("historical_cases_abi") != 4
+        or proof.get("cases") != HISTORICAL_CASES
         or proof.get("project_cases") != PROJECT_CASES
         or proof.get("publication_cases") != PUBLICATION_CASES
         or proof.get("desktop_publication") == "not tested"
     ):
         raise ValueError("Missing or mismatched integrated WASM qualification")
     for filename, key in (
+        ("wasm-cad-results.json", "private_report_sha256"),
         ("wasm-publication-results.json", "publication_report_sha256"),
         ("wasm-editor-results.json", "editor_report_sha256"),
         ("wasm-editor.png", "editor_screenshot_sha256"),
     ):
         if digest(output / filename) != proof.get(key):
             raise ValueError(f"WASM evidence changed: {filename}")
+    private = json.loads((output / "wasm-cad-results.json").read_text())
+    verify_unified_historical_results(private)
+    if (
+        private.get("result") != "passed"
+        or [row["name"] for row in private["cases"]] != HISTORICAL_CASES
+    ):
+        raise ValueError("Incomplete unified private CAD evidence")
     publication = json.loads((output / "wasm-publication-results.json").read_text())
     editor = json.loads((output / "wasm-editor-results.json").read_text())
     if (
@@ -907,17 +853,7 @@ def verify_integrated_preview(
     if embedded != expected:
         raise ValueError("Packaged editor execution guest identity mismatch")
     validation = json.loads((output / "validation-guest.json").read_text())
-    runtime_build = root / ".deps/forge-runtime/build"
-    unified_guest.verify_embedding(
-        binary,
-        guest,
-        expected,
-        validation,
-        (
-            runtime_build / "forge_execution.wasm",
-            runtime_build / "forge_staged_python.wasm",
-        ),
-    )
+    unified_guest.verify_embedding(binary, guest, expected, validation)
     return proof
 
 

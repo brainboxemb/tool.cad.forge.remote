@@ -66,7 +66,7 @@ class DispatchTests(unittest.TestCase):
                 Build.wasm_cad_private_test(build)
             build.wasm_cad_test.assert_not_called()
 
-    def test_private_cad_builds_only_unified_guest(self):
+    def test_every_cad_profile_builds_only_unified_guest(self):
         for private_only in (True, False):
             with (
                 self.subTest(private_only=private_only),
@@ -82,9 +82,7 @@ class DispatchTests(unittest.TestCase):
                 build.config = {"toolchain": {"solidcraft": "fixture"}}
                 Build.wasm_cad_test(build, private_only=private_only)
                 guest.assert_called_once()
-                self.assertEqual(
-                    build._prepare_wasm_guests.call_count, int(not private_only)
-                )
+                build._prepare_wasm_guests.assert_not_called()
                 self.assertEqual(
                     build._command.call_args.args[-2],
                     "private" if private_only else "test",
