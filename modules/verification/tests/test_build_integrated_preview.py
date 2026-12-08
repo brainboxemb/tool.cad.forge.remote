@@ -18,6 +18,7 @@ from buildctl.wasm_cad import (
     verify_unified_historical_results,
 )
 from remote_qualification.desktop_controls import (
+    click_x11,
     contains_point,
     physical_point,
     press_and_release,
@@ -395,6 +396,55 @@ class LocalControlTests(unittest.TestCase):
         self.assertTrue(contains_point(work, wintypes.POINT(-1, 727)))
         self.assertFalse(contains_point(work, wintypes.POINT(0, 727)))
         self.assertFalse(contains_point(work, wintypes.POINT(-1, 728)))
+
+    def test_x11_click_observes_hover_and_press_before_release(self):
+        control = {
+            "command": "build.start",
+            "enabled": True,
+            "hovered": True,
+            "rect": {"x": 10, "y": 20, "width": 40, "height": 10},
+        }
+        frames = iter(
+            [
+                {"frame": 1, "pixels_per_point": 1.0},
+                {"frame": 2, "controls": [control]},
+                {"frame": 3, "pointer_down": False, "pixels_per_point": 1.0},
+                {"frame": 4, "pointer_down": False},
+                {"frame": 5, "pointer_down": True},
+            ]
+        )
+        events = []
+
+        def observe(_):
+            state = next(frames)
+            events.append(state["frame"])
+            return state
+
+        with (
+            patch("remote_qualification.desktop_controls.time.sleep"),
+            patch(
+                "remote_qualification.desktop_controls.subprocess.run",
+                side_effect=lambda command, **_: events.append(command),
+            ),
+            patch(
+                "remote_qualification.desktop_controls.subprocess.check_output",
+                return_value="42\n",
+            ),
+        ):
+            click_x11(observe, "42", "build.start", (30, 25), 10)
+        self.assertEqual(
+            events,
+            [
+                1,
+                ["xdotool", "mousemove", "--window", "42", "30", "25"],
+                2,
+                3,
+                ["xdotool", "mousedown", "1"],
+                4,
+                5,
+                ["xdotool", "mouseup", "1"],
+            ],
+        )
 
     def test_primary_down_requires_a_new_frame_and_observed_press(self):
         frames = iter(

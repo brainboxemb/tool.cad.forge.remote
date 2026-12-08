@@ -267,3 +267,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0293-private-runtime-reuse.md](changes/0293-private-runtime-reuse.md) — issue #293, reuse one product Runtime across private qualification groups.
 
 - [0295-iteration-accountability.md](changes/0295-iteration-accountability.md) — issue #295, durable active-iteration records and interruptions.
+
+- [0301-linux-editor-click.md](changes/0301-linux-editor-click.md) — issue #301, frame-acknowledged Linux editor click.
