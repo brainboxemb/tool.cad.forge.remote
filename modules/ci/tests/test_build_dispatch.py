@@ -80,7 +80,9 @@ class DispatchTests(unittest.TestCase):
                 build.config = {"toolchain": {"solidcraft": "fixture"}}
                 Build.wasm_cad_test(build, private_only=private_only)
                 guest.assert_called_once()
-                self.assertEqual(build._prepare_wasm_guests.call_count, int(not private_only))
+                self.assertEqual(
+                    build._prepare_wasm_guests.call_count, int(not private_only)
+                )
                 self.assertEqual(
                     build._command.call_args.args[-2],
                     "private" if private_only else "test",

@@ -517,7 +517,6 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
     if private_only:
         verify_unified_historical_results(actual)
     expected = [
-
         "actual-box",
         "caught-denial",
         "caught-excess",
