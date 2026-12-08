@@ -38,7 +38,7 @@ impl PreviewBackend{
         }
         let correlation=request.run_id().to_string();
         communication::record("Shared WASM generic Run");
-        let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(|error|{
+        let stage=NamedStage::start_desktop_bound(request,&contract,&schemas).map_err(|error|{
             communication::record(&format!("Private CAD phase failed: stage initialization {error:?}"));
             wasm_execution::stage_error(error)
         })?;
@@ -50,15 +50,15 @@ impl PreviewBackend{
         let log=report.guest.as_ref().and_then(|v|v.get("log")).cloned().unwrap_or(Value::Null);
         if !report.completed()||!stage.ready_to_finish(){
             let discarded=stage.discard().is_ok();
-            communication::record(if discarded{"Generic WASM execution refused; private stage discarded"}
-                else{"Generic WASM execution refused; private stage cleanup not verified"});
+            communication::record(if discarded{"Direct desktop Run refused; MCP closed; any generated tab retained"}
+                else{"Direct desktop Run refused; MCP cleanup not verified; any generated tab retained"});
             let code=if report.completed(){"WASM_INCOMPLETE_CAD_STAGE"}else{"WASM_RUNTIME_FAILED"};
-            return Err(json!({"error":{"code":code,"message":"No CAD publication authorized; no native fallback"},
+            return Err(json!({"error":{"code":code,"message":"Run failed; any partially generated tab retained; no native fallback"},
                 "runtime_metrics":metrics,"log":log,"stage_discarded":discarded}).to_string());
         }
         let owned=stage.owned_bodies().clone();
         let mut verified=stage.finish_bound(&owned).map_err(|error|{
-            communication::record(&format!("Private CAD phase failed: save/reopen {error:?}"));
+            communication::record(&format!("Direct desktop verification failed; generated tab retained: {error:?}"));
             wasm_execution::stage_error(error)
         })?;
         verified.attach_runtime_report(metrics,log);

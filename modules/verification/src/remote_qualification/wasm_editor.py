@@ -493,6 +493,15 @@ def qualify(
             )
             published = cad("document.revision")
             assert published["document_id"] != original["document_id"]
+            generated = next(
+                row
+                for row in execute("document.list")["documents"]
+                if row["document_id"] == published["document_id"]
+            )
+            assert generated["path"] is None
+            assert "Direct desktop MCP: new document" in state["communication"]
+            assert "Private CAD phase: save" not in state["communication"]
+            assert "Private CAD phase: reopen" not in state["communication"]
             geometry = execute("inspect.measure")
             assert geometry["body_count"] == 1
             assert abs(geometry["bodies"][0]["volume_mm3"] - 24000) < 0.001
@@ -511,7 +520,7 @@ def qualify(
             assert failed["run_history"]["selected"]["runtime"]["status"] == "denied"
             assert failed["run_history"]["selected"]["runtime"]["delivered"] == 0
             assert "command.denied" in failed["communication"]
-            assert "private stage discarded" in failed["communication"]
+            assert "Direct desktop Run refused" in failed["communication"]
             assert execute("document.list") == tabs
             assert execute("inspect.measure") == original_geometry
             connect()

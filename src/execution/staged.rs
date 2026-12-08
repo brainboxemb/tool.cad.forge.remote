@@ -50,6 +50,9 @@ impl StageRequest {
     pub fn deadline(&self)->Instant{self.0.deadline}
     pub(crate) fn desktop(&self)->&mcp::Token{&self.0.desktop}
     pub(crate) fn port(&self)->u16{self.0.port}
+    pub(crate) fn execution_active(&self)->bool{
+        self.0.phase.load(Ordering::Acquire)==STAGING&&Instant::now()<self.0.deadline
+    }
     pub(crate) fn begin_publication(&self)->bool{
         self.0.phase.compare_exchange(AUTHORIZED,PUBLISHING,Ordering::AcqRel,Ordering::Acquire).is_ok()
     }
