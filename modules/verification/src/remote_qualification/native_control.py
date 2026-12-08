@@ -1195,7 +1195,8 @@ def main() -> None:
             click_control("ui.parameter_revert_global")
             wait_for(
                 lambda: rpc("ui.state"),
-                lambda v: v["parameter_pending"] == {} and v["editor_block_reason"] is None,
+                lambda v: v["parameter_pending"] == {}
+                and v["editor_block_reason"] is None,
                 10,
             )
             click_control("ui.dock_toggle")
