@@ -164,7 +164,8 @@ impl Editor {
             pending_run_confirm: self.pending_run_confirm,
             parameter_draft_dirty: self.draft_dirty(),
             connected: self.execution.connected(),
-            can_build: self.document.can_build(),
+            can_build: self.document.can_build() || (self.execution.mode().uses_staged_run()
+                && self.document.ai_origin() && self.document.active_model().bounded_source()),
             capture_busy: self.capture.busy(),
             workspace_granted: self.workspace.is_some(),
         }
@@ -227,6 +228,7 @@ impl Editor {
                 if self.execution.mode().uses_staged_run(){
                     if remote{return Err("Isolated project Run requires local action".into());}
                     let project=self.capture_project_run()?;
+                    if project.is_some()&&self.document.ai_origin(){return Err("Assistant-authored project Run is not yet qualified. Single-file isolated Run is supported.".into());}
                     let model=self.document.active_model();
                     let (run_id,request)=match project{
                         Some(project)=>self.execution.begin_staged_project_run(&model,project)?,

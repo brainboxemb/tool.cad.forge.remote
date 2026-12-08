@@ -273,3 +273,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0299-first-native-wasm-parity.md](changes/0299-first-native-wasm-parity.md) — issue #299, first exact shared native parity cases.
 
 - [0301-linux-editor-click.md](changes/0301-linux-editor-click.md) — issue #301, frame-acknowledged Linux editor click and Windows hover observation.
+
+- [0311-local-assistant-run.md](changes/0311-local-assistant-run.md) — issue #311, explicit local isolated single-source Run without removing provenance.
