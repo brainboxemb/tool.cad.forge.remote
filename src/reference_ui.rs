@@ -155,7 +155,7 @@ fn code(ui:&mut egui::Ui,text:&str) {
 }
 fn record(ui:&egui::Ui,controls:&mut Vec<Value>,id:&str,r:&egui::Response) {
     if ui.is_rect_visible(r.rect) {
-        controls.push(json!({"command":id,"enabled":r.enabled(),"rect":{"x":r.rect.min.x,"y":r.rect.min.y,
+        controls.push(json!({"command":id,"enabled":r.enabled(),"hovered":r.hovered(),"rect":{"x":r.rect.min.x,"y":r.rect.min.y,
             "width":r.rect.width(),"height":r.rect.height()}}));
     }
 }

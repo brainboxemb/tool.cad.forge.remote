@@ -438,6 +438,24 @@ class LocalControlTests(unittest.TestCase):
                     1,
                 )
 
+    def test_hover_requires_observed_boolean_metadata(self):
+        for invalid in ({}, {"hovered": 1}, {"hovered": "true"}):
+            with self.subTest(invalid=invalid):
+                control = {
+                    "command": "ui.tools_menu",
+                    "enabled": True,
+                    "rect": {"x": 10, "y": 10, "width": 20, "height": 20},
+                    **invalid,
+                }
+
+                def state(_method):
+                    return {"frame": 2, "controls": [control]}
+
+                with self.assertRaisesRegex(
+                    AssertionError, "Missing boolean hover observation"
+                ):
+                    wait_for_hover(state, "ui.tools_menu", (20, 20), 1)
+
     def test_hover_requires_fresh_frame_exact_enabled_target(self):
         rect = {"x": 10, "y": 20, "width": 40, "height": 10}
         control = {

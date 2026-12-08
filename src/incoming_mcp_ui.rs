@@ -339,7 +339,7 @@ fn review_window(ctx:&egui::Context,review:Review<'_>,controls:&mut Vec<Value>)-
 }
 
 fn record(controls:&mut Vec<Value>,name:&str,response:&egui::Response){
-    controls.push(json!({"command":name,"enabled":response.enabled(),
+    controls.push(json!({"command":name,"enabled":response.enabled(),"hovered":response.hovered(),
         "rect":{"x":response.rect.min.x,"y":response.rect.min.y,
         "width":response.rect.width(),"height":response.rect.height()}}));
 }

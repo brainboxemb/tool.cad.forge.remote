@@ -68,6 +68,8 @@ def wait_for_hover(
         ]
         if state["frame"] > after_frame and len(matches) == 1:
             control = matches[0]
+            if type(control.get("hovered")) is not bool:
+                raise AssertionError(f"Missing boolean hover observation: {name}")
             rect = control["rect"]
             actual = (
                 rect["x"] + rect["width"] / 2,
