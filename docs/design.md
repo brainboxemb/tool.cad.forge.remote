@@ -4,7 +4,7 @@ Status: current architecture and approved direction, not a claim that the target
 
 ## Scope
 
-Forge Remote is a document application for editing ForgeScript, with optional Assistant and SolidCraft integration. It is not a CAD geometry engine or a second Forge modeling API. Human and Assistant edit the same model representation. Forge DEV owns modeling semantics and backend translation; the shared Runtime owns Python evaluation and sandbox machinery; the consumer owns the CAD session, permissions, transaction and publication.
+Forge Remote is a document application for editing ForgeScript, with optional Assistant and SolidCraft integration. It is not a CAD geometry engine or a second Forge modeling API. Human and Assistant edit the same model representation. Forge DEV owns modeling semantics and backend translation; the shared Runtime owns Python evaluation and sandbox machinery, with generic CAD transport and trusted read-only MCP inspection as the target; the consumer owns user permissions, transaction authorization and publication decisions. Current CAD adapters remain transitional.
 
 ## Execution architecture and trust boundaries
 

@@ -1,6 +1,6 @@
 # Forge CAD Remote
 
-A native Rust document editor for ForgeScript with optional Assistant, model diagnostics and SolidCraft integration. Forge DEV defines the modeling API; the separately maintained shared Forge Runtime evaluates the source. Remote owns the application, permissions and CAD session.
+A native Rust document editor for ForgeScript with optional Assistant, model diagnostics and SolidCraft integration. Forge DEV defines the modeling API; the separately maintained shared Forge Runtime evaluates the source. Remote owns the application, user permissions and publication decisions. The target shared Runtime owns generic CAD transport and reusable trusted read-only SolidCraft inspection (Runtime #186); CBPF owns modeling commands. Existing Remote CAD adapters are transitional. See [architecture](docs/design.md).
 
 ## Current development baseline
 
