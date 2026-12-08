@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 forge-cad-remote = { path = "../..", default-features = false, features = ["wasm-execution"] }
-forge-wasmtime-probe = { git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "dbab968bc8585b8cf6a42dfb6933fabbd8b1f797", features = ["staged-abi"] }
+forge-wasmtime-probe = { git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "dbab968bc8585b8cf6a42dfb6933fabbd8b1f797", default-features = false, features = ["execution"] }
 serde_json = "=1.0.154"
 
 [lints.rust]

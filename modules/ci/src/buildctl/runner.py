@@ -480,8 +480,6 @@ class Build:
             validation_package.build_unified_guest(
                 ROOT, self.runtime_path, self.identity, self._command
             )
-            if not private_only:
-                self._prepare_wasm_guests()
         self._command(
             "wasm-cad",
             sys.executable,
@@ -498,8 +496,6 @@ class Build:
         """Prepare the pinned guest once before building the integrated desktop."""
         if not getattr(self, "validation_guest", None):
             raise ValueError("Integrated preview requires linked validation first")
-        with validation_package.cached_runtime(ROOT, self.runtime_path, self.identity):
-            self._prepare_wasm_guests()
         guest, identity, build = wasm_cad.execution_identity()
         if (
             build != self.identity
@@ -661,31 +657,6 @@ class Build:
             ROOT, self._executable("forge-cad-remote"), self.config
         )
         self.report["preview"] = manifest
-
-    def _prepare_wasm_guests(self) -> None:
-        # Separate timed/logged actions: the shared guest build may be expensive
-        # on a cold runner, and must not consume the consumer's build deadline.
-        env = dict(os.environ, BUILD_EXTENDED="0", BUILD_TARGET="", BUILD_PROFILE="")
-        self._command(
-            "wasm-cad-shared-guest",
-            sys.executable,
-            self.runtime_path / "modules/ci/run.py",
-            "--profile",
-            "wasmtime-staged-python",
-            "--action",
-            "wasmtime-staged-python-build",
-            env=env,
-        )
-        self._command(
-            "wasm-cad-shared-source",
-            sys.executable,
-            self.runtime_path / "modules/ci/run.py",
-            "--profile",
-            "wasmtime-staged-source",
-            "--action",
-            "wasmtime-staged-source-build",
-            env=env,
-        )
 
     def _mcp_features(self):
         return (
