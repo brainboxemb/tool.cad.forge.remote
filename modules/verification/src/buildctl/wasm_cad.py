@@ -436,8 +436,7 @@ def verify_unified_historical_results(actual: dict) -> None:
                     or native["reopen"]["cleanup_verified"] is not True
                 )
             )
-            or (row["owner_rejection"] is not None)
-            != (index in (4, 10))
+            or (row["owner_rejection"] is not None) != (index in (4, 10))
         ):
             raise ValueError(f"Incomplete unified historical evidence: {row['name']}")
 

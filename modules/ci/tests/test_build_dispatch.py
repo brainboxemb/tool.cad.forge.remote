@@ -73,7 +73,9 @@ class DispatchTests(unittest.TestCase):
                 patch("buildctl.runner.platform.system", return_value="Linux"),
                 patch.object(Path, "rglob", return_value=[Path("solidcraft-cli")]),
                 patch.object(Path, "is_file", return_value=True),
-                patch("buildctl.runner.validation_package.build_unified_guest") as guest,
+                patch(
+                    "buildctl.runner.validation_package.build_unified_guest"
+                ) as guest,
             ):
                 build = Mock()
                 build.wasm_identity = None
