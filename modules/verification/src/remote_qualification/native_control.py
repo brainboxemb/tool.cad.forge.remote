@@ -1787,6 +1787,27 @@ def main() -> None:
                     "params": {"document_id": current["document_id"]},
                 },
             )
+            # The disposable host also exercises document-scoped MCP without
+            # launching another SolidCraft desktop or saving/opening a model.
+            from .desktop_transaction_probe import qualify as qualify_transaction
+
+            cad(
+                "engine.execute",
+                {
+                    "command": "document.activate",
+                    "params": {"document_id": initial["document_id"]},
+                },
+            )
+            evidence["desktop_transaction"] = qualify_transaction(
+                cli, cad_port, source_workspace, env, cad
+            )
+            cad(
+                "engine.execute",
+                {
+                    "command": "document.activate",
+                    "params": {"document_id": current["document_id"]},
+                },
+            )
             Path("native-worker-evidence.json").write_text(
                 json.dumps(evidence, indent=2), encoding="utf-8"
             )
