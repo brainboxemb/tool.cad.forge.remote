@@ -1,0 +1,5 @@
+# Share CAD parity fixture inventory (#291)
+
+Follow #123 and qualified #290. Extract the existing 22 positive and two negative authored cases from the native worker into verification-owned `remote_qualification.native_cases`. Keep exact source files, inline sources, analytic volumes, diagnostic codes and order. The native worker still owns its existing execution, independent reopened geometry, parameter edit, rollback and trace assertions. Packaging uses the same fixed mandatory case ID inventory, while the actual loader independently checks completeness and disjoint categories. Existing release tests keep their independent expected IDs. No additional modeling schemas or test framework.
+
+Acceptance: headless inventory tests and existing Linux native gate, all 24 cases with unchanged geometry/diagnostics and independent observations. Cross-platform integrated package acceptance remains required at the next combined milestone. This extraction is not actual WASM parity; the generic authorized modeling boundary and native parameter-edit replacement remain unresolved. No Runtime/CBPF pin or product source changes.

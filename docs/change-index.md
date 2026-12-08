@@ -261,3 +261,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0276-s117-solidcraft-057.md](changes/0276-s117-solidcraft-057.md) — issue #276, integrated S117/0.57.0 preview.
 
 - [0280-unified-runtime.md](changes/0280-unified-runtime.md) — issue #280, one ABI 4 guest and shared engine scheduling.
+
+- [0291-shared-cad-fixtures.md](changes/0291-shared-cad-fixtures.md) — issue #291, shared native/WASM parity inventory.
