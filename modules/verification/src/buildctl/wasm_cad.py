@@ -789,9 +789,8 @@ def test(cli: Path, editor: Path | None = None, *, private_only: bool = False) -
 def verify_read_only_refresh(editor: dict) -> None:
     """Both real catalog variants must carry completed inspection evidence."""
     rows = editor.get("catalog", [])
-    if (
-        [r.get("height_mm") for r in rows] != [10, 15]
-        or any(r.get("read_only_refresh") is not True for r in rows)
+    if [r.get("height_mm") for r in rows] != [10, 15] or any(
+        r.get("read_only_refresh") is not True for r in rows
     ):
         raise ValueError("Missing real read-only parameter refresh evidence")
 

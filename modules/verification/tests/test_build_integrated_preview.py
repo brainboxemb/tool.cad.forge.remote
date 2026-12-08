@@ -217,7 +217,9 @@ class LocalControlTests(unittest.TestCase):
                     dict(state, communication_timeline={"rows": bad, "dropped": 0})
                 )
             )
-        self.assertFalse(read_only_refresh_trace(dict(state, communication="run.started")))
+        self.assertFalse(
+            read_only_refresh_trace(dict(state, communication="run.started"))
+        )
 
     def test_exact_connection_rejects_stale_binding_and_waits_for_editor(self):
         expected = {"document_id": "original", "revision": "7"}
