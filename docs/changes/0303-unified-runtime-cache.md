@@ -11,3 +11,17 @@ Initial run 48050872067 failed only Ruff formatting of the new assertion; applie
 ## Cold qualification — 2026-12-08
 
 Run 48051129664 passed actual Linux private CAD (44/44 cases, no desktop/publication claim). Artifact 16163662329 independently downloaded; ZIP SHA-256 `12ff1dfbe820fee398fe285db05555d74eb92b5988b59ab0e8bbc6198e77183f`. Plan and runner emitted unified key `b39799cd1d084c7f734eda04aac80ce253540bf7a1a6a5c59098003f1ce5f2f0`; actual cache miss followed by save under exactly that key. Pinned Runtime, CBPF and SolidCraft unchanged. Cold shared-runtime-unified-guest command 336.099 s; wasm-cad command 195.941 s; private action 532.123 s; summed controller actions 578.368 s. Host graph 185/188 and exact 44-case inventory retained. This documentation-only commit requests the same private profile on the same PR merge-ref, to measure warm restoration without changing the build implementation. Warm result must be observed before claiming speedup or merging.
+
+## Warm qualification — 2026-12-08
+
+[Run 48053075670](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48053075670) passed on Linux at head `0c9a3ff57cb173082a1b5c30c06882c75d4ec467`, merge checkout `028d39491d98958ee87c64c9d869258206529ff0`. Compared to cold head `1ab4f1d4`, the only changed file is this change record. Both runs use the same DEV base and profile. Verified exact shared key restore (b39799cd…f2f0) and exact core input cache restore (ec34b03c…e318); both had missed in the cold run. The warm run also restored the Rust dependency cache. Read both runner logs: 44 successful CAD case lines in each, identical ordered (group, case) inventory (13 historical + 31 other cases; the unqualified short name "fresh-recovery" occurs in two groups). No reduced fixture set.
+
+| Measurement (runner log, seconds) | Cold | Warm |
+| --- | ---: | ---: |
+| Shared Runtime command, log timestamp interval | 336.080 | 80.428 |
+| Private WASM CAD controller action, log interval | 532.134 | 171.558 |
+| Entire controller invocation, Actions step duration | 578.582 | 195.686 |
+| Real private CAD suite | 61.7 | 77.4 |
+| Cargo Compiling lines (not unique package count) | 400 | 4 |
+
+The controller step was 66.2% shorter; Runtime preparation approximately 76.1% shorter. These are cold-to-warm measurements, not an isolated causal estimate for the new cache key alone: the core cache also changed from miss to hit, and runner variation is evident in the CAD suite. The host/guest profile compile times reduced from 122/158 s to 4.9/7.0 s in the logs. All actual checks still ran. Evidence artifact [16163961923](https://github.com/brainboxemb/tool.cad.forge.remote/actions/runs/48053075670/artifacts/16163961923), server-reported archive SHA-256 `40d82880475c9af7dbdc47c433fe8f422a23985c60ddabcfc176fee9aa7b2d18`. Archive contents not independently downloaded/parsed in this session; the case comparison and timings above come from the runner logs. No Windows, integrated desktop or DEV-cache portability speed claim. Restore ordinary fast selector for final review; do not merge while the current combined #297 qualification is active. Reconcile change index and qualify the combined baseline after #297.
