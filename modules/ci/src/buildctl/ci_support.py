@@ -327,7 +327,12 @@ def _shared_input_cache(
 ) -> tuple[str, list]:
     """One optional exact, action-scoped cache independent of the profile lane."""
     group = config["runner"].get("shared_input_cache")
-    if not group or not selected.intersection(group["actions"]):
+    if not group:
+        return "", []
+    # The unified guest also compiles the ABI4 qualification host. A legacy
+    # guest-only cache cannot be updated after an immutable primary-key hit.
+    unified = bool(selected.intersection(group.get("unified_actions", [])))
+    if not unified and not selected.intersection(group["actions"]):
         return "", []
     paths = group["paths"]
     if not paths or len(set(paths)) != len(paths):
@@ -358,6 +363,8 @@ def _shared_input_cache(
     if not values:
         raise ValueError("Missing shared cache identity")
     identity = {"name": group["name"], "paths": paths, "identity": values}
+    if unified:
+        identity["variant"] = "unified-abi4"
     key = hashlib.sha256(
         json.dumps(identity, sort_keys=True).encode("utf-8")
     ).hexdigest()

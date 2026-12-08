@@ -106,6 +106,7 @@ runner:
   shared_input_cache:
     name: validation-worker-v1
     actions: [prepare-validation, prepare-linked-validation, validation-comparison]
+    unified_actions: [prepare-wasm-preview, wasm-cad-test, wasm-cad-private-test, wasm-cad-windows-editor-test]
     paths: [.cache/validation-worker-targets]
     identity: [shared_runtime.revision, toolchain.rust]
   input_caches:
