@@ -1,0 +1,5 @@
+# Development iteration accountability (#295)
+
+Maintainer instruction 2026-12-08: work continuously toward the approximately 30-minute active-session target, where actual execution permits. The repository must retain the real work, failures, interruptions and deviations, including when a turn ends prematurely. Do not count CI after the turn, conversation gaps or idle waiting as active work. Extend the existing AGENTS and historical log, not a second work queue, automation or test framework. Backfill the recent #123 turns using only reported duration and observed repository evidence; leave missing information unknown. Each future iteration has an explicit durable final record; a linked issue comment is acceptable if the log change cannot be integrated within that turn.
+
+Acceptance: documentation contains the required fields, prior shortfalls and correction of the missing log, explicit final record for this turn, ordinary narrative/fast checks. No change to source, runtime pins, CI configuration, authorization, or release behavior.
