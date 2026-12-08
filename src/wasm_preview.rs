@@ -38,7 +38,7 @@ impl PreviewBackend{
         }
         let correlation=request.run_id().to_string();
         communication::record("Shared WASM generic Run");
-        let stage=NamedStage::start_bound(request,&contract,&schemas).map_err(|error|{
+        let stage=NamedStage::start_desktop_bound(request,&contract,&schemas).map_err(|error|{
             communication::record(&format!("Private CAD phase failed: stage initialization {error:?}"));
             wasm_execution::stage_error(error)
         })?;

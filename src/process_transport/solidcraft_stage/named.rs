@@ -60,6 +60,16 @@ impl NamedStage {
     /// any guest callbacks. The trusted host reads the request source first.
     pub fn start_bound(request:StageRequest,contract:&Value,schemas:&BTreeMap<String,Value>)->Result<Self,StageFailure>{
         if Instant::now()>=request.deadline(){return Err(StageFailure::Timeout);}
+        let mut stage=Self::start_until(request.cli(),contract,schemas,request.deadline())?;
+        stage.request=Some(request);
+        Ok(stage)
+    }
+
+    /// The product Run uses the connected desktop; private regression fixtures
+    /// retain their independently reopened headless evidence.
+    #[cfg(feature="wasm-run-preview")]
+    pub(crate) fn start_desktop_bound(request:StageRequest,contract:&Value,schemas:&BTreeMap<String,Value>)->Result<Self,StageFailure>{
+        if Instant::now()>=request.deadline(){return Err(StageFailure::Timeout);}
         let policy=reviewed_policy(contract,schemas)?;
         let sizes=schemas.keys().map(|name|contract["commands"][name]["bytes"].as_u64()
             .and_then(|n|usize::try_from(n).ok()).ok_or(StageFailure::Policy))
@@ -121,7 +131,7 @@ impl NamedStage {
         let terminal=matches!(&admission,Admission::Measure);
         let declaration=matches!(&admission,Admission::Declare(..));
         // A refused first command must not create even an empty desktop tab.
-        if self.request.is_some(){self.ensure_desktop_document(deadline)?;}
+        if self.workspace.is_none(){self.ensure_desktop_document(deadline)?;}
         let value=exchange(self.session.as_mut().ok_or(StageFailure::Sequence)?,deadline)?;
         let normalized=if terminal{normalize_measurement(&value)}else if declaration{Some(value)}else{normalize_creation(&value)}
             .ok_or(StageFailure::Backend)?;
@@ -161,8 +171,10 @@ impl NamedStage {
 
     pub fn finish_bound(self,owned:&BTreeSet<String>)->Result<VerifiedNamedStage,StageFailure>{
         let deadline=self.request.as_ref().ok_or(StageFailure::Sequence)?.deadline();
-        if self.workspace.is_some(){return Err(StageFailure::Sequence);}
-        self.verify_desktop(deadline,owned)
+        if self.workspace.is_none(){return self.verify_desktop(deadline,owned);}
+        let saved=self.verify(deadline,owned)?;
+        if saved.request.is_none(){return Err(StageFailure::Sequence);}
+        Ok(VerifiedNamedStage(VerifiedStage::File(saved)))
     }
 
     fn verify_desktop(mut self,deadline:Instant,owned:&BTreeSet<String>)->Result<VerifiedNamedStage,StageFailure>{
@@ -191,8 +203,8 @@ impl NamedStage {
         let evidence=json!({"geometry":geometry,"direct_desktop":true,"saved":false,
             "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
                 "live_selected_schemas_matched":true}});
-        Ok(VerifiedNamedStage(DirectStage{session,request:self.request.take().ok_or(StageFailure::Sequence)?,
-            token,evidence,table:table["parameters"].clone(),parameters:parameters["parameters"].clone()}))
+        Ok(VerifiedNamedStage(VerifiedStage::Desktop(DirectStage{session,request:self.request.take().ok_or(StageFailure::Sequence)?,
+            token,evidence,table:table["parameters"].clone(),parameters:parameters["parameters"].clone()})))
     }
 
     fn verify(mut self, deadline:Instant,owned:&BTreeSet<String>)->Result<SavedStage,StageFailure>{
@@ -233,7 +245,7 @@ impl NamedStage {
             "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
                 "live_selected_schemas_matched":true}});
         if let Some(parameters)=parameters{evidence["verified_user_parameters"]=parameters;}
-        Ok(SavedStage{evidence})
+        Ok(SavedStage{workspace,path,bytes:before,evidence,version:self.version,request:self.request})
     }
 
     pub fn discard(mut self) -> Result<Value,StageFailure> {
@@ -248,7 +260,12 @@ impl NamedStage {
 }
 
 struct SavedStage {
+    workspace:tempfile::TempDir,
+    path:PathBuf,
+    bytes:Vec<u8>,
     evidence:Value,
+    version:String,
+    request:Option<StageRequest>,
 }
 
 struct DirectStage {
@@ -262,17 +279,45 @@ struct DirectStage {
 
 /// Verified geometry in the newly created desktop document. The owner still
 /// checks the exact source before accepting the Run result. No file handoff.
-pub struct VerifiedNamedStage(DirectStage);
+pub struct VerifiedNamedStage(VerifiedStage);
+enum VerifiedStage { File(SavedStage), Desktop(DirectStage) }
 impl VerifiedNamedStage {
-    pub fn evidence(&self)->&Value{&self.0.evidence}
+    pub fn evidence(&self)->&Value{
+        match &self.0{VerifiedStage::File(saved)=>&saved.evidence,VerifiedStage::Desktop(direct)=>&direct.evidence}
+    }
     #[cfg(feature="wasm-execution")]
     pub(crate) fn attach_runtime_report(&mut self,metrics:Value,log:Value){
-        self.0.evidence["runtime_metrics"]=metrics;
-        self.0.evidence["log"]=log;
+        let evidence=match &mut self.0{VerifiedStage::File(saved)=>&mut saved.evidence,VerifiedStage::Desktop(direct)=>&mut direct.evidence};
+        evidence["runtime_metrics"]=metrics;
+        evidence["log"]=log;
     }
-    pub(crate) fn request(&self)->&StageRequest{&self.0.request}
+    pub(crate) fn request(&self)->&StageRequest{
+        match &self.0{VerifiedStage::File(saved)=>saved.request.as_ref().expect("bound stage"),VerifiedStage::Desktop(direct)=>&direct.request}
+    }
     pub(crate) fn publish(self)->Result<crate::execution::BuildOutput,String>{
-        let DirectStage{mut session,request,token,mut evidence,table,parameters}=self.0;
+        match self.0{
+            VerifiedStage::File(saved)=>publish_saved(saved),
+            VerifiedStage::Desktop(direct)=>publish_desktop(direct),
+        }
+    }
+}
+
+fn publish_saved(saved:SavedStage)->Result<crate::execution::BuildOutput,String>{
+    let SavedStage{workspace,path,bytes,evidence,version,request}=saved;
+    let request=request.expect("bound stage");
+    if !request.begin_publication(){return Err("Staged publication authorization was revoked".into());}
+    let result=(||{
+        let root=crate::cad_publication::canonical_workspace(workspace.path())?;
+        let cli=request.cli().to_str().ok_or("Non-UTF-8 SolidCraft CLI")?;
+        crate::cad_publication::publish_verified_stage(cli,request.port(),request.desktop(),
+            workspace,&root,&path,evidence,&bytes,&version,request.deadline(),&||request.publication_active())
+    })();
+    request.finish_publication();
+    result
+}
+
+fn publish_desktop(direct:DirectStage)->Result<crate::execution::BuildOutput,String>{
+        let DirectStage{mut session,request,token,mut evidence,table,parameters}=direct;
         if !request.begin_publication(){return Err("Direct Run authorization was revoked; generated tab retained".into());}
         let result=(||{
             let deadline=request.deadline();
@@ -302,7 +347,6 @@ impl VerifiedNamedStage {
         })();
         request.finish_publication();
         result
-    }
 }
 
 fn reviewed_policy(contract:&Value,schemas:&BTreeMap<String,Value>)->Result<StagePolicy,StageFailure>{
