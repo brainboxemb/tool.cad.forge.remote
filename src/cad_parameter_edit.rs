@@ -1,13 +1,13 @@
 //! Apply numeric parameter edits to a private, reopened design only.
 //! Never contacts a desktop session or publishes a file to a user document.
-use super::Session;
+use crate::mcp::Session;
 use crate::parameters::{Binding, Draft};
 use serde_json::{Value, json};
 use std::path::Path;
 
 const MAX_DESIGN_BYTES: u64 = 16 * 1024 * 1024;
 
-pub(super) fn run(cli: &str, workspace: &Path, request: &Value) -> Result<Value, String> {
+pub(crate) fn run(cli: &str, workspace: &Path, request: &Value) -> Result<Value, String> {
     let identity = &request["binding"];
     let binding = Binding {
         source_tab: identity["source_tab"].as_u64().ok_or("Missing source tab")?,

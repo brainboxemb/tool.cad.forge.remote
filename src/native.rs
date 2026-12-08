@@ -9,12 +9,10 @@ use forge_runtime::{Host, HostError, Request};
 use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
-
-mod parameter_stage;
 
 const MAX_REPLY: u64 = 1024 * 1024;
 // RustPython's unoptimized native import frames exceed ordinary Rust test-thread stacks.
@@ -133,21 +131,67 @@ fn run_child_request(input: Value) -> Result<Value, String> {
 }
 
 pub fn worker_main() {
-    let result = on_vm_stack(|| {
-        communication::begin();
-        let result = worker();
-        let trace = communication::finish();
-        Ok(match result {
-            Ok(value) if value["ok"] == true => json!({"ok":true,"result":value,"communication":trace}),
-            Ok(value) => json!({"ok":false,"error":value["diagnostic"],"log":value["log"],"communication":trace}),
-            Err(error) => json!({"ok":false,"error":error,"communication":trace}),
-        })
-    });
-    let response = match result {
-        Ok(value) => value,
-        Err(error) => json!({"ok":false,"error":error}),
+    let response = match read_worker_request(std::io::stdin().lock()) {
+        Ok(input) => dispatch_worker(input, parameter_worker, build_worker),
+        Err(error) => worker_reply(|| Err(error)),
     };
     println!("{response}");
+}
+
+/// The existing child protocol is shared, but saved-design edits are host
+/// transactions. Only authored source execution needs the Python VM stack.
+fn dispatch_worker(
+    input: Value,
+    edit: impl FnOnce(&Value) -> Result<Value, String>,
+    build: impl FnOnce(&Value) -> Result<Value, String> + Send + 'static,
+) -> Value {
+    match input.get("operation") {
+        Some(value) if value == "parameter_edit" => worker_reply(|| edit(&input)),
+        None => dispatch_build(input, build),
+        Some(value) if value == "build" => dispatch_build(input, build),
+        _ => worker_reply(|| Err("Unsupported worker operation".into())),
+    }
+}
+
+fn dispatch_build(
+    input: Value,
+    build: impl FnOnce(&Value) -> Result<Value, String> + Send + 'static,
+) -> Value {
+    match on_vm_stack(move || Ok(worker_reply(|| build(&input)))) {
+        Ok(value) => value,
+        Err(error) => json!({"ok":false,"error":error}),
+    }
+}
+
+fn worker_reply(work: impl FnOnce() -> Result<Value, String>) -> Value {
+    communication::begin();
+    let result = work();
+    let trace = communication::finish();
+    match result {
+        Ok(value) if value["ok"] == true => json!({"ok":true,"result":value,"communication":trace}),
+        Ok(value) => json!({"ok":false,"error":value["diagnostic"],"log":value["log"],"communication":trace}),
+        Err(error) => json!({"ok":false,"error":error,"communication":trace}),
+    }
+}
+
+fn read_worker_request(input: impl Read) -> Result<Value, String> {
+    let mut bytes = Vec::new();
+    input.take(512 * 1024 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() > 512 * 1024 { return Err("Worker input too large".into()); }
+    let input: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if !input.is_object() { return Err("Expected worker request object".into()); }
+    Ok(input)
+}
+
+fn worker_context(input: &Value) -> Result<(&str, PathBuf), String> {
+    let cli = input["cli"].as_str().ok_or("Missing CLI")?;
+    let workspace = canonical_workspace(Path::new(input["workspace"].as_str().ok_or("Missing workspace")?))?;
+    Ok((cli, workspace))
+}
+
+fn parameter_worker(input: &Value) -> Result<Value, String> {
+    let (cli, workspace) = worker_context(input)?;
+    crate::cad_parameter_edit::run(cli, &workspace, input)
 }
 
 fn on_vm_stack(work: impl FnOnce() -> Result<Value, String> + Send + 'static) -> Result<Value, String> {
@@ -160,18 +204,8 @@ fn on_vm_stack(work: impl FnOnce() -> Result<Value, String> + Send + 'static) ->
         .map_err(|_| "Embedded interpreter thread panicked".to_owned())?
 }
 
-fn worker() -> Result<Value, String> {
-    let mut bytes = Vec::new();
-    std::io::stdin().take(512 * 1024 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    if bytes.len() > 512 * 1024 { return Err("Worker input too large".into()); }
-    let input: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let cli = input["cli"].as_str().ok_or("Missing CLI")?;
-    let workspace = canonical_workspace(Path::new(input["workspace"].as_str().ok_or("Missing workspace")?))?;
-    match input.get("operation").and_then(Value::as_str) {
-        Some("parameter_edit") => return parameter_stage::run(cli, &workspace, &input),
-        None | Some("build") => {}
-        _ => return Err("Unsupported worker operation".into()),
-    }
+fn build_worker(input: &Value) -> Result<Value, String> {
+    let (cli, workspace) = worker_context(input)?;
     let source = input["source"].as_str().ok_or("Missing source")?;
     if source.trim().is_empty() || source.len() > mcp::MAX_SOURCE {
         return Err("Invalid source size".into());
@@ -232,6 +266,51 @@ fn allowed_ray_pick(params: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_edit_dispatch_does_not_enter_python_vm_thread() {
+        let caller = std::thread::current().id();
+        let reply = dispatch_worker(json!({"operation":"parameter_edit"}), |request| {
+            assert_eq!(std::thread::current().id(), caller);
+            assert_eq!(request["operation"], "parameter_edit");
+            communication::record("host edit");
+            Ok(json!({"ok":true}))
+        }, |_| panic!("Parameter edit must not invoke the Python path"));
+        assert_eq!(reply["ok"], true);
+        assert_eq!(reply["communication"], json!(["host edit"]));
+    }
+
+    #[test]
+    fn source_dispatch_uses_vm_thread_and_preserves_diagnostics() {
+        for input in [json!({}), json!({"operation":"build"})] {
+            let caller = std::thread::current().id();
+            let reply = dispatch_worker(input, |_| panic!("Unexpected edit"), move |_| {
+                assert_ne!(std::thread::current().id(), caller);
+                assert_eq!(std::thread::current().name(), Some("forge-python-vm"));
+                communication::record("source execution");
+                Ok(json!({"ok":false,"diagnostic":{"code":"MODEL_SYNTAX_ERROR"},"log":{"text":"source log"}}))
+            });
+            assert_eq!(reply["ok"], false);
+            assert_eq!(reply["error"]["code"], "MODEL_SYNTAX_ERROR");
+            assert_eq!(reply["log"]["text"], "source log");
+            assert_eq!(reply["communication"], json!(["source execution"]));
+        }
+    }
+
+    #[test]
+    fn invalid_worker_requests_do_not_start_either_path() {
+        for operation in [json!("unknown"), json!(null), json!(1), json!({})] {
+            let reply = dispatch_worker(json!({"operation":operation}),
+                |_| panic!("Unexpected edit"), |_| panic!("Unexpected build"));
+            assert_eq!(reply["ok"], false);
+            assert_eq!(reply["error"], "Unsupported worker operation");
+        }
+        for input in [b"not json".as_slice(), b"[]", b"null"] {
+            assert!(read_worker_request(input).is_err());
+        }
+        assert!(read_worker_request(std::io::repeat(b' ').take(512 * 1024 + 1)).is_err());
+        assert_eq!(read_worker_request(b"{}".as_slice()).unwrap(), json!({}));
+    }
 
     #[test]
     fn staging_adapter_policy() {
