@@ -296,7 +296,7 @@ impl Editor {
         let label = if command == Command::Connect && self.execution.connected() { "Reconnect" } else { command.label() };
         let enabled = self.local_enabled(command);
         let mut button = egui::Button::new(label);
-        if command == Command::Build && enabled {
+        if enabled && (command == Command::Build || (self.dark && command == Command::Connect)) {
             let (fill, ink) = theme::run_colors(self.dark);
             button = egui::Button::new(egui::RichText::new(label).strong().color(ink))
                 .fill(fill);
