@@ -498,6 +498,25 @@ class LocalControlTests(unittest.TestCase):
         self.assertNotIn("not for diagnostics", json.dumps(result))
         self.assertTrue(result["project"]["busy"])
 
+    def test_parameter_refresh_failure_retains_actual_hover_metadata(self):
+        control = {
+            "command": "ui.parameter_refresh",
+            "enabled": True,
+            "hovered": False,
+            "rect": {"x": 8, "y": 518, "width": 155, "height": 23},
+        }
+        state = {
+            "frame": 4,
+            "project": {},
+            "explorer": {},
+            "file_busy": False,
+            "output_tab": "parameters",
+            "controls": [control],
+        }
+        self.assertEqual(project_observation(state)["controls"], [control])
+        control["hovered"] = True
+        self.assertEqual(project_observation(state)["controls"], [control])
+
     def test_stable_center_requires_one_enabled_target_on_distinct_frames(self):
         rect = {"x": 10, "y": 20, "width": 40, "height": 10}
         control = {"command": "build.start", "enabled": True, "rect": rect}

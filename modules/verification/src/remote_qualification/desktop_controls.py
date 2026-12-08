@@ -178,18 +178,17 @@ def click_x11(
     state = rpc("ui.state")
     assert not state["pointer_down"], "Primary mouse button already held"
     assert state["pixels_per_point"] == scale, "Editor scale changed before press"
-    assert subprocess.check_output(
-        ["xdotool", "getwindowfocus"], text=True
-    ).strip() == window, "Editor lost X11 focus before click"
+    assert (
+        subprocess.check_output(["xdotool", "getwindowfocus"], text=True).strip()
+        == window
+    ), "Editor lost X11 focus before click"
     pressed_after = state["frame"]
 
     def button(flag: int) -> None:
         action = "mousedown" if flag == 0x0002 else "mouseup"
         subprocess.run(["xdotool", action, "1"], check=True)
 
-    press_and_release(
-        button, lambda: wait_for_button_down(rpc, pressed_after, timeout)
-    )
+    press_and_release(button, lambda: wait_for_button_down(rpc, pressed_after, timeout))
 
 
 class _MonitorInfo(ctypes.Structure):

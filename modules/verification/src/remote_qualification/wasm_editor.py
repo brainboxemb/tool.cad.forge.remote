@@ -90,6 +90,8 @@ def project_observation(state: dict) -> dict:
         "ui.project_settings",
         "ui.project_close",
         "ui.problems_tab",
+        "ui.parameters_tab",
+        "ui.parameter_refresh",
         "ui.validate_project",
     }
     return {
