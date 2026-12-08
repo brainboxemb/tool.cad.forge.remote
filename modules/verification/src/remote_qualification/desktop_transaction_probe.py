@@ -75,7 +75,9 @@ def qualify(
             evidence["calls"].append(
                 {
                     "method": message["method"],
-                    "command": message.get("params", {}).get("arguments", {}).get("command"),
+                    "command": message.get("params", {})
+                    .get("arguments", {})
+                    .get("command"),
                     "tool_error": reply.get("isError", False),
                     "elapsed_ms": round((time.monotonic() - start) * 1000),
                 }
@@ -151,7 +153,9 @@ def qualify(
         assert execute("inspect.measure", {}, target) == measured
         verify_original()
         evidence["unknown_target_and_dirty_close_refused"] = True
-        restored = execute("edit.restore_checkpoint", {"checkpoint": checkpoint}, target)
+        restored = execute(
+            "edit.restore_checkpoint", {"checkpoint": checkpoint}, target
+        )
         assert restored["restored"] is True
         restored_measure = execute("inspect.measure", {}, target)
         assert restored_measure["body_count"] == 0

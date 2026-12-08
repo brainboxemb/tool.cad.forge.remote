@@ -274,4 +274,6 @@ New changes should be added to the index. Do not create two IDs for the same doc
 
 - [0301-linux-editor-click.md](changes/0301-linux-editor-click.md) — issue #301, frame-acknowledged Linux editor click and Windows hover observation.
 
+- [0307-teal-dark-palette.md](changes/0307-teal-dark-palette.md) — issue #307, supplied dark workbench colors and contrast.
+
 - [0309-desktop-transaction-probe.md](changes/0309-desktop-transaction-probe.md) — issue #309, fixed real desktop transaction observation.
