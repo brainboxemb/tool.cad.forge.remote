@@ -277,3 +277,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0307-teal-dark-palette.md](changes/0307-teal-dark-palette.md) — issue #307, supplied dark workbench colors and contrast.
 
 - [0309-desktop-transaction-probe.md](changes/0309-desktop-transaction-probe.md) — issue #309, fixed real desktop transaction observation.
+
+- [0310-pending-parameters-agent-connect.md](changes/0310-pending-parameters-agent-connect.md) — issue #310, actionable pending parameter and Agent connection UX.

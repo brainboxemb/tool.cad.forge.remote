@@ -258,7 +258,11 @@ impl eframe::App for Editor {
                 if self.draft_dirty(){
                     let count=self.parameter_state.draft().map_or(0,|d|d.pending().len());
                     ui.separator();
-                    ui.colored_label(ui.visuals().warn_fg_color,format!("{count} pending parameter edit(s)"));
+                    let review=ui.button(egui::RichText::new(format!("{count} pending parameter edit(s)")).color(ui.visuals().warn_fg_color))
+                        .on_hover_text("Open Parameters to inspect and apply the pending values.");
+                    self.ui_controls.push(json!({"command":"ui.parameter_review_global","enabled":review.enabled(),"hovered":review.hovered(),
+                        "rect":{"x":review.rect.min.x,"y":review.rect.min.y,"width":review.rect.width(),"height":review.rect.height()}}));
+                    if review.clicked(){self.output_tab=OutputTab::Parameters;self.dock_expanded=true;}
                     let r=ui.add_enabled(!busy&&!self.close_prompt&&!self.close_approved&&!self.pending_run_confirm,egui::Button::new("Revert pending"))
                         .on_hover_text("Discard unapplied parameter values and unlock source editing. No CAD changes.");
                     self.ui_controls.push(json!({"command":"ui.parameter_revert_global","enabled":r.enabled(),"hovered":r.hovered(),
@@ -273,8 +277,9 @@ impl eframe::App for Editor {
         // Reserve the Assistant column before laying out document diagnostics.
         #[cfg(feature="incoming-mcp")]
         if !self.close_prompt && !self.close_approved {
-            let blocked=!self.enabled(Command::SetSource);
-            if let Some(id)=self.incoming.show(root,&ctx,&self.document,blocked,&mut self.ui_controls){
+            let block_reason=self.command_availability().source_block_reason();
+            let blocked=block_reason.is_some();
+            if let Some(id)=self.incoming.show(root,&ctx,&self.document,block_reason,&mut self.ui_controls){
                 let result=self.incoming.approve(id,&self.document,blocked)
                     .and_then(|(command,args)|self.execute(command,args,&ctx,false));
                 if result.is_ok(){

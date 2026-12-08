@@ -124,11 +124,27 @@ pub struct Availability {
 }
 
 impl Availability {
+    /// Explain the same owner guards used by source editing and model authoring.
+    pub fn source_block_reason(&self)->Option<&'static str>{
+        if self.close_prompt||self.close_approved{Some("Finish or cancel the close confirmation.")}
+        else if self.pending_run_confirm{Some("Finish or cancel the Run confirmation.")}
+        else if self.execution_busy{Some("CAD operation in progress. Wait for its result.")}
+        else if self.file_busy{Some("File or project operation in progress. Wait for its result.")}
+        else if self.parameter_draft_dirty{Some("Unapplied parameter changes. Open Parameters and Apply or Revert pending.")}
+        else{None}
+    }
+
+    pub fn connect_block_reason(&self)->Option<&'static str>{
+        self.source_block_reason().or(if self.shared_runtime_busy{
+            Some("Model validation is using the shared Runtime. Wait for validation to finish.")
+        }else{None})
+    }
+
     pub fn enabled(&self, command: Command) -> bool {
         let idle = !self.execution_busy && !self.file_busy && !self.close_prompt && !self.close_approved && !self.pending_run_confirm;
         match command {
-            Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Configure | Command::Mode => idle && !self.parameter_draft_dirty,
-            Command::Connect => idle && !self.parameter_draft_dirty && !self.shared_runtime_busy,
+            Command::Open | Command::New | Command::SelectTab | Command::CloseTab | Command::SetSource | Command::Configure | Command::Mode => self.source_block_reason().is_none(),
+            Command::Connect => self.connect_block_reason().is_none(),
             Command::Save | Command::SaveAs => idle,
             Command::Build => idle && !self.parameter_draft_dirty && !self.shared_runtime_busy && self.connected && self.can_build,
             Command::Screenshot => !self.capture_busy,
@@ -155,6 +171,29 @@ impl Availability {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn source_and_connect_block_reasons_match_owner_guards(){
+        let ready=Availability::default();
+        for state in [
+            ready,
+            Availability{parameter_draft_dirty:true,..ready},
+            Availability{execution_busy:true,..ready},
+            Availability{file_busy:true,..ready},
+            Availability{close_prompt:true,..ready},
+            Availability{close_approved:true,..ready},
+            Availability{pending_run_confirm:true,..ready},
+            Availability{shared_runtime_busy:true,..ready},
+        ]{
+            assert_eq!(state.enabled(Command::SetSource),state.source_block_reason().is_none());
+            assert_eq!(state.enabled(Command::Connect),state.connect_block_reason().is_none());
+        }
+        let dirty=Availability{parameter_draft_dirty:true,..ready};
+        assert!(dirty.source_block_reason().unwrap().contains("Apply or Revert pending"));
+        let validation=Availability{shared_runtime_busy:true,..ready};
+        assert!(validation.source_block_reason().is_none());
+        assert!(validation.connect_block_reason().unwrap().contains("validation"));
+    }
+
     #[test]
     fn stable_unique_ids_and_strict_schema() {
         for c in Command::ALL {
