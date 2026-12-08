@@ -465,3 +465,52 @@ class StructureTests(unittest.TestCase):
         config["shared_runtime"]["revision"] = "0" * 40
         changed = runner_plan(Path("."), config, base)
         self.assertNotEqual(changed["shared_input_key"], ui["shared_input_key"])
+
+    def test_unified_runtime_cache_covers_actual_private_and_integrated_profiles(self):
+        config = read_config(Path("build.yml"))
+
+        def selected(profile):
+            spec = config["profiles"][profile]
+            return runner_plan(
+                Path("."),
+                config,
+                {
+                    "profile": profile,
+                    "actions": resolve(config["actions"], spec["actions"]),
+                    "matrix": [],
+                    "secondary_profile": "",
+                    "cache_lane": "test",
+                },
+            )
+
+        profiles = (
+            "integrated-preview",
+            "integrated-preview-win",
+            "wasm-cad",
+            "wasm-cad-cross",
+            "wasm-cad-private",
+        )
+        unified = selected(profiles[0])["shared_input_key"]
+        self.assertTrue(unified)
+        for profile in profiles:
+            with self.subTest(profile=profile):
+                plan = selected(profile)
+                self.assertEqual(plan["shared_input_key"], unified)
+                self.assertEqual(
+                    plan["shared_input_paths"], [".cache/validation-worker-targets"]
+                )
+                self.assertNotIn(
+                    ".cache/validation-worker-targets", plan["cache_paths"]
+                )
+        legacy = selected("assistant-preview")["shared_input_key"]
+        self.assertTrue(legacy)
+        self.assertNotEqual(legacy, unified)
+        self.assertEqual(selected("fast")["shared_input_key"], "")
+        # Legacy cache key is unchanged by the optional ABI4 discriminator.
+        group = config["runner"]["shared_input_cache"]
+        actions = group.pop("unified_actions")
+        self.assertEqual(selected("assistant-preview")["shared_input_key"], legacy)
+        self.assertEqual(selected("wasm-cad-private")["shared_input_key"], "")
+        group["unified_actions"] = actions
+        config["shared_runtime"]["revision"] = "0" * 40
+        self.assertNotEqual(selected("wasm-cad-private")["shared_input_key"], unified)

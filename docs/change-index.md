@@ -281,3 +281,5 @@ New changes should be added to the index. Do not create two IDs for the same doc
 - [0310-pending-parameters-agent-connect.md](changes/0310-pending-parameters-agent-connect.md) — issue #310, actionable pending parameter and Agent connection UX.
 
 - [0311-local-assistant-run.md](changes/0311-local-assistant-run.md) — issue #311, explicit local isolated single-source Run without removing provenance.
+
+- [0303-unified-runtime-cache.md](changes/0303-unified-runtime-cache.md) — issue #303, distinguish existing shared ABI4 build cache from legacy validation.
