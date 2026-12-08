@@ -61,7 +61,6 @@ def wait_for_run_ready(rpc: Callable[..., dict], seconds: float = 30) -> dict:
     race the debounce or retry a missed click. Include pending work on other
     open tabs, and do not require a successful validation outcome.
     """
-
     previous_frame = None
 
     def ready(state):
