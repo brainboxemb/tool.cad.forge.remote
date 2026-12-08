@@ -68,6 +68,7 @@ impl SchemaBudget{
 
 struct Session{
     peer:Peer,
+    document:Option<String>,
     next:u64,
     handshake_bytes:usize,
     callback_bytes:usize,
@@ -91,7 +92,6 @@ impl Session{
 
     fn start_with_schema(cli:&Path,workspace:&Path,reopen:Option<&Path>,deadline:Instant,
                      requests:usize,frames:usize,total_in:usize,schema_budget:SchemaBudget)->Result<Self,Failure>{
-        if Instant::now()>=deadline{return Err(Failure::ReadTimeout);}
         let mut command=crate::process::quiet_command(cli);
         // SolidCraft owns typed parameter validation. The explicit root must
         // resolve successfully; do not silently fall back to its default scope.
@@ -103,10 +103,27 @@ impl Session{
             .env_remove("FORGE_REMOTE_MCP_TOKEN")
             .env_remove("SOLIDCRAFT_CONTROL_TOKEN");
         if let Some(path)=reopen{command.arg("--in").arg(path);}
+        Self::start_command(command,deadline,requests,frames,total_in,schema_budget)
+    }
+
+    fn desktop(cli:&Path,port:u16,deadline:Instant,schema_budget:SchemaBudget)->Result<Self,Failure>{
+        if port==0{return Err(Failure::Protocol);}
+        let mut command=crate::process::quiet_command(cli);
+        command.args(["mcp","--connect"]).arg(format!("127.0.0.1:{port}"))
+            .args(["--structured","--all-tools","--param-check","strict"])
+            .env_remove("FORGE_REMOTE_CONTROL_TOKEN")
+            .env_remove("FORGE_REMOTE_CONTROL_PORT")
+            .env_remove("FORGE_REMOTE_MCP_TOKEN");
+        Self::start_command(command,deadline,32,64,64*1024,schema_budget)
+    }
+
+    fn start_command(command:std::process::Command,deadline:Instant,requests:usize,frames:usize,
+                     total_in:usize,schema_budget:SchemaBudget)->Result<Self,Failure>{
+        if Instant::now()>=deadline{return Err(Failure::ReadTimeout);}
         let limits=Limits{request:4096,reply:HANDSHAKE_FRAME.max(schema_budget.frame),total_in,
             total_out:HANDSHAKE_TOTAL+CALLBACK_TOTAL+CALLBACK_FRAME+schema_budget.total,stderr:64*1024,
             requests,frames,call:CALL,run:RUN,cleanup:Duration::from_secs(3)};
-        let mut session=Self{peer:Peer::launch_group(command,limits)?,next:1,
+        let mut session=Self{peer:Peer::launch_group(command,limits)?,document:None,next:1,
             handshake_bytes:0,callback_bytes:0,schema_bytes:0,schema_max_frame:0,schema_budget,save_ms:None,notifications:0,run_deadline:deadline};
         let init=session.request("initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},
             "clientInfo":{"name":"Forge fixed staging adapter","version":"1"}}),Budget::Handshake)?;
@@ -118,6 +135,12 @@ impl Session{
         let list=session.request("tools/list",json!({}),Budget::Handshake)?;
         if !has_tools(&list){return Err(session.peer.abort(Failure::Protocol));}
         Ok(session)
+    }
+
+    fn execute(&mut self,name:&str,params:&Value,budget:Budget,deadline:Instant)->Result<Value,Failure>{
+        let mut arguments=json!({"command":name,"params":params});
+        if let Some(document)=&self.document{arguments["document"]=json!(document);}
+        self.tool("execute",arguments,budget,deadline)
     }
 
     fn box_body(&mut self,spec:&BoxInput,deadline:Instant)->Result<Value,Failure>{

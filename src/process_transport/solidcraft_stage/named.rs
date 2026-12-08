@@ -10,7 +10,7 @@ use policy::{Admission,StagePolicy};
 
 pub struct NamedStage {
     session: Option<Session>,
-    workspace: tempfile::TempDir,
+    workspace: Option<tempfile::TempDir>,
     cli: PathBuf,
     policy: StagePolicy,
     failure: Option<StageFailure>,
@@ -51,7 +51,7 @@ impl NamedStage {
                 "params":{"command":name}}),Budget::Schema(frame),deadline)?;
             if !matches_schema(name,&actual,expected) { return Err(StageFailure::Policy); }
         }
-        Ok(Self{session:Some(session),workspace,cli:cli.to_owned(),policy,failure:None,version:version.to_owned(),
+        Ok(Self{session:Some(session),workspace:Some(workspace),cli:cli.to_owned(),policy,failure:None,version:version.to_owned(),
             reference_registry:contract["registry_sha256"].as_str().ok_or(StageFailure::Policy)?.to_owned(),
             first:None,request:None})
     }
@@ -60,9 +60,32 @@ impl NamedStage {
     /// any guest callbacks. The trusted host reads the request source first.
     pub fn start_bound(request:StageRequest,contract:&Value,schemas:&BTreeMap<String,Value>)->Result<Self,StageFailure>{
         if Instant::now()>=request.deadline(){return Err(StageFailure::Timeout);}
-        let mut stage=Self::start_until(request.cli(),contract,schemas,request.deadline())?;
-        stage.request=Some(request);
-        Ok(stage)
+        let policy=reviewed_policy(contract,schemas)?;
+        let sizes=schemas.keys().map(|name|contract["commands"][name]["bytes"].as_u64()
+            .and_then(|n|usize::try_from(n).ok()).ok_or(StageFailure::Policy))
+            .collect::<Result<Vec<_>,_>>()?;
+        let schema_budget=SchemaBudget::for_records(sizes.iter().copied()).ok_or(StageFailure::Quota)?;
+        let deadline=request.deadline();
+        crate::communication::record("Direct desktop MCP: connect");
+        let mut session=Session::desktop(request.cli(),request.port(),deadline,schema_budget)?;
+        let actual=session.tool("version",json!({}),Budget::HostOnly,deadline)?;
+        let build=crate::mcp::HostBuild::from_value(&actual).ok_or(StageFailure::Backend)?;
+        if contract["backend_version"]!=build.version ||
+            request.desktop().host_build.as_ref().is_none_or(|expected|
+                expected.version!=build.version||expected.commit!=build.commit){return Err(StageFailure::Policy);}
+        let original=session.execute("document.revision",&json!({}),Budget::HostOnly,deadline)?;
+        let original=crate::mcp::Token::from_native_revision(&original).map_err(|_|StageFailure::Backend)?;
+        if original.document_id!=request.desktop().document_id||original.revision!=request.desktop().revision{
+            return Err(StageFailure::Policy);
+        }
+        for ((name,expected),bytes) in schemas.iter().zip(sizes) {
+            let frame=SchemaBudget::record(bytes).ok_or(StageFailure::Quota)?;
+            let actual=session.execute("engine.describe",&json!({"command":name}),Budget::Schema(frame),deadline)?;
+            if !matches_schema(name,&actual,expected){return Err(StageFailure::Policy);}
+        }
+        Ok(Self{session:Some(session),workspace:None,cli:request.cli().to_owned(),policy,failure:None,
+            version:build.version,reference_registry:contract["registry_sha256"].as_str().ok_or(StageFailure::Policy)?.to_owned(),
+            first:None,request:Some(request)})
     }
 
     pub fn version(&self) -> &str { &self.version }
@@ -73,7 +96,7 @@ impl NamedStage {
     /// consumer authority; a generic Runtime callback is not permission.
     pub fn call(&mut self, name: &str, params: &Value, remaining: Duration) -> Result<Value,StageFailure> {
         self.call_with_reply(name,params,remaining,|session,deadline|{
-            session.tool("execute",json!({"command":name,"params":params}),Budget::Callback,deadline).map_err(StageFailure::from)
+            session.execute(name,params,Budget::Callback,deadline).map_err(StageFailure::from)
         })
     }
 
@@ -89,11 +112,16 @@ impl NamedStage {
         exchange:impl FnOnce(&mut Session,Instant)->Result<Value,StageFailure>)->Result<Value,StageFailure>{
         if remaining.is_zero(){return Err(StageFailure::Timeout);}
         let mut deadline=Instant::now()+remaining.min(CALL);
-        if let Some(request)=&self.request{deadline=deadline.min(request.deadline());}
+        if let Some(request)=&self.request{
+            if !request.execution_active(){return Err(StageFailure::Policy);}
+            deadline=deadline.min(request.deadline());
+        }
         if Instant::now()>=deadline{return Err(StageFailure::Timeout);}
         let admission=self.policy.admit(name,params)?;
         let terminal=matches!(&admission,Admission::Measure);
         let declaration=matches!(&admission,Admission::Declare(..));
+        // A refused first command must not create even an empty desktop tab.
+        if self.request.is_some(){self.ensure_desktop_document(deadline)?;}
         let value=exchange(self.session.as_mut().ok_or(StageFailure::Sequence)?,deadline)?;
         let normalized=if terminal{normalize_measurement(&value)}else if declaration{Some(value)}else{normalize_creation(&value)}
             .ok_or(StageFailure::Backend)?;
@@ -101,6 +129,26 @@ impl NamedStage {
         self.policy.accept(admission,&normalized)?;
         if terminal{self.first=Some(normalized.clone());}
         Ok(normalized)
+    }
+
+    fn ensure_desktop_document(&mut self,deadline:Instant)->Result<(),StageFailure>{
+        let session=self.session.as_mut().ok_or(StageFailure::Sequence)?;
+        if session.document.is_some(){return Ok(());}
+        let request=self.request.as_ref().ok_or(StageFailure::Sequence)?;
+        let before=session.execute("document.list",&json!({}),Budget::HostOnly,deadline)?;
+        let rows=before["documents"].as_array().ok_or(StageFailure::Backend)?;
+        let known=rows.iter().map(|row|row["document_id"].as_str().ok_or(StageFailure::Backend))
+            .collect::<Result<BTreeSet<_>,_>>()?;
+        if !request.execution_active(){return Err(StageFailure::Policy);}
+        // Never repeat this request after an unknown outcome.
+        let created=session.execute("file.new",&json!({"name":"Forge Run","new_tab":true}),Budget::HostOnly,deadline)?;
+        let target=created["document_id"].as_str().filter(|id|!id.is_empty()&&!known.contains(*id))
+            .ok_or(StageFailure::Backend)?.to_owned();
+        session.document=Some(target);
+        crate::communication::record("Direct desktop MCP: new document; partial geometry retained on failure");
+        let blank=session.execute("inspect.measure",&json!({}),Budget::HostOnly,deadline)?;
+        if blank["body_count"]!=0{return Err(StageFailure::Backend);}
+        Ok(())
     }
 
     pub fn owned_bodies(&self)->&BTreeSet<String>{self.policy.bodies()}
@@ -113,9 +161,38 @@ impl NamedStage {
 
     pub fn finish_bound(self,owned:&BTreeSet<String>)->Result<VerifiedNamedStage,StageFailure>{
         let deadline=self.request.as_ref().ok_or(StageFailure::Sequence)?.deadline();
-        let saved=self.verify(deadline,owned)?;
-        if saved.request.is_none(){return Err(StageFailure::Sequence);}
-        Ok(VerifiedNamedStage(saved))
+        if self.workspace.is_some(){return Err(StageFailure::Sequence);}
+        self.verify_desktop(deadline,owned)
+    }
+
+    fn verify_desktop(mut self,deadline:Instant,owned:&BTreeSet<String>)->Result<VerifiedNamedStage,StageFailure>{
+        if let Some(reason)=self.failure{return Err(reason);}
+        if !self.policy.finished()||self.policy.bodies()!=owned{return Err(StageFailure::Policy);}
+        let first=self.first.take().ok_or(StageFailure::Sequence)?;
+        let mut session=self.session.take().ok_or(StageFailure::Sequence)?;
+        let document=session.document.clone().ok_or(StageFailure::Sequence)?;
+        let before=session.execute("document.revision",&json!({}),Budget::HostOnly,deadline)?;
+        let token=crate::mcp::Token::from_native_revision(&before).map_err(|_|StageFailure::Backend)?;
+        if token.document_id!=document{return Err(StageFailure::Backend);}
+        let raw=session.execute(self.policy.measure_name(),&json!({}),Budget::HostOnly,deadline)?;
+        let geometry=normalize_measurement(&raw).ok_or(StageFailure::Backend)?;
+        if measured_names(&geometry).as_ref()!=Some(owned)||!same_measurements(&first,&geometry){
+            return Err(StageFailure::Backend);
+        }
+        let table=session.execute("parameters.list",&json!({"filter":"all"}),Budget::HostOnly,deadline)?;
+        let parameters=session.execute("parameters.list",&json!({"filter":"user"}),Budget::HostOnly,deadline)?;
+        crate::parameters::table::Table::from_snapshot(&table["parameters"]).map_err(|_|StageFailure::Backend)?;
+        if !parameters["parameters"].is_array(){return Err(StageFailure::Backend);}
+        if self.policy.has_parameters()&&self.policy.parameter_snapshot(&table).is_none(){return Err(StageFailure::Backend);}
+        let after=session.execute("document.revision",&json!({}),Budget::HostOnly,deadline)?;
+        if before["document_id"]!=after["document_id"]||before["revision"]!=after["revision"]{
+            return Err(StageFailure::Backend);
+        }
+        let evidence=json!({"geometry":geometry,"direct_desktop":true,"saved":false,
+            "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
+                "live_selected_schemas_matched":true}});
+        Ok(VerifiedNamedStage(DirectStage{session,request:self.request.take().ok_or(StageFailure::Sequence)?,
+            token,evidence,table:table["parameters"].clone(),parameters:parameters["parameters"].clone()}))
     }
 
     fn verify(mut self, deadline:Instant,owned:&BTreeSet<String>)->Result<SavedStage,StageFailure>{
@@ -124,7 +201,8 @@ impl NamedStage {
         let first = self.first.take().ok_or(StageFailure::Sequence)?;
         if measured_names(&first).as_ref() != Some(owned) { return Err(StageFailure::Backend); }
         if Instant::now() >= deadline { return Err(StageFailure::Timeout); }
-        let root = crate::cad_publication::canonical_workspace(self.workspace.path()).map_err(|_|StageFailure::Backend)?;
+        let workspace=self.workspace.take().ok_or(StageFailure::Sequence)?;
+        let root = crate::cad_publication::canonical_workspace(workspace.path()).map_err(|_|StageFailure::Backend)?;
         let path = root.join("named-model.sc");
         let mut session = self.session.take().ok_or(StageFailure::Sequence)?;
         let parameters=if self.policy.has_parameters(){
@@ -155,13 +233,14 @@ impl NamedStage {
             "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
                 "live_selected_schemas_matched":true}});
         if let Some(parameters)=parameters{evidence["verified_user_parameters"]=parameters;}
-        Ok(SavedStage{workspace:self.workspace,path,bytes:before,evidence,
-            version:self.version,request:self.request})
+        Ok(SavedStage{evidence})
     }
 
     pub fn discard(mut self) -> Result<Value,StageFailure> {
         let stage = self.session.take().ok_or(StageFailure::Sequence)?.finish()?;
-        if self.workspace.path().join("named-model.sc").exists() { return Err(StageFailure::Backend); }
+        if self.workspace.as_ref().is_some_and(|workspace|workspace.path().join("named-model.sc").exists()) {
+            return Err(StageFailure::Backend);
+        }
         Ok(json!({"stage":stage,"saved":false,"published":false,
             "backend":{"version":self.version,"reviewed_reference_registry_sha256":self.reference_registry,
                 "live_selected_schemas_matched":true}}))
@@ -169,17 +248,21 @@ impl NamedStage {
 }
 
 struct SavedStage {
-    workspace:tempfile::TempDir,
-    path:PathBuf,
-    bytes:Vec<u8>,
     evidence:Value,
-    version:String,
-    request:Option<StageRequest>,
 }
 
-/// Opaque, private, independently reopened bytes; no Clone, raw path or
-/// publication method is exposed to the trusted qualification consumer.
-pub struct VerifiedNamedStage(SavedStage);
+struct DirectStage {
+    session:Session,
+    request:StageRequest,
+    token:crate::mcp::Token,
+    evidence:Value,
+    table:Value,
+    parameters:Value,
+}
+
+/// Verified geometry in the newly created desktop document. The owner still
+/// checks the exact source before accepting the Run result. No file handoff.
+pub struct VerifiedNamedStage(DirectStage);
 impl VerifiedNamedStage {
     pub fn evidence(&self)->&Value{&self.0.evidence}
     #[cfg(feature="wasm-execution")]
@@ -187,16 +270,35 @@ impl VerifiedNamedStage {
         self.0.evidence["runtime_metrics"]=metrics;
         self.0.evidence["log"]=log;
     }
-    pub(crate) fn request(&self)->&StageRequest{self.0.request.as_ref().expect("bound stage")}
+    pub(crate) fn request(&self)->&StageRequest{&self.0.request}
     pub(crate) fn publish(self)->Result<crate::execution::BuildOutput,String>{
-        let SavedStage{workspace,path,bytes,evidence,version,request}=self.0;
-        let request=request.expect("bound stage");
-        if !request.begin_publication(){return Err("Staged publication authorization was revoked".into());}
+        let DirectStage{mut session,request,token,mut evidence,table,parameters}=self.0;
+        if !request.begin_publication(){return Err("Direct Run authorization was revoked; generated tab retained".into());}
         let result=(||{
-            let root=crate::cad_publication::canonical_workspace(workspace.path())?;
-            let cli=request.cli().to_str().ok_or("Non-UTF-8 SolidCraft CLI")?;
-            crate::cad_publication::publish_verified_stage(cli,request.port(),request.desktop(),
-                workspace,&root,&path,evidence,&bytes,&version,request.deadline(),&||request.publication_active())
+            let deadline=request.deadline();
+            let current=session.execute("document.revision",&json!({}),Budget::HostOnly,deadline)
+                .map_err(|error|format!("Cannot verify generated tab: {error:?}"))?;
+            let current=crate::mcp::Token::from_native_revision(&current)?;
+            if current.document_id!=token.document_id||current.revision!=token.revision||!request.publication_active(){
+                return Err("Generated tab changed or Run expired; generated tab retained".into());
+            }
+            // Read active identity separately; never switch or overwrite an unrelated document.
+            let active=session.tool("execute",json!({"command":"document.revision","params":{}}),Budget::HostOnly,deadline)
+                .map_err(|error|format!("Cannot observe active tab: {error:?}"))?;
+            let active=crate::mcp::Token::from_native_revision(&active)?;
+            evidence["transport"]=session.finish().map_err(|error|format!("Desktop MCP cleanup: {error:?}"))?;
+            if !request.publication_active(){return Err("Run expired; generated tab retained".into());}
+            let mut reply=json!({"mode":"wasm","operation":"build","build":evidence,
+                "geometry_measurement":evidence["geometry"],"direct_desktop":true,
+                "parameter_table":table,"parameters":parameters});
+            if active.document_id==token.document_id&&active.revision==token.revision{
+                reply["connection"]=json!({"document_id":token.document_id,
+                    "revision":token.revision.parse::<u64>().map_err(|_|"Invalid revision")?,
+                    "host_build":request.desktop().host_build.as_ref().map(|build|build.as_json())});
+            }else{
+                reply["connection_warning"]=json!("Generated tab retained; active tab changed. Reconnect before Run.");
+            }
+            Ok(crate::execution::BuildOutput{result:reply,snapshot:None})
         })();
         request.finish_publication();
         result

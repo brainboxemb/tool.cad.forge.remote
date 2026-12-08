@@ -5,6 +5,7 @@ All notable changes to Forge CAD Remote are recorded here. Entries under Unrelea
 ## [Unreleased]
 
 ### Added
+- Experimental WASM Run builds directly into a new SolidCraft desktop document through MCP, without staging a temporary CAD file; failed Runs retain partial generated geometry if any (#309; qualification pending).
 - Read-only parameter refresh from the bound SolidCraft document also works in WASM preview mode, without Python execution or editing rights (#123).
 - CBPF Step0117 and SolidCraft 0.57.0 qualified integrated preview: exact 160-operation modeling reference, consumer-owned reviewed backend schemas and generic WASM qualification; no new permissions, native fallback or published release (#276).
 - Integrated portable preview candidate: combine the existing native/Assistant desktop and paired project validator with the same opt-in WASM Run for Linux and Windows; require actual editor/publication evidence for the exact packaged binary. No expanded CAD grant or native fallback (#247).
