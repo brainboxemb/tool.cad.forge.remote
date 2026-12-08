@@ -62,13 +62,23 @@ def wait_for_run_ready(rpc: Callable[..., dict], seconds: float = 30) -> dict:
     open tabs, and do not require a successful validation outcome.
     """
 
+    previous_frame = None
+
     def ready(state):
+        nonlocal previous_frame
         controls = [
             c
             for c in state["controls"]
             if c["command"] == "build.start" and c["enabled"] is True
         ]
-        return state["validation_busy"] is False and len(controls) == 1
+        if state["validation_busy"] is not False or len(controls) != 1:
+            previous_frame = None
+            return False
+        frame = state["frame"]
+        if previous_frame is None:
+            previous_frame = frame
+            return False
+        return frame > previous_frame
 
     return wait(
         lambda: rpc("ui.state"),
@@ -284,6 +294,13 @@ def qualify(
             def click(name):
                 nonlocal phase
                 phase = name
+                if name == "build.start":
+                    ready = wait_for_run_ready(rpc)
+                    print(
+                        f"Run readiness: frame={ready['frame']} "
+                        f"validation_busy={ready['validation_busy']}",
+                        flush=True,
+                    )
                 print(f"WASM editor local click: {name}", flush=True)
                 click_control(rpc, focus(), name, timeout=20)
 
@@ -324,12 +341,6 @@ def qualify(
                 assert before["state"] != "running", before
                 print(
                     f"Run before click: job_id={before['job_id']} state={before['state']}",
-                    flush=True,
-                )
-                ready = wait_for_run_ready(rpc)
-                print(
-                    f"Run readiness: frame={ready['frame']} "
-                    f"validation_busy={ready['validation_busy']}",
                     flush=True,
                 )
                 click("build.start")

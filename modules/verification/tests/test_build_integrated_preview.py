@@ -355,6 +355,14 @@ class LocalControlTests(unittest.TestCase):
                     "controls": [dict(control, enabled=False)],
                 },
                 {
+                    "frame": 10,
+                    "validation_busy": False,
+                    "validation": {"status": "invalid"},
+                    "controls": [control],
+                },
+                {"frame": 10, "validation_busy": False, "controls": [control]},
+                {
+                    "frame": 11,
                     "validation_busy": False,
                     "validation": {"status": "invalid"},
                     "controls": [control],
