@@ -3,7 +3,7 @@
 use forge_cad_remote::{communication,execution::{Execution,Reply},mcp::Token,
     workspace::Workspace,wasm_contract,wasm_execution::{load_runtime,run_private,metrics_json},
     wasm_stage::NamedStage};
-use forge_wasmtime_probe::{GuestIdentity,RuntimeConfig,RunStatus,TransportLimits};
+use forge_wasmtime_probe::{GuestIdentity,Runtime,RuntimeConfig,RunStatus,TransportLimits};
 use serde_json::{Value,json};
 use std::path::Path;
 
