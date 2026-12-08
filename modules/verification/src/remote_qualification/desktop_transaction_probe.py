@@ -5,12 +5,15 @@ import queue
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .staging_host_probe import MAX_OUTPUT, initialize, payload, request, unique
 
 
-def qualify(cli, port, root, env, cad):
+def qualify(
+    cli: Path, port: int, root: Path, env: dict, cad: Callable[..., dict]
+) -> dict:
     """Observe direct document isolation and cleanup on an isolated test desktop."""
     original = cad("document.revision")
     original_measure = cad(
@@ -72,9 +75,7 @@ def qualify(cli, port, root, env, cad):
             evidence["calls"].append(
                 {
                     "method": message["method"],
-                    "command": message.get("params", {})
-                    .get("arguments", {})
-                    .get("command"),
+                    "command": message.get("params", {}).get("arguments", {}).get("command"),
                     "tool_error": reply.get("isError", False),
                     "elapsed_ms": round((time.monotonic() - start) * 1000),
                 }
@@ -113,9 +114,9 @@ def qualify(cli, port, root, env, cad):
         exchange(notify)
         tools = exchange(request(2, "tools/list", {}))["tools"]
         assert "execute" in {tool["name"] for tool in tools}
-        target = execute("file.new", {"name": "Remote transaction probe", "new_tab": True})[
-            "document_id"
-        ]
+        target = execute(
+            "file.new", {"name": "Remote transaction probe", "new_tab": True}
+        )["document_id"]
         assert target not in {doc["document_id"] for doc in before["documents"]}
         execute("document.activate", {"document_id": original["document_id"]})
         verify_original()
@@ -162,7 +163,9 @@ def qualify(cli, port, root, env, cad):
             == 0
         )
         evidence["rollback_geometry_restored"] = True
-        row = next(doc for doc in inventory()["documents"] if doc["document_id"] == target)
+        row = next(
+            doc for doc in inventory()["documents"] if doc["document_id"] == target
+        )
         assert row["path"] is None
         evidence["dirty_after_restore"] = row["dirty"]
         if row["dirty"]:
